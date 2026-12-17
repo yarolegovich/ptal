@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Decisions &amp; mind map — PTAL</title>
+  <meta name="description" content="PTAL's append-only decisions ledger, reopen triggers, and the product mind map beside it." />
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
+      <nav class="nav" aria-label="Primary">
+        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+        <a data-nav="qa.html" href="qa.html">QA flow</a>
+        <a data-nav="design.html" href="design.html">Design</a>
+        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+        <a data-nav="examples.html" href="examples.html">Examples</a>
+        <a href="cli.md">CLI</a>
+      </nav>
+    </div>
+  </header>
+
+  <header class="doc-hero">
+    <div class="doc-hero-inner">
+      <h1>Decisions &amp; mind map</h1>
+      <p>An append-only ledger that survives rounds, plus a product mind map the advocate and judge can read.</p>
+    </div>
+  </header>
+
+  <main class="wrap prose">
+    <h2>End of round</h2>
+    <div class="flow">
+      <article class="flow-step"><div>
+        <h3>Ledger match</h3>
+        <p><code>ptal ledger-match</code> compares open candidates to
+          <code>.ptal/decisions.jsonl</code>. Fingerprint identity first, then a
+          semantic pass on the same screen.</p>
+      </div></article>
+      <article class="flow-step"><div>
+        <h3>Solution advocate</h3>
+        <p>Fresh-context pushback on what remains. See <a href="advocate.html">advocate</a>.</p>
+      </div></article>
+      <article class="flow-step"><div>
+        <h3>Adjudication</h3>
+        <p>A different subagent appends one verdict:
+          <code>accept</code>, <code>accept-modified</code>, <code>reject</code>,
+          <code>defer-human</code>, or <code>needs-evidence</code>.</p>
+      </div></article>
+    </div>
+
+    <h2>Ledger rules</h2>
+    <ul>
+      <li>Append-only — later rounds add lines; earlier lines stay.</li>
+      <li>Each line carries a fingerprint (<code>kind</code>, <code>screen</code>,
+        <code>component</code>, <code>lens</code>, <code>claim</code>) and
+        <code>direction</code>.</li>
+      <li>Opposite-direction proposals against an accepted decision are flip-flops
+        and auto-rejected without new evidence.</li>
+      <li><code>reopen_if</code> triggers (for example <code>code_refs_changed</code>)
+        can bring a covered item back.</li>
+      <li>A line whose <code>decided_by</code> starts with <code>human:</code> is
+        never overturned.</li>
+    </ul>
+    <pre><code>npx ptal decisions show &lt;id&gt;
+npx ptal decisions override &lt;id&gt; &lt;verdict&gt; --reason "…"
+npx ptal decisions reopen &lt;id&gt;
+npx ptal decisions export</code></pre>
+
+    <h2>Product mind map</h2>
+    <p><code>ptal product-map</code> writes <code>.ptal/product-map.json</code>,
+      <code>product-map.md</code>, offline <code>product-map.html</code> (zoom,
+      filter, select a node), and <code>product-summary.md</code> for a newcomer,
+      a reviewer, the advocate, and the judge.</p>
+    <p>Discover seeds it from <code>app-model.md</code>. The navigation graph and
+      each new ledger line refresh it — features, screens, loops, mechanics, and
+      decision ids stay in one place.</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>PTAL docs</span>
+      <span><a href="examples.html">Examples →</a></span>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

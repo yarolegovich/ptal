@@ -133,3 +133,46 @@ test('README documents review rounds and decisions', () => {
     assert.ok(rounds.toLowerCase().includes(needle.toLowerCase()), `review section missing ${needle}`);
   }
 });
+
+test('README has a Layout table and AGENTS.md records doc conventions', () => {
+  const readme = readRepo('README.md');
+  const layout = section(readme, 'Layout');
+  for (const needle of ['bin/ptal.mjs', 'src/', 'skills/', 'examples/', 'docs/', 'test/']) {
+    assert.ok(layout.includes(needle), `Layout missing ${needle}`);
+  }
+
+  const agents = readRepo('AGENTS.md');
+  assert.match(agents, /a2a-serve/);
+  assert.match(agents, /README is the front door/i);
+  assert.match(agents, /Layout table/);
+  assert.match(agents, /No third-party brand name-drops/);
+});
+
+test('docs site landing and topic pages exist for GitHub Pages', () => {
+  for (const rel of [
+    'docs/index.html',
+    'docs/quickstart.html',
+    'docs/qa.html',
+    'docs/design.html',
+    'docs/advocate.html',
+    'docs/decisions.html',
+    'docs/examples.html',
+    'docs/assets/site.css',
+    'docs/.nojekyll',
+  ]) {
+    assert.ok(fs.existsSync(path.join(repoRoot, rel)), `missing ${rel}`);
+  }
+
+  const landing = readRepo('docs/index.html');
+  assert.match(landing, /Please Take Agentic Look/);
+  assert.match(landing, /Quickstart/);
+  assert.doesNotMatch(landing, /Google/i);
+  const css = readRepo('docs/assets/site.css');
+  assert.match(css, /prefers-color-scheme/);
+  assert.match(css, /color-scheme/);
+  for (const page of ['qa.html', 'design.html', 'advocate.html', 'decisions.html', 'examples.html']) {
+    const html = readRepo(`docs/${page}`);
+    assert.doesNotMatch(html, /Google/i);
+    assert.match(html, /PTAL/);
+  }
+});

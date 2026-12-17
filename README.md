@@ -20,7 +20,7 @@ When doctor prints `[ptal] all checks passed`, start a round from the agent that
 /ptal qa
 ```
 
-The `ptal` router runs the phases in order, starts the harness, and writes `report.html` in the run directory. Ask for `/ptal design` when you want a screen review of the same app. The [artifact walkthrough](#artifact-walkthrough) is what that round leaves on disk. Command details are in [docs/cli.md](docs/cli.md).
+The `ptal` router runs the phases in order, starts the harness, and writes `report.html` in the run directory. Ask for `/ptal design` when you want a screen review of the same app. The [artifact walkthrough](#artifact-walkthrough) is what that round leaves on disk. Command details are in [docs/cli.md](docs/cli.md). The same story is on the [docs site](docs/index.html).
 
 <a id="artifact-walkthrough"></a>
 ## Artifact walkthrough
@@ -66,6 +66,18 @@ A pass writes these files, in order. `npx ptal workflow open` prints the run dir
 ![Example report.html: an accepted finding and the screenshot it cites](docs/samples/report-findings.png)
 
 ![Example report.html: the audit trail of previously decided, rejected, and deferred items](docs/samples/report-decisions.png)
+
+
+## Layout
+
+| Path | What it is |
+| :--- | :--- |
+| `bin/ptal.mjs` | CLI entry (`ptal <command>`) |
+| `src/` | Harness, proxy, driver, discover, capture, report, design-review, decisions, product-map, advocate, adjudicate |
+| `skills/` | Agent skills: `ptal`, `ptal-cuj`, `ptal-verify`, `ptal-design-review` |
+| `examples/` | Runnable samples: `basic-web`, `catalog`, `buggy-shop`, `deployed-web` |
+| `docs/` | GitHub Pages site, CLI reference, HTML report samples, history |
+| `test/` | Node built-in test runner (`npm test`) |
 
 <a id="vite-api"></a>
 ## Integrate a Vite + API app
@@ -267,6 +279,13 @@ The stated limit for `--quick` is 180000 ms. A quick pass of the example finishe
 
 ## Further reading
 
+- [docs/index.html](docs/index.html) — landing page (GitHub Pages)
+- [docs/quickstart.html](docs/quickstart.html) — install, doctor, Vite and direct mode
+- [docs/qa.html](docs/qa.html) — QA flow and artifacts
+- [docs/design.html](docs/design.html) — design review, before/after, mockups
+- [docs/advocate.html](docs/advocate.html) — pushback / solution advocate
+- [docs/decisions.html](docs/decisions.html) — decision ledger and product mind map
+- [docs/examples.html](docs/examples.html) — sample apps in `examples/`
 - [docs/cli.md](docs/cli.md) — commands, per-slot `drive`, viewport presets, run budgets, and `ptal workflow`
 - [skills/ptal/SKILL.md](skills/ptal/SKILL.md) — `/ptal qa` and `/ptal design`
 - [skills/ptal-cuj/SKILL.md](skills/ptal-cuj/SKILL.md) — the execute phase
