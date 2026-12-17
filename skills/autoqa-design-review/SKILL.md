@@ -22,7 +22,9 @@ typography, or ergonomic issues slip past.
    warning rollups.
 2. Every unique PNG in `<runDir>/design-review-shots/` plus its paired
    `*.meta.json` sidecar (inspect `layoutAudit`, `scroll`, `viewport`,
-   `activeFaultPreset`, and `lastAction`).
+   `activeFaultPreset`, `pendingFailNextRules`, and `lastAction`).
+   Normal slots record `null` for both fault fields. Chaos slots record the
+   live preset and any pending `fail-next` rules.
 3. Target repo's `.autoqa/by-design.md` (to avoid flagging deliberate product
    decisions) and `.autoqa/brand-rubric.md` (if present, for brand voice,
    palette, and typography standards).
@@ -54,7 +56,7 @@ Evaluate every unique screen and cross-screen flow against these six pillars:
 
 ### 4. Component Consistency, States & Affordances
 - Are interactive elements unmistakably tappable/clickable (contrast, borders, hit areas) and static text clearly non-interactive?
-- Inspect empty states, loading states, disabled buttons, error banners, and offline states (cross-check `activeFaultPreset` in `.meta.json`).
+- Inspect empty states, loading states, disabled buttons, error banners, and offline states (cross-check `activeFaultPreset` and `pendingFailNextRules` in `.meta.json`).
 - Check `layoutAudit` for `offscreen-alert` (toasts or validation banners mounting outside the visible viewport).
 
 ### 5. Information Architecture, Navigation & Flow Continuity

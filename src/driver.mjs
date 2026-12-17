@@ -22,7 +22,9 @@
  *   scroll [dy]                        scroll active scroll container or page (default 600)
  *   back | reload
  *   wait <ms> | wait --text <text> | wait --gone <text> | wait --idle
- *   shot <name> [--full]               save <name>.png + <name>.meta.json sidecar with layout audit
+ *   shot <name> [--full]               save <name>.png + <name>.meta.json sidecar with layout audit.
+ *                                      activeFaultPreset and pendingFailNextRules are set only
+ *                                      for fault-injected slots; both are null on normal slots.
  *   audit                              run DOM layout & chaos invariants audit on current view
  *   netlog [limit] [--errors] [--json] inspect recent HTTP requests (includes X-AutoQA-Fault flag)
  *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
@@ -583,17 +585,43 @@ function browserActiveLayerText() {
   return chunks.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-async function fetchActiveFaultPreset(controlUrl) {
-  if (!controlUrl) return null;
+/**
+ * Screenshot sidecar fault fields for one slot.
+ * A response is attributed only when it explicitly marks the slot fault-injected.
+ * Global fault status (preset without `faultInjected`) stays null so normal
+ * slots are not stamped with a chaos preset.
+ */
+export function screenshotFaultMetadata(slotFaultStatus) {
+  if (!slotFaultStatus || slotFaultStatus.faultInjected !== true) {
+    return { activeFaultPreset: null, pendingFailNextRules: null };
+  }
+  const rules = Array.isArray(slotFaultStatus.pendingFailNextRules)
+    ? slotFaultStatus.pendingFailNextRules.map((rule) => ({
+        id: rule?.id ?? null,
+        method: rule?.method ?? '*',
+        path: rule?.path ?? '*',
+        outcome: rule?.outcome ?? null,
+        remaining: rule?.remaining ?? null,
+      }))
+    : [];
+  return {
+    activeFaultPreset: slotFaultStatus.activeFaultPreset ?? null,
+    pendingFailNextRules: rules,
+  };
+}
+
+/** Loads per-slot fault metadata from the control server. Failures record nulls. */
+export async function fetchScreenshotFaultMetadata(controlUrl, slotId) {
+  if (!controlUrl || !slotId) return screenshotFaultMetadata(null);
   try {
-    const r = await fetch(`${controlUrl.replace(/\/+$/, '')}/_autoqa/faults`, {
-      signal: AbortSignal.timeout(1500),
-    });
-    if (!r.ok) return null;
-    const data = await r.json();
-    return data?.config?.preset ?? null;
+    const base = String(controlUrl).replace(/\/+$/, '');
+    const url = new URL(`${base}/_autoqa/faults`);
+    url.searchParams.set('slot', String(slotId));
+    const r = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    if (!r.ok) return screenshotFaultMetadata(null);
+    return screenshotFaultMetadata(await r.json());
   } catch {
-    return null;
+    return screenshotFaultMetadata(null);
   }
 }
 
@@ -878,7 +906,7 @@ async function serve(args) {
       const auditData = autoAuditOnShot
         ? await page.evaluate(browserAuditLayout, viewport.isMobile).catch(() => ({ warnings: [], scroll: null }))
         : { warnings: [], scroll: null };
-      const activeFaultPreset = await fetchActiveFaultPreset(controlUrl);
+      const faultMeta = await fetchScreenshotFaultMetadata(controlUrl, slot);
       let route = '/';
       try {
         const u = new URL(page.url());
@@ -896,7 +924,8 @@ async function serve(args) {
         viewport,
         locale,
         colorScheme,
-        activeFaultPreset,
+        activeFaultPreset: faultMeta.activeFaultPreset,
+        pendingFailNextRules: faultMeta.pendingFailNextRules,
         lastAction,
         scroll: auditData.scroll,
         recentNetwork: netlog.recent(5),

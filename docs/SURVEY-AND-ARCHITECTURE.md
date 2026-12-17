@@ -75,7 +75,7 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
 1. **Dual Capture (`viewport` + ScrollView-Aware `full-scroll` stitch)**:
    - Detect the active inner scrollable container (`overflow-y: auto|scroll` where `scrollHeight > clientHeight`) and record scroll container geometry (and support full-scroll capture when requested).
 2. **Per-Shot Sidecar Metadata (`<name>.meta.json`)**:
-   - Saves `url`, `route`, `viewport`, `locale`, `colorScheme`, `slot`, `activeFaultPreset`, `lastAction`, `scroll: { scrollTop, scrollHeight, clientHeight, atBottom, scrollable }`, `recentNetwork`, `errorCount`, and `layoutAudit`.
+   - Saves `url`, `route`, `viewport`, `locale`, `colorScheme`, `slot`, `activeFaultPreset` (`null` on normal slots; the live preset on fault-injected slots), `pendingFailNextRules` (`null` on normal slots; queued `fail-next` rules on chaos slots), `lastAction`, `scroll: { scrollTop, scrollHeight, clientHeight, atBottom, scrollable }`, `recentNetwork`, `errorCount`, and `layoutAudit`.
 3. **Automatic Perceptual Deduplication & Design-Review Manifest**:
    - Compute a fast byte + perceptual image fingerprint on every shot; collapse >98%-similar frames while keeping the action log intact, and auto-emit a curated, route-grouped `design-review-shots/` bundle + `INDEX.md`.
 4. **Mid-Flight & Responsive Design Stress Matrix**:
