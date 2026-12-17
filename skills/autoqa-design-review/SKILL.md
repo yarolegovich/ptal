@@ -31,6 +31,8 @@ screens, with how often it was captured.
    and dead ends.
 4. `.autoqa/by-design.md` when it exists, and `.autoqa/brand-rubric.md` when
    it exists.
+5. `.autoqa/product-summary.md` when it exists. It is the product mind map:
+   features, loops, mechanics, and decision ids. It is context, not a finding.
 
 `autoqa capture` writes this bundle without QA testers. It crawls or replays scenarios across viewports, light/dark, and font scales, and records empty, loading, and error states with the fault presets.
 

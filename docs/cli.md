@@ -25,6 +25,7 @@ Requires **Node.js >= 22**.
 | `autoqa design-review [--run-dir <path>] [--out <dir>] [--threshold 0.98] [--check] [--captures] [--html] [--file <path>] [--ledger <path>] [--findings <path>]` | Review each screen and each graph edge. Writes `design-findings.json` (`tier` `tactical` or `radical`, each with `direction`) and a one-page `design-assessment.md`. Radical items go through the solution advocate. A taste-only dispute defaults to `defer-human`. `--check` validates an existing file against `nav-graph.json`. `--captures` requires a before/after pair on each tactical finding and a rendered mockup on each radical finding, then writes those paths. `--html` writes `design-review.html` from the findings already on disk and does not rewrite them. The page opens offline: the assessment, a clickable navigation graph, a before/after slider or side-by-side for each tactical fix, the mockup for each radical redesign, the advocate's counter-case screenshots beside those views, and filters for tier, dimension, and verdict. |
 | `autoqa finding add [--run-dir <dir>] [--slot <id>] [--json <object>]` | Append one candidate to `<runDir>/findings.jsonl`. Invalid findings are rejected and not written. Schema: `skills/autoqa/references/findings-schema.md`. |
 | `autoqa decisions list\|show\|override\|reopen\|export\|init` | Append-only `.autoqa/decisions.jsonl`. `show <id>` prints history. `override <id> <verdict> --reason <text>` appends a final human line. `reopen <id>` appends a reopen. `export` writes Markdown. `init` creates an empty ledger and does not overwrite one. A rejection reason current on 3 or more decisions is suggested as a `by-design.md` line. |
+| `autoqa product-map [build\|summary\|answer]` | Write `.autoqa/product-map.json`, `product-map.md`, `product-map.html`, and `product-summary.md`. Nodes are features, screens, loops, mechanics, and decisions (ledger id `D-0001`). Edges are `depends-on`, `part-of`, `decided-by`, and `affects`. Seeded from `app-model.md` and `nav-graph.json`, then refreshed when a decision is appended. The HTML file opens offline. `summary` prints the get-up-to-speed text. `answer --question` reads only that summary. |
 | `autoqa verify [--run-dir <dir>] [--scenarios <file>] [--json]` | Check each scenario's screenshots in order against the expected state (content, data from other users, error states). Append candidate findings with screenshot evidence. Does not write the decision ledger. |
 | `autoqa timeline [--run-dir <path>] [--slot <id>] [--json]` | Merge driver actions, netlog, console errors, the server log, and faults into one time-ordered stream. Writes `<runDir>/timeline.jsonl`. `--slot` prints that slot; server lines that name no slot stay. |
 | `autoqa timeline analyze [--run-dir <path>] [--slot <id>] [--json]` | Append candidate findings for slow actions (more than 1s with no feedback), silent failures, retry storms, real backend errors (not injected), and surprising redirects. Status stays `candidate`. |
@@ -88,6 +89,16 @@ autoqa decisions init [--dir <path>]
 The ledger is `.autoqa/decisions.jsonl` in the target repo. Each command appends a line or reads the file. Nothing rewrites an earlier line. `show` prints every line for that id, oldest first. The last line is the current verdict. `override` appends a `decided_by` `human:<name>` line and list/show mark it final. `reopen` appends a human reopen, which is not final, so a later judge line can continue the same id. `init` creates an empty file and leaves an existing ledger untouched, including when `autoqa init --force` rewrites the other scaffold files.
 
 `list` and `export` suggest a `by-design.md` line when the same rejection `reason` is the current verdict on 3 or more decisions. They do not write `by-design.md`. The fingerprint function is `computeFingerprint`. The same finding fields, including `direction`, produce the same fingerprint on a later run. Schema: `skills/autoqa/references/decisions-schema.md`.
+
+### `autoqa product-map`
+
+```text
+autoqa product-map [build] [--dir <path>] [--run-dir <path>] [--nav-graph <path>] [--ledger <path>]
+autoqa product-map summary [--dir <path>]
+autoqa product-map answer --question <text> [--dir <path>]
+```
+
+The map lives in the target repo. `product-map.json` is the model. `product-map.md` is the generated write-up. `product-summary.md` is the short text a newcomer, a reviewer, the solution advocate, or the judge can read. `product-map.html` is one offline file: zoom, pan, filter by node type, and select a node to see decisions, findings, and screenshots. A decision node uses the ledger id (`D-0001`), not a line number. `answer` reads only the summary file. Optional `.autoqa/product-questions.json` seeds questions whose answers already appear in that summary. Schema: `skills/autoqa/references/product-map.md`.
 
 ### Per-slot driver commands (`<runDir>/slots/<slot>/drive`)
 

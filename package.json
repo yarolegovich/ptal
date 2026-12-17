@@ -32,6 +32,7 @@
     "./findings": "./src/findings.mjs",
     "./findings-merge": "./src/findings-merge.mjs",
     "./decisions": "./src/decisions.mjs",
+    "./product-map": "./src/product-map.mjs",
     "./advocate": "./src/advocate.mjs",
     "./adjudicate": "./src/adjudicate.mjs",
     "./findings-report": "./src/findings-report.mjs",

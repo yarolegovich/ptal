@@ -150,6 +150,30 @@ to those views. Filters cover tier, dimension, and verdict. The command reads
 `design-findings.json`, `findings.jsonl`, and `.autoqa/decisions.jsonl`. It
 does not rewrite the findings.
 
+## Product mind map
+
+`.autoqa/product-map.json` is committed in the target repo, next to the ledger.
+`autoqa product-map` also writes `product-map.md`, `product-map.html`, and
+`product-summary.md`. Nodes are features, screens, loops (`core`, `retention`,
+or `multi-user`), mechanics, and decisions. A decision node stores the ledger
+id (`D-0001`), not a line number. Edges are `depends-on`, `part-of`,
+`decided-by`, and `affects`.
+
+`autoqa discover` seeds the map from `app-model.md`. `autoqa graph` and
+`autoqa capture` refresh it from `nav-graph.json`. Appending a line to
+`.autoqa/decisions.jsonl` refreshes it again. Journeys, scenarios, and
+`by-design.md` add loops, planted features, and mechanics when those files
+exist. Findings and their screenshots attach to the screen or decision they
+cite.
+
+`product-map.html` opens offline. It has no remote scripts or stylesheets.
+Zoom, pan, and filter by node type. Selecting a node shows its decisions,
+related findings, and screenshots. `product-summary.md` is the get-up-to-speed
+text for a reviewer, the solution advocate, and the judge. Optional
+`.autoqa/product-questions.json` seeds questions. An answer is included only
+when that summary already states it. `autoqa product-map answer` reads only
+the summary file.
+
 ## Roles
 
 | Role | Subagent | Writes candidates? |

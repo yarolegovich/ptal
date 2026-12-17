@@ -103,7 +103,20 @@ run-folder copy at `<runDir>/app-model.md`.
    README, router, and API schema, and say that the crawl did not run.
 4. Leave an existing `.autoqa/brand-rubric.md` in place. Discover scaffolds one
    only when the file is absent.
-5. Mark `complete`.
+5. Discover refreshes the product mind map: `.autoqa/product-map.json`,
+   `.autoqa/product-map.md`, `.autoqa/product-map.html`, and
+   `.autoqa/product-summary.md`. `autoqa graph` and `autoqa capture` refresh it
+   from `nav-graph.json`. Appending a line to `.autoqa/decisions.jsonl` refreshes
+   it again and links that `D-` id. Reviewers, the solution advocate, and the
+   judge read `.autoqa/product-summary.md` for features, loops, mechanics, and
+   decisions. The HTML file opens offline: zoom, pan, filter, and select a node
+   to see its decisions, findings, and screenshots.
+
+```bash
+npx autoqa product-map --run-dir <runDir>
+```
+
+6. Mark `complete`.
 
 ### scenarios
 
@@ -313,7 +326,9 @@ tester, not the design reviewer, and not the judge.
 
 Show it the finding and the evidence, not the reviewer's private notes. It
 gets read-only repo access, `git log` and `git blame` for the cited code,
-`by-design.md`, `app-model.md`, and the decision ledger. Its driver slot is
+`by-design.md`, `app-model.md`, and the decision ledger. Read
+`.autoqa/product-summary.md` when it exists. That summary is product context
+(features, loops, mechanics, and ledger ids), not a verdict. Its driver slot is
 `advocate` only. Batch findings per screen, or per nav-graph node when the
 graph has that screen.
 
@@ -342,6 +357,9 @@ nothing remained open, mark `complete` without dispatching. Otherwise mark
 Inputs: each finding the advocate examined, plus that advocate's case.
 Role: judge. This is a separate subagent with a fresh context. The judge did
 not write the finding and did not write the advocate's case.
+
+Read `.autoqa/product-summary.md` when it exists. It is the same product context
+the advocate sees (features, loops, mechanics, and ledger ids), not a verdict.
 
 Run:
 

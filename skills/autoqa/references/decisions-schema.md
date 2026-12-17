@@ -8,7 +8,8 @@ field. The file is left unchanged.
 Lines are append-only. Do not edit, delete, or reorder earlier lines. The same
 `id` may appear again. The last line for an id is current. `autoqa decisions show <id>`
 prints the full history. A product map should link the id (`D-0042`), not a
-line number.
+line number. `autoqa product-map` writes that link into `.autoqa/product-map.json`.
+See [product-map.md](./product-map.md).
 
 `computeFingerprint` in `src/decisions.mjs` is the deterministic fingerprint.
 Pass a finding, a review item, or a fingerprint object. The same `kind`,

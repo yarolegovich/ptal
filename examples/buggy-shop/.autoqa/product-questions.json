@@ -1,0 +1,29 @@
+{
+  "questions": [
+    {
+      "id": "guest-currency",
+      "question": "What currency do guest prices use?",
+      "answer": "USD"
+    },
+    {
+      "id": "stale-count",
+      "question": "What is wrong with the cart count after a successful add?",
+      "answer": "Stale cart count"
+    },
+    {
+      "id": "html-502",
+      "question": "What does checkout receive when it crashes in res.json()?",
+      "answer": "HTML 502"
+    },
+    {
+      "id": "place-order",
+      "question": "What covers the Place order button?",
+      "answer": "fixed tab bar"
+    },
+    {
+      "id": "badge",
+      "question": "How does the BESTSELLER badge wrap?",
+      "answer": "mid-word"
+    }
+  ]
+}
