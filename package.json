@@ -49,10 +49,10 @@
   "dependencies": {
     "playwright": "^1.52.0"
   },
-  "homepage": "https://yarolegovich.github.io/autoqa/",
+  "homepage": "https://yarolegovich.github.io/ptal/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yarolegovich/autoqa.git"
+    "url": "https://github.com/yarolegovich/ptal.git"
   },
   "keywords": [
     "qa",
