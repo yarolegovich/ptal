@@ -8,6 +8,7 @@ import { cmdDoctor } from '../src/doctor.mjs';
 import {
   cmdDedup,
   cmdFaults,
+  cmdGraph,
   cmdInit,
   cmdLogs,
   cmdStart,
@@ -55,6 +56,10 @@ Commands:
       Deduplicate run screenshots using perceptual hashing + sidecar route metadata and
       emit design-review-shots/ + INDEX.md.
 
+  graph [--run-dir <path>] [--out <dir>] [--threshold 0.98]
+      Build nav-graph.json from unique screens (after dedup). Edges are labelled
+      with the transition action and its frequency. Entry points and dead ends are flagged.
+
   stop [--config <path>]
       Stop all running AutoQA processes while preserving logs, screenshots, and manifest.json.
 
@@ -95,6 +100,9 @@ try {
       break;
     case 'dedup':
       await cmdDedup(rest);
+      break;
+    case 'graph':
+      await cmdGraph(rest);
       break;
     case 'stop':
       await cmdStop(rest);

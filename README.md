@@ -6,7 +6,7 @@
 
 A deployed site uses **direct mode**: set `target: { url: 'https://staging.example.com' }`. AutoQA does not start a proxy. Each slot is a separate Playwright context, and auth comes from that slot's `storageState`. **Do not run writes against production.**
 
-Every screenshot automatically captures a paired `.meta.json` sidecar with route, viewport, scroll container geometry, recent network calls (tagged with `X-AutoQA-Fault`), and zero-token passive DOM layout audit warnings (`mid-word-wrap`, `small-tap-target`, `horizontal-overflow`, `fixed-bar-occlusion`, `offscreen-alert`), then deduplicates into a clean `design-review-shots/` bundle + `INDEX.md`.
+Every screenshot automatically captures a paired `.meta.json` sidecar with route, viewport, scroll container geometry, recent network calls (tagged with `X-AutoQA-Fault`), the previous shot, and the action that opened this screen, plus zero-token passive DOM layout audit warnings (`mid-word-wrap`, `small-tap-target`, `horizontal-overflow`, `fixed-bar-occlusion`, `offscreen-alert`). Dedup writes a `design-review-shots/` bundle + `INDEX.md`. `autoqa graph` turns those unique screens into `nav-graph.json`: action-labelled edges with frequency, entry points, and dead ends.
 
 > Read the full 8-agent usability survey and architecture blueprint in [docs/SURVEY-AND-ARCHITECTURE.md](./docs/SURVEY-AND-ARCHITECTURE.md).
 
@@ -65,9 +65,10 @@ npx autoqa faults fail-next POST /api/orders html-502
 npx autoqa faults offline
 npx autoqa faults off
 
-# 7. Inspect backend + fault logs, deduplicate screenshots, and stop
+# 7. Inspect backend + fault logs, deduplicate screenshots, build the nav graph, and stop
 npx autoqa logs --errors --tail 100
 npx autoqa dedup
+npx autoqa graph
 npx autoqa stop
 ```
 
@@ -85,7 +86,8 @@ flowchart LR
     Proxy --> Frontend["Static Dist OR Live Dev Server"]
     Proxy --> Drivers["Per-Slot Playwright Drivers\n(src/driver.mjs + DOM Audit)"]
     Drivers --> Dedup["Screenshot Curator\n(src/dedup.mjs -> INDEX.md)"]
-    Dedup --> Skills["Router skill autoqa\n+ cuj & design-review sub-skills"]
+    Dedup --> Graph["Navigation Graph\n(nav-graph.json)"]
+    Graph --> Skills["Router skill autoqa\n+ cuj & design-review sub-skills"]
 ```
 
 - **Zero app-specific hardcoding**: `apiPrefixes`, `healthPaths`, `authPaths`, `writeMethods`, `errorEnvelope`, `bootstrapStorage`, and `frontend` (`static` or `proxy` to Vite/Next/Expo) are all configured in `autoqa.config.mjs`.
@@ -147,6 +149,7 @@ In this mode `start`:
 | `autoqa faults clear-rules` | Clear all pending `fail-next` rules |
 | `autoqa logs [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger |
 | `autoqa dedup [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate screenshots (exact + perceptual hash) and emit `design-review-shots/` + `INDEX.md` |
+| `autoqa graph [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Build `nav-graph.json` from unique screens. Edges carry the transition action and its frequency. Entry points and dead ends are flagged. |
 | `autoqa stop` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
 | `autoqa workflow` | Show the run-folder artifact contract (`app-model.md` through `report.md` / `report.html`) and the append-only `.autoqa/decisions.jsonl` ledger. `open`, `status`, `next`, and `mark` resume `/autoqa qa` or `/autoqa design`. The advocate and the judge are separate subagents. |
 
@@ -164,7 +167,7 @@ In this mode `start`:
 | `batch [json] [--json]` | Run many commands in one round trip. Pass a JSON list, or pipe JSON / one command per line on stdin |
 | `press <key>` / `scroll [dy]` / `back` / `reload` | Keyboard, nested-ScrollView-aware scrolling, and navigation |
 | `wait <ms> \| --text <t> \| --gone <t> \| --idle` | Bounded wait primitives |
-| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings) |
+| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings, `prevShot`, and the transition action) |
 | `audit` | Run the passive DOM layout & chaos auditor on the current view |
 | `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-AutoQA-Fault` attribution, and capped error preview |
 | `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |

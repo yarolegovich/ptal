@@ -25,6 +25,8 @@
  *   back | reload                      navigate and silently refresh @N refs
  *   wait <ms> | wait --text <text> | wait --gone <text> | wait --idle
  *   shot <name> [--full]               save <name>.png + <name>.meta.json sidecar with layout audit.
+ *                                      Records prevShot and transition (the last open/click/fill/
+ *                                      press/scroll/back/reload since the previous shot — not inspect or wait).
  *                                      activeFaultPreset and pendingFailNextRules are set only
  *                                      for fault-injected slots; both are null on normal slots.
  *                                      alerts and visibleText are recorded for screenshot dedup.
@@ -44,6 +46,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+import { createNavigationTracker } from './graph.mjs';
 
 const ACTION_TIMEOUT_MS = 10_000;
 const MAX_WAIT_MS = 15_000;
@@ -959,6 +963,11 @@ export async function startDriverServer(args, options = {}) {
   const netlog = createNetlogBuffer();
   const requestStartTimes = new WeakMap();
   let lastAction = null;
+  const navigation = createNavigationTracker();
+  const rememberAction = (entry) => {
+    lastAction = entry;
+    navigation.note(entry);
+  };
 
   page.on('console', (msg) => {
     if (msg.type() === 'error') errorLog.push(`console: ${msg.text()}`);
@@ -1299,6 +1308,7 @@ export async function startDriverServer(args, options = {}) {
       } catch {
         route = page.url();
       }
+      const recordedNav = navigation.noteShot(name);
       const meta = {
         name,
         file,
@@ -1312,6 +1322,8 @@ export async function startDriverServer(args, options = {}) {
         activeFaultPreset: faultMeta.activeFaultPreset,
         pendingFailNextRules: faultMeta.pendingFailNextRules,
         lastAction,
+        prevShot: recordedNav.prevShot,
+        transition: recordedNav.transition,
         scroll: auditData.scroll,
         recentNetwork: netlog.recent(5),
         errorCount: errorLog.count(),
@@ -1376,23 +1388,23 @@ export async function startDriverServer(args, options = {}) {
           const result = await stepFn(step);
           entries.push({ ok: true, command: argv, result });
           if (step.action !== 'shot' && step.action !== 'errors' && step.action !== 'netlog') {
-            lastAction = {
+            rememberAction({
               action: step.action,
               args: argv.slice(1),
               ts: new Date().toISOString(),
               ok: true,
-            };
+            });
           }
           console.log(`[${new Date().toISOString()}] batch:${step.action} ok`);
         } catch (err) {
           const message = String(err?.message || err);
           entries.push({ ok: false, command: argv, error: message });
-          lastAction = {
+          rememberAction({
             action: step.action,
             args: argv.slice(1),
             ts: new Date().toISOString(),
             ok: false,
-          };
+          });
           console.log(`[${new Date().toISOString()}] batch:${step.action} failed: ${message.split('\n')[0]}`);
           break;
         }
@@ -1457,13 +1469,23 @@ export async function startDriverServer(args, options = {}) {
             cmd.action !== 'netlog' &&
             cmd.action !== 'batch'
           ) {
-            lastAction = { action: cmd.action, args: parsed.argv?.slice(1) ?? [], ts: new Date().toISOString(), ok: true };
+            rememberAction({
+              action: cmd.action,
+              args: parsed.argv?.slice(1) ?? [],
+              ts: new Date().toISOString(),
+              ok: true,
+            });
           }
           console.log(`[${new Date().toISOString()}] ${cmd.action} ok`);
           reply(200, { ok: true, result, url: page.url() });
         } catch (err) {
           if (cmd.action !== 'batch') {
-            lastAction = { action: cmd.action, args: parsed.argv?.slice(1) ?? [], ts: new Date().toISOString(), ok: false };
+            rememberAction({
+              action: cmd.action,
+              args: parsed.argv?.slice(1) ?? [],
+              ts: new Date().toISOString(),
+              ok: false,
+            });
           }
           const rawMessage = String(err?.message || err);
           console.log(`[${new Date().toISOString()}] ${cmd.action} failed: ${rawMessage.split('\n')[0]}`);

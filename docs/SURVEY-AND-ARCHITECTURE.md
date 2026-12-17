@@ -71,14 +71,16 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
      - **Offscreen newly-mounted alerts/toasts**: `[role="alert"|"status"]` mounting with `rect.bottom < 0` or `rect.top > viewportHeight`.
      - **Chaos invariants**: blank/white screen, React error boundary text, raw JSON/`500`/`TypeError`/`NaN`/`undefined` in visible text, stuck spinner `> 10s`, broken `<img>`.
 
-### B. Capture Engine for Design Review & Visual QA (`src/dedup.mjs` & `src/driver.mjs`)
+### B. Capture Engine for Design Review & Visual QA (`src/dedup.mjs`, `src/graph.mjs` & `src/driver.mjs`)
 1. **Dual Capture (`viewport` + ScrollView-Aware `full-scroll` stitch)**:
    - Detect the active inner scrollable container (`overflow-y: auto|scroll` where `scrollHeight > clientHeight`) and record scroll container geometry (and support full-scroll capture when requested).
 2. **Per-Shot Sidecar Metadata (`<name>.meta.json`)**:
-   - Saves `url`, `route`, `viewport`, `locale`, `colorScheme`, `slot`, `activeFaultPreset` (`null` on normal slots; the live preset on fault-injected slots), `pendingFailNextRules` (`null` on normal slots; queued `fail-next` rules on chaos slots), `lastAction`, `scroll: { scrollTop, scrollHeight, clientHeight, atBottom, scrollable }`, `recentNetwork`, `errorCount`, and `layoutAudit`.
+   - Saves `url`, `route`, `viewport`, `locale`, `colorScheme`, `slot`, `activeFaultPreset` (`null` on normal slots; the live preset on fault-injected slots), `pendingFailNextRules` (`null` on normal slots; queued `fail-next` rules on chaos slots), `lastAction`, `prevShot`, `transition` (the action that opened this screen), `scroll: { scrollTop, scrollHeight, clientHeight, atBottom, scrollable }`, `recentNetwork`, `errorCount`, and `layoutAudit`.
 3. **Automatic Perceptual Deduplication & Design-Review Manifest**:
    - Compute a fast byte + perceptual image fingerprint on every shot; collapse >98%-similar frames while keeping the action log intact, and auto-emit a curated, route-grouped `design-review-shots/` bundle + `INDEX.md`.
-4. **Mid-Flight & Responsive Design Stress Matrix**:
+4. **Navigation Graph (`autoqa graph` → `nav-graph.json`)**:
+   - Nodes are unique screens after dedup. Edges are labelled with the transition action and how often it was captured. Entry points and dead ends are flagged, and `connected` is true when the unique screens form one component.
+5. **Mid-Flight & Responsive Design Stress Matrix**:
    - Optional mid-flight capture during writes to inspect loading spinners/skeletons.
    - Multi-viewport/a11y matrix: `iphone-se` (`375×667`), `iphone-15` (`390×844`), `pixel-8` (`412×915`), `desktop-1440` (`1440×900`), dark/light `colorScheme`, custom `locale`, and soft-keyboard inset simulation.
 
@@ -105,8 +107,8 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
 |---|---|---|
 | **Browser Driver + Layout Auditor** | `src/driver.mjs` — 100% app-agnostic | Viewport / locale / theme matrix in `autoqa.config.mjs` |
 | **Multi-Origin Proxy + Fault Engine** | `src/proxy.mjs` — route prefixes, auth paths, write methods, error envelope, bootstrapStorage all configurable | `apiPrefixes`, `authPaths`, `writeMethods`, `bootstrapStorage` |
-| **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `src/doctor.mjs` + `bin/autoqa.mjs` (`init`, `doctor`, `start`, `status`, `faults`, `logs`, `dedup`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path), or a deployed `target.url` (direct mode) |
-| **Screenshot Dedup & Report Pipeline** | `src/dedup.mjs` — exact + perceptual dedup, `INDEX.md`, sidecar telemetry | `by-design.md` (intentional behaviors & exclusions), brand rubric |
+| **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `src/doctor.mjs` + `bin/autoqa.mjs` (`init`, `doctor`, `start`, `status`, `faults`, `logs`, `dedup`, `graph`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path), or a deployed `target.url` (direct mode) |
+| **Screenshot Dedup & Report Pipeline** | `src/dedup.mjs` + `src/graph.mjs` — perceptual dedup, `INDEX.md`, `nav-graph.json`, sidecar telemetry | `by-design.md` (intentional behaviors & exclusions), brand rubric |
 | **Personas, Seeding & AI Mocking** | Pluggable interfaces (`slots`, optional `seed(ctx)` hook) | `personas.mjs`, `seed.mjs`, `journeys.md`, optional recorded fixtures |
 | **Agent Skills (QA + Design Review)** | Ships **two** portable skills: `skills/autoqa-cuj` & `skills/autoqa-design-review` | Project-specific brand voice, safety rules & journey charters |
 
@@ -125,6 +127,7 @@ flowchart LR
         Proxy["Multi-Origin + Fault Proxy\n(isolated slots, fail-next, hang, html-502)"]
         Driver["Playwright Driver + DOM Auditor\n(inspect @refs, netlog, errors --all, shot+meta)"]
         Dedup["Capture Curator\n(pHash dedup, sidecar JSON, design bundle)"]
+        Graph["Navigation Graph\n(nav-graph.json)"]
     end
 
     subgraph Agents["Multi-Agent Pipeline (Portable Skills)"]
@@ -136,10 +139,11 @@ flowchart LR
     Cfg --> Orch
     Seed --> Orch
     Orch --> Proxy --> Driver
-    Driver --> Dedup
+    Driver --> Dedup --> Graph
     Docs --> Testers
     Driver <--> Testers
     Dedup --> QA
+    Graph --> Designer
     Dedup --> Designer
     Docs --> Designer
 ```

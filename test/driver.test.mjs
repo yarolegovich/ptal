@@ -552,6 +552,13 @@ function createFixturePage() {
     async waitForTimeout(ms) {
       waits.push(ms);
     },
+    async screenshot(options = {}) {
+      if (options.path) {
+        fs.mkdirSync(path.dirname(options.path), { recursive: true });
+        fs.writeFileSync(options.path, Buffer.from([137, 80, 78, 71]));
+      }
+      return options.path ?? null;
+    },
     keyboard: {
       async press(key) {
         keys.push(key);
@@ -650,7 +657,7 @@ async function withDriver(fn) {
       ],
       { page },
     );
-    await fn({ port: handle.port, token, page });
+    await fn({ port: handle.port, token, page, shots });
   } finally {
     if (handle) await handle.close();
     fs.rmSync(shots, { recursive: true, force: true });
@@ -832,5 +839,50 @@ test('a 5-step batch finishes in under 1.5s from JSON and from stdin', async () 
     const empty = await postCmd(port, token, ['batch']);
     assert.equal(empty.ok, false);
     assert.match(empty.error, /batch needs/);
+  });
+});
+
+test('shot metadata records prevShot and the transition action, not a later inspect or wait', async () => {
+  await withDriver(async ({ port, token, shots }) => {
+    const readMeta = (name) => JSON.parse(fs.readFileSync(path.join(shots, `${name}.meta.json`), 'utf8'));
+
+    const first = await postCmd(port, token, ['shot', 'login']);
+    assert.equal(first.ok, true, first.error);
+    const login = readMeta('login');
+    assert.equal(login.prevShot, null);
+    assert.equal(login.transition, null);
+
+    const opened = await postCmd(port, token, ['open', '/home']);
+    assert.equal(opened.ok, true, opened.error);
+    assert.equal((await postCmd(port, token, ['inspect'])).ok, true);
+    assert.equal((await postCmd(port, token, ['wait', '10'])).ok, true);
+
+    const second = await postCmd(port, token, ['shot', 'home']);
+    assert.equal(second.ok, true, second.error);
+    const home = readMeta('home');
+    assert.equal(home.prevShot, 'login');
+    assert.equal(home.lastAction.action, 'wait');
+    assert.equal(home.transition.action, 'open');
+    assert.equal(home.transition.label, 'open /home');
+    assert.deepEqual(home.transition.args, ['/home']);
+    assert.equal(home.transition.ok, true);
+
+    const third = await postCmd(port, token, ['shot', 'home-again']);
+    assert.equal(third.ok, true, third.error);
+    const again = readMeta('home-again');
+    assert.equal(again.prevShot, 'home');
+    assert.equal(again.transition, null);
+    assert.equal(again.lastAction.action, 'wait');
+
+    const batched = await postCmd(port, token, [
+      'batch',
+      JSON.stringify([['click', '@1'], ['inspect'], ['shot', 'named']]),
+    ]);
+    assert.equal(batched.ok, true, batched.error);
+    const named = readMeta('named');
+    assert.equal(named.prevShot, 'home-again');
+    assert.equal(named.lastAction.action, 'inspect');
+    assert.equal(named.transition.action, 'click');
+    assert.equal(named.transition.label, 'click @1');
   });
 });

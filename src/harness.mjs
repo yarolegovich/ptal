@@ -28,6 +28,7 @@ import {
   resolveSeedFn,
 } from './config.mjs';
 import { curateScreenshots } from './dedup.mjs';
+import { buildNavGraph } from './graph.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -1281,7 +1282,7 @@ export async function cmdLogs(args = []) {
   }
 }
 
-export async function cmdDedup(args = []) {
+async function resolveRunDir(args) {
   let runDir = getArg(args, '--run-dir', '');
   let threshold = Number(getArg(args, '--threshold', '0.98'));
   if (!runDir) {
@@ -1296,6 +1297,11 @@ export async function cmdDedup(args = []) {
   if (!runDir) {
     throw new Error('No run directory found. Pass --run-dir <path>.');
   }
+  return { runDir, threshold };
+}
+
+export async function cmdDedup(args = []) {
+  const { runDir, threshold } = await resolveRunDir(args);
   const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
   const result = curateScreenshots({ inputDir: runDir, outputDir: outDir, threshold });
   console.log('[autoqa] screenshot curation complete');
@@ -1304,6 +1310,19 @@ export async function cmdDedup(args = []) {
   console.log(`  Duplicates: ${result.duplicateCount}`);
   console.log(`  Warnings:   ${result.totalWarnings}`);
   console.log(`  Index:      ${result.indexPath}`);
+}
+
+export async function cmdGraph(args = []) {
+  const { runDir, threshold } = await resolveRunDir(args);
+  const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
+  const graph = buildNavGraph({ inputDir: runDir, outputDir: outDir, threshold });
+  console.log('[autoqa] navigation graph written');
+  console.log(`  Nodes:      ${graph.nodeCount}`);
+  console.log(`  Edges:      ${graph.edgeCount}`);
+  console.log(`  Connected:  ${graph.connected ? 'yes' : 'no'}`);
+  console.log(`  Entries:    ${graph.entryPoints.join(', ') || '(none)'}`);
+  console.log(`  Dead ends:  ${graph.deadEnds.join(', ') || '(none)'}`);
+  console.log(`  Graph:      ${graph.graphPath}`);
 }
 
 export async function cmdStop(args = []) {
