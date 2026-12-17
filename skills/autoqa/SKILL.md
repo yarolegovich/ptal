@@ -380,7 +380,23 @@ pending a verdict. Put rejected items (with the reason), deferred-to-human
 items, and previously decided items in their own sections. Filtered-out items
 stay in an appendix. On a qa pass, use the finding sections of the autoqa-cuj
 [triage rubric](../autoqa-cuj/references/triage-rubric.md) for severity and
-evidence, after adjudication rather than instead of it. Mark `complete`.
+evidence, after adjudication rather than instead of it.
+
+On a design pass, also write the interactive review. This reads the findings
+already on disk and does not rewrite them:
+
+```bash
+npx autoqa design-review --html --run-dir <runDir>
+```
+
+`design-review-shots/design-review.html` opens offline. The assessment is at
+the top. The navigation graph is clickable: a node shows that screen's
+findings, the before/after pair for a tactical fix, and the mockup for a
+radical redesign. The advocate's counter-case screenshots sit next to those
+views. Filters cover tier, dimension, and verdict. The capture phase does not
+write this file.
+
+Mark `complete`.
 
 ## Run controls
 

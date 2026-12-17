@@ -62,6 +62,7 @@ so in one line of the assessment.
 The structural pass records the proposed change in `proposal`. It leaves
 `before`, `after`, and `mockup` null. Capture those screenshots before you
 hand the findings back. This skill does not write `design-review.html`.
+The report phase writes that page with `npx autoqa design-review --html`.
 
 ## Lenses
 
@@ -170,7 +171,8 @@ npx autoqa design-review --captures --run-dir <runDir>
 `--captures` writes `before`, `after`, `mockup`, and `regressions` onto
 `design-findings.json`. A tactical after shot counts only when its route and
 viewport match the before shot. A radical finding needs the rendered mockup.
-Do not write `design-review.html` in this skill.
+Do not write `design-review.html` in this skill. The report phase runs
+`npx autoqa design-review --html` after verdicts exist.
 
 ## Output
 

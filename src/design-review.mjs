@@ -16,7 +16,7 @@
  * apply that change live, and `drive shot` writes the after screenshot with the
  * same route and viewport. `drive mockup` renders a radical HTML/CSS mockup.
  * `applyDesignCaptures` checks those files. This pass does not render
- * design-review.html.
+ * design-review.html. `autoqa design-review --html` writes that page.
  */
 
 import fs from 'node:fs';

@@ -102,13 +102,19 @@ Commands:
       Build nav-graph.json from unique screens (after dedup). Edges are labelled
       with the transition action and its frequency. Entry points and dead ends are flagged.
 
-  design-review [--run-dir <path>] [--out <dir>] [--threshold 0.98] [--check] [--captures] [--file <path>]
+  design-review [--run-dir <path>] [--out <dir>] [--threshold 0.98] [--check] [--captures] [--html] [--file <path>] [--ledger <path>] [--findings <path>]
       Review each screen and each graph edge. Writes design-findings.json
       (tier tactical or radical, each with direction) and a one-page design-assessment.md.
       Radical items go through the solution advocate. Taste-only disputes default to defer-human.
       --check validates an existing design-findings.json against nav-graph.json.
       --captures requires a before/after pair on each tactical finding and a rendered mockup
       on each radical finding, then writes those paths onto design-findings.json.
+      --html writes design-review.html from the findings already on disk. It does not
+      rewrite them. The page opens offline: assessment, clickable navigation graph,
+      before/after slider or side-by-side for tactical fixes, mockups for radical
+      redesigns, advocate counter-case screenshots beside those views, and filters
+      for tier, dimension, and verdict. --ledger and --findings select decisions.jsonl
+      and findings.jsonl.
 
   finding add [--run-dir <dir>] [--slot <id>] [--json <object>]
       Append one candidate to <runDir>/findings.jsonl. Pass --json '<object>' or pipe
