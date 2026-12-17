@@ -28,7 +28,7 @@ npx autoqa doctor
 npm i -D autoqa --registry https://your-private-registry.example
 ```
 
-`npx autoqa skills install` copies `autoqa-cuj` and `autoqa-design-review` into `.claude/skills` and `.agents/skills` of the current project (pass `--dir` for another root). Limit the copy with `--target .claude/skills` or `--target .agents/skills`. Re-running it refreshes those two skills and leaves any other skills in place. The package root is also a Claude Code plugin (`.claude-plugin/plugin.json`). Claude Code loads skills from the default `skills/` directory, including from a checkout or from `node_modules/autoqa` via `--plugin-dir`.
+`npx autoqa skills install` copies the `autoqa` router and the `autoqa-cuj` and `autoqa-design-review` sub-skills into `.claude/skills` and `.agents/skills` of the current project (pass `--dir` for another root). Limit the copy with `--target .claude/skills` or `--target .agents/skills`. Re-running it refreshes those skills and leaves any other skills in place. The package root is also a Claude Code plugin (`.claude-plugin/plugin.json`). Claude Code loads skills from the default `skills/` directory, including from a checkout or from `node_modules/autoqa` via `--plugin-dir`.
 
 `npx autoqa doctor` runs the preflight check before `autoqa start`.
 
@@ -85,7 +85,7 @@ flowchart LR
     Proxy --> Frontend["Static Dist OR Live Dev Server"]
     Proxy --> Drivers["Per-Slot Playwright Drivers\n(src/driver.mjs + DOM Audit)"]
     Drivers --> Dedup["Screenshot Curator\n(src/dedup.mjs -> INDEX.md)"]
-    Dedup --> Skills["Portable Skills\nautoqa-cuj & autoqa-design-review"]
+    Dedup --> Skills["Router skill autoqa\n+ cuj & design-review sub-skills"]
 ```
 
 - **Zero app-specific hardcoding**: `apiPrefixes`, `healthPaths`, `authPaths`, `writeMethods`, `errorEnvelope`, `bootstrapStorage`, and `frontend` (`static` or `proxy` to Vite/Next/Expo) are all configured in `autoqa.config.mjs`.
@@ -140,7 +140,7 @@ In this mode `start`:
 |---|---|
 | `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md}` |
 | `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. In direct mode, checks the deployed URL and the driver ports. |
-| `autoqa start [--config <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). |
+| `autoqa start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). Pass `--run-dir` from `autoqa workflow open` so the run folder keeps the artifact contract. |
 | `autoqa status` | Inspect process health, active slots, and live `/_autoqa/status` |
 | `autoqa faults <preset>` | Live-switch fault preset on the local proxy: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`. Refused in direct mode. |
 | `autoqa faults fail-next <METHOD\|*> <PATH\|*> <STATUS\|drop\|hang\|html-502\|delay> [--count N]` | Queue a deterministic one-shot fault rule (takes priority even when preset is `off`) |
@@ -148,6 +148,7 @@ In this mode `start`:
 | `autoqa logs [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger |
 | `autoqa dedup [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate screenshots (exact + perceptual hash) and emit `design-review-shots/` + `INDEX.md` |
 | `autoqa stop` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
+| `autoqa workflow` | Show the run-folder artifact contract (`app-model.md` through `report.md` / `report.html`) and the append-only `.autoqa/decisions.jsonl` ledger. `open`, `status`, `next`, and `mark` resume `/autoqa qa` or `/autoqa design`. The advocate and the judge are separate subagents. |
 
 ### Per-Slot Driver Commands (`<runDir>/slots/<slot>/drive`)
 
@@ -181,10 +182,11 @@ In this mode `start`:
 
 ## Portable Agent Skills
 
-`autoqa` ships two drop-in agent skills under `skills/`:
+`autoqa` ships a router skill and two sub-skills under `skills/`:
 
-- **[skills/autoqa-cuj/SKILL.md](./skills/autoqa-cuj/SKILL.md)** — End-to-end multi-user CUJ + multi-phase chaos testing workflow with [triage-rubric.md](./skills/autoqa-cuj/references/triage-rubric.md).
-- **[skills/autoqa-design-review/SKILL.md](./skills/autoqa-design-review/SKILL.md)** — Principal Mobile/Web Design Reviewer workflow evaluating deduplicated screens + DOM audit telemetry across 6 design dimensions and emitting concrete **Before → After** redesign specs.
+- **[skills/autoqa/SKILL.md](./skills/autoqa/SKILL.md)** — Entry point (`/autoqa qa`, `/autoqa design`). Runs the phases in order, including ledger-match, advocate, and adjudicate, and owns the artifact contract.
+- **[skills/autoqa-cuj/SKILL.md](./skills/autoqa-cuj/SKILL.md)** — Execute phase: multi-user CUJ and chaos testing, with [triage-rubric.md](./skills/autoqa-cuj/references/triage-rubric.md).
+- **[skills/autoqa-design-review/SKILL.md](./skills/autoqa-design-review/SKILL.md)** — Capture phase: principal design review of deduplicated screens and DOM audit telemetry across 6 design dimensions, with concrete **Before → After** specs.
 
 ---
 

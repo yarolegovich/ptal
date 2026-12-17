@@ -58,7 +58,7 @@ test('canonical skill targets accept only the two project skill directories', ()
   );
 });
 
-test('skills install copies both bundled skills and can target one directory', () => {
+test('skills install copies every bundled skill and can target one directory', () => {
   const project = tempProject();
   try {
     fs.mkdirSync(path.join(project, 'skills/decoy'), { recursive: true });
@@ -73,13 +73,18 @@ test('skills install copies both bundled skills and can target one directory', (
     );
 
     for (const target of ALLOWED_SKILL_TARGETS) {
-      for (const name of ['autoqa-cuj', 'autoqa-design-review']) {
+      for (const name of ['autoqa', 'autoqa-cuj', 'autoqa-design-review']) {
         const dest = path.join(project, target, name, 'SKILL.md');
         const src = path.join(repoRoot, 'skills', name, 'SKILL.md');
         assert.equal(fs.readFileSync(dest, 'utf8'), fs.readFileSync(src, 'utf8'));
       }
     }
 
+    const contract = path.join(project, '.claude/skills/autoqa/references/artifact-contract.md');
+    assert.equal(
+      fs.readFileSync(contract, 'utf8'),
+      fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/artifact-contract.md'), 'utf8'),
+    );
     const rubric = path.join(project, '.claude/skills/autoqa-cuj/references/triage-rubric.md');
     assert.equal(
       fs.readFileSync(rubric, 'utf8'),
@@ -102,9 +107,10 @@ test('CLI skills install defaults to both targets and honors --target and --dir'
   try {
     const both = runCli(['skills', 'install', '--dir', project], repoRoot);
     assert.equal(both.status, 0, both.stderr);
-    assert.match(both.stdout, /installed 2 skills into \.claude\/skills/);
+    assert.match(both.stdout, /installed 3 skills into \.claude\/skills/);
+    assert.match(both.stdout, /\.claude\/skills\/autoqa$/m);
     assert.match(both.stdout, /\.claude\/skills\/autoqa-cuj/);
-    assert.match(both.stdout, /installed 2 skills into \.agents\/skills/);
+    assert.match(both.stdout, /installed 3 skills into \.agents\/skills/);
     assert.match(both.stdout, /\.agents\/skills\/autoqa-design-review/);
 
     const only = tempProject();
@@ -166,7 +172,7 @@ test('Claude Code plugin manifest bundles the packaged skills', () => {
   const skills = listBundledSkills(path.join(repoRoot, 'skills'));
   assert.deepEqual(
     skills.map((skill) => skill.name),
-    ['autoqa-cuj', 'autoqa-design-review'],
+    ['autoqa', 'autoqa-cuj', 'autoqa-design-review'],
   );
   for (const skill of skills) {
     assert.equal(fs.existsSync(path.join(skill.path, 'SKILL.md')), true);
@@ -195,6 +201,9 @@ test('package metadata installs the CLI, library, skills, and plugin manifest', 
     'bin/autoqa.mjs',
     'src/skills.mjs',
     'src/harness.mjs',
+    'skills/autoqa/SKILL.md',
+    'skills/autoqa/references/artifact-contract.md',
+    'src/workflow.mjs',
     'skills/autoqa-cuj/SKILL.md',
     'skills/autoqa-cuj/references/triage-rubric.md',
     'skills/autoqa-design-review/SKILL.md',

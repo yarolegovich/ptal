@@ -2,7 +2,7 @@
   "name": "autoqa",
   "displayName": "AutoQA",
   "version": "0.1.0",
-  "description": "Claude Code plugin bundling the AutoQA CUJ and design-review skills for multi-user QA and principal design review.",
+  "description": "Claude Code plugin bundling the AutoQA router skill plus the CUJ and design-review sub-skills for multi-user QA and principal design review.",
   "author": {
     "name": "autoqa contributors",
     "url": "https://github.com/yarolegovich/autoqa"

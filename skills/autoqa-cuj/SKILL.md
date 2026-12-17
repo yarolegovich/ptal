@@ -10,6 +10,11 @@ description: >-
 
 # AutoQA Multi-User CUJ & Chaos UI Testing
 
+This skill is the **execute** phase of the [autoqa](../autoqa/SKILL.md) router
+(`/autoqa qa`). It is not the entry point. Testers report evidence back to the
+orchestrator. They do not match the decision ledger, advocate for the current
+solution, adjudicate, or write `.autoqa/decisions.jsonl`.
+
 Run realistic, concurrent multi-user UI testing by launching parallel tester
 subagents, each driving its own isolated headless browser on its own localhost
 origin (`127.0.0.1:8101..8199`), against **one shared real backend**. Dedicated
@@ -36,6 +41,8 @@ Before dispatching tester subagents, read the target repository's AutoQA files
 (configured in `autoqa.config.mjs`):
 
 - `autoqa.config.mjs` — target backend/frontend, API prefixes, viewport/locale
+- `<runDir>/scenarios.md` — journey charters for this run, when the orchestrator
+  has written them; otherwise use `.autoqa/journeys.md`
 - `.autoqa/journeys.md` — journey charters and action variability menu
 - `.autoqa/by-design.md` — intentional behaviors & local-preview exclusions
 - [Triage, Deduplication & Report Template](./references/triage-rubric.md)
@@ -100,7 +107,8 @@ For **every** subagent brief:
    route, repro steps, observed vs. expected behavior, `netlog`/`errors` lines,
    and screenshot paths.
 
-Wait for all tester subagents to report back before moving to triage.
+Wait for all tester subagents to report evidence back to the orchestrator.
+The orchestrator records findings and continues with the parent phases.
 
 ### 3. Drive Multi-Phase Fault Injection on Chaos Slots
 
@@ -158,16 +166,14 @@ Tear down all spawned processes cleanly (logs, `faults.jsonl`, screenshots,
 npx autoqa stop
 ```
 
-### 6. Triage, Deduplicate & Compile the Report
+### 6. Hand findings back to the orchestrator
 
-Follow [triage-rubric.md](./references/triage-rubric.md) and the target repo's
-`.autoqa/by-design.md`:
+Do not write the final report from this sub-skill. Return each tester's
+evidence to the `autoqa` orchestrator: screenshot paths, sidecar audit
+warnings, `netlog` lines, `errors --all`, and backend log refs. The
+orchestrator records `findings.jsonl` and `timeline.jsonl`, then runs
+merge-filter, ledger-match, the solution advocate, and the judge.
 
-1. Verify every finding has concrete evidence (DOM/screenshot/sidecar audit,
-   `netlog`, `errors --all`, or backend logs).
-2. Filter out intentional by-design behaviors, expected graceful fault-injection
-   handling, local-preview-only limitations, and subjective nitpicks.
-3. Merge duplicates across slots by root cause and sort by severity (`P0` ->
-   `P1` -> `P2`).
-4. Compile the final report using the template in `triage-rubric.md`, including
-   the *Filtered Out* audit trail.
+Use [triage-rubric.md](./references/triage-rubric.md) and `.autoqa/by-design.md`
+as the evidence checklist for what testers must attach. Filtering,
+adjudication, and `report.md` / `report.html` belong to the parent skill.

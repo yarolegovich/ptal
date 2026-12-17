@@ -15,6 +15,7 @@ import {
   cmdStop,
 } from '../src/harness.mjs';
 import { cmdSkills } from '../src/skills.mjs';
+import { cmdWorkflow } from '../src/workflow.mjs';
 
 const HELP = `autoqa — Multi-user isolated CUJ testing, live fault-injection proxy & Design Review toolkit
 
@@ -60,6 +61,10 @@ Commands:
   skills install [--target .claude/skills|.agents/skills] [--dir <path>]
       Copy bundled skills into .claude/skills and .agents/skills (both, unless --target is set).
 
+  workflow [show|phases|open|status|next|mark]
+      Show the run-folder artifact contract and resume /autoqa qa or /autoqa design.
+      The ledger is .autoqa/decisions.jsonl. The advocate and the judge are separate subagents.
+
   help
       Show this help text.
 `;
@@ -96,6 +101,9 @@ try {
       break;
     case 'skills':
       await cmdSkills(rest);
+      break;
+    case 'workflow':
+      await cmdWorkflow(rest);
       break;
     case '--version':
     case '-v': {
