@@ -12,7 +12,11 @@
  * `direction`. Every radical item goes through the solution advocate. When the
  * dispute is only about taste, `defaultVerdict` is `defer-human`.
  *
- * This pass does not render HTML and does not apply a live CSS patch.
+ * The structural pass records the proposal only. `drive inject-css` / `drive patch`
+ * apply that change live, and `drive shot` writes the after screenshot with the
+ * same route and viewport. `drive mockup` renders a radical HTML/CSS mockup.
+ * `applyDesignCaptures` checks those files. This pass does not render
+ * design-review.html.
  */
 
 import fs from 'node:fs';
@@ -52,6 +56,10 @@ const FINDING_KEYS = [
   'tasteOnly',
   'advocate',
   'defaultVerdict',
+  'before',
+  'after',
+  'mockup',
+  'regressions',
 ];
 
 /** Layout-audit rules the structural pass turns into tactical findings. */
@@ -223,7 +231,16 @@ export function prepareDesignFinding(input) {
     tasteOnly,
     advocate,
     defaultVerdict,
+    before: optionalCapturePath(input.before),
+    after: optionalCapturePath(input.after),
+    mockup: optionalCapturePath(input.mockup),
+    regressions: Array.isArray(input.regressions) ? input.regressions : [],
   };
+}
+
+function optionalCapturePath(value) {
+  if (value == null || value === '') return null;
+  return value;
 }
 
 function validateOne(finding, label, { nodeIds, edgeIds }) {
@@ -290,6 +307,25 @@ function validateOne(finding, label, { nodeIds, edgeIds }) {
   }
   if (finding.tasteOnly === false && finding.defaultVerdict !== null) {
     errors.push(`${label}: defaultVerdict is defer-human only when the dispute is taste-only`);
+  }
+  for (const key of ['before', 'after', 'mockup']) {
+    if (finding[key] != null && !isNonEmptyString(finding[key])) {
+      errors.push(`${label}: ${key} must be a screenshot path or null`);
+    }
+  }
+  if (finding.regressions != null && !stringList(finding.regressions)) {
+    errors.push(`${label}: regressions must be an array of screenshot paths`);
+  }
+  const hasBefore = isNonEmptyString(finding.before);
+  const hasAfter = isNonEmptyString(finding.after);
+  if (finding.tier === 'tactical' && hasBefore !== hasAfter) {
+    errors.push(`${label}: tactical before and after screenshots are a pair`);
+  }
+  if (finding.tier === 'tactical' && isNonEmptyString(finding.mockup)) {
+    errors.push(`${label}: tactical findings use a before/after pair, not a mockup`);
+  }
+  if (finding.tier === 'radical' && (hasBefore || hasAfter)) {
+    errors.push(`${label}: radical findings use a rendered mockup, not a before/after pair`);
   }
   return errors;
 }
@@ -604,6 +640,8 @@ export function renderDesignAssessment(doc) {
     '',
     'Lenses: surprise (expectation mismatch), consistency (patterns and copy across the graph), and ergonomics.',
     '',
+    'Tactical items need a before and after screenshot on the same route and viewport. Radical items need a rendered mockup.',
+    '',
     ...bulletSection('Tactical', tactical, formatTactical, 5),
     '',
     ...bulletSection('Radical', radical, formatRadical, 3),
@@ -635,6 +673,17 @@ export function toCandidateFinding(finding, graph, index = 0) {
     .find((value) => typeof value === 'string' && /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(value))
     || 'design-review';
   const screenshots = [];
+  const pushShot = (value) => {
+    if (!value || screenshots.length >= 20) return;
+    const text = String(value);
+    if (!screenshots.includes(text)) screenshots.push(text);
+  };
+  pushShot(finding.before);
+  pushShot(finding.after);
+  if (Array.isArray(finding.regressions)) {
+    for (const extra of finding.regressions) pushShot(extra);
+  }
+  pushShot(finding.mockup);
   for (const node of nodes) {
     const sources = Array.isArray(node.sources) ? node.sources : [];
     for (const source of sources) {
@@ -715,4 +764,209 @@ export function writeDesignReview(graph, { outputDir } = {}) {
   fs.writeFileSync(findingsPath, `${JSON.stringify(doc, null, 2)}\n`);
   fs.writeFileSync(assessmentPath, assessment);
   return { doc, assessment, findingsPath, assessmentPath };
+}
+
+function viewportName(meta) {
+  if (!meta) return null;
+  if (typeof meta.viewport === 'string' && meta.viewport.trim()) return meta.viewport.trim();
+  if (meta.viewport && typeof meta.viewport.name === 'string' && meta.viewport.name.trim()) return meta.viewport.name.trim();
+  return null;
+}
+
+function findingOfShot(meta) {
+  const id = meta?.finding || meta?.patch?.finding || null;
+  return typeof id === 'string' && FINDING_ID_RE.test(id) ? id : null;
+}
+
+function captureOfShot(meta) {
+  if (meta?.capture === 'after' || meta?.capture === 'before' || meta?.capture === 'mockup') return meta.capture;
+  if (meta?.patch) return 'after';
+  return 'before';
+}
+
+/** Missing values do not conflict. A present value on both sides must match. */
+function sameWhenPresent(left, right) {
+  if (left == null || left === '' || right == null || right === '') return true;
+  return String(left) === String(right);
+}
+
+function samePlace(left, right) {
+  if (!left || !right) return false;
+  if (!left.route || !right.route || String(left.route) !== String(right.route)) return false;
+  if (!sameWhenPresent(viewportName(left), viewportName(right))) return false;
+  if (!sameWhenPresent(left.slot, right.slot)) return false;
+  if (!sameWhenPresent(left.locale, right.locale)) return false;
+  if (!sameWhenPresent(left.colorScheme, right.colorScheme)) return false;
+  return true;
+}
+
+function byNewestShot(a, b) {
+  return String(b?.ts || '').localeCompare(String(a?.ts || '')) || String(b?.name || '').localeCompare(String(a?.name || ''));
+}
+
+function runRelative(runDir, file) {
+  const abs = path.isAbsolute(file) ? file : path.join(runDir, file);
+  if (!fs.existsSync(abs)) return null;
+  return path.relative(runDir, abs).split(path.sep).join('/');
+}
+
+function shotFile(meta) {
+  if (meta?.file && String(meta.file).toLowerCase().endsWith('.png')) return String(meta.file);
+  if (meta?.name && meta?.slot) return path.join('shots', String(meta.slot), `${meta.name}.png`);
+  return null;
+}
+
+function existingShot(runDir, meta) {
+  const file = shotFile(meta);
+  if (!file) return null;
+  return runRelative(runDir, file);
+}
+
+function nodeShot(graph, node, runDir, place) {
+  const sources = Array.isArray(node?.sources) ? node.sources : [];
+  for (const source of sources) {
+    if (!source) continue;
+    const rel = runRelative(runDir, String(source));
+    if (!rel) continue;
+    const metaPath = path.join(runDir, rel).replace(/\.png$/i, '.meta.json');
+    try {
+      const meta = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+      if (samePlace(meta, place)) return rel;
+    } catch {
+      // A source without a readable sidecar cannot prove it is the same viewport.
+    }
+  }
+  if (node?.shot && graph?.outputDir) {
+    return runRelative(runDir, path.join(graph.outputDir, node.shot));
+  }
+  return null;
+}
+
+function walkMetaFiles(dir, out) {
+  if (!fs.existsSync(dir)) return;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) walkMetaFiles(full, out);
+    else if (entry.isFile() && entry.name.endsWith('.meta.json')) out.push(full);
+  }
+}
+
+/** Sidecars under `<runDir>/shots`, including after shots and mockups. */
+export function readShotSidecars(runDir) {
+  const files = [];
+  walkMetaFiles(path.join(runDir, 'shots'), files);
+  const metas = [];
+  for (const file of files) {
+    try {
+      const meta = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (meta && typeof meta === 'object' && !Array.isArray(meta)) metas.push(meta);
+    } catch {
+      // Skip a sidecar that is not JSON. The captures check reports a missing pair.
+    }
+  }
+  return metas;
+}
+
+function regressionPaths(afters, chosen, runDir) {
+  const paths = [];
+  for (const meta of afters) {
+    if (meta === chosen || samePlace(meta, chosen)) continue;
+    const rel = existingShot(runDir, meta);
+    if (rel) paths.push(rel);
+  }
+  return [...new Set(paths)].sort((a, b) => a.localeCompare(b));
+}
+
+function resolveTacticalCapture(finding, graph, metas, runDir) {
+  const afters = metas
+    .filter((meta) => findingOfShot(meta) === finding.id && captureOfShot(meta) === 'after')
+    .sort(byNewestShot);
+  const taggedBefores = metas
+    .filter((meta) => findingOfShot(meta) === finding.id && captureOfShot(meta) === 'before')
+    .sort(byNewestShot);
+
+  for (const after of afters) {
+    const before = taggedBefores.find((candidate) => samePlace(candidate, after));
+    const beforePath = before ? existingShot(runDir, before) : null;
+    const afterPath = existingShot(runDir, after);
+    if (!before || !beforePath || !afterPath) continue;
+    return { before: beforePath, after: afterPath, regressions: regressionPaths(afters, after, runDir) };
+  }
+
+  const nodes = (Array.isArray(graph?.nodes) ? graph.nodes : []).filter((node) => finding.nodes?.includes(node.id));
+  for (const after of afters) {
+    for (const node of nodes) {
+      const meta = loadMeta(graph, node);
+      if (!meta || !samePlace(meta, after)) continue;
+      const beforePath = nodeShot(graph, node, runDir, after);
+      const afterPath = existingShot(runDir, after);
+      if (!beforePath || !afterPath) continue;
+      return { before: beforePath, after: afterPath, regressions: regressionPaths(afters, after, runDir) };
+    }
+  }
+
+  if (!afters.length) {
+    return { error: `${finding.id}: tactical finding needs an after screenshot on the same route and viewport as the before shot` };
+  }
+  const sample = afters[0];
+  const where = `${sample.route || '(no route)'} at ${viewportName(sample) || '(no viewport)'}`;
+  return { error: `${finding.id}: after screenshot on ${where} does not match a before shot on the same route and viewport` };
+}
+
+function resolveRadicalCapture(finding, metas, runDir) {
+  const mockups = metas
+    .filter((meta) => findingOfShot(meta) === finding.id && captureOfShot(meta) === 'mockup')
+    .sort(byNewestShot);
+  if (!mockups.length) return { error: `${finding.id}: radical finding needs a rendered mockup` };
+  const mockup = existingShot(runDir, mockups[0]);
+  if (!mockup) return { error: `${finding.id}: rendered mockup is missing on disk` };
+  return { mockup };
+}
+
+/**
+ * Attach real before/after pairs and rendered mockups.
+ * A tactical pair shares route, viewport, slot, locale, and color scheme.
+ * Other after shots for that finding are regressions (another viewport or screen).
+ * Throws when any tactical finding lacks a pair or any radical finding lacks a mockup.
+ */
+export function applyDesignCaptures(doc, graph, metas, { runDir } = {}) {
+  if (!runDir) throw new Error('design captures require a run directory');
+  const errors = [];
+  const findings = (Array.isArray(doc?.findings) ? doc.findings : []).map((finding) => {
+    if (finding?.tier === 'tactical') {
+      const resolved = resolveTacticalCapture(finding, graph, metas, runDir);
+      if (resolved.error) {
+        errors.push(resolved.error);
+        return finding;
+      }
+      return {
+        ...finding,
+        before: resolved.before,
+        after: resolved.after,
+        mockup: null,
+        regressions: resolved.regressions,
+      };
+    }
+    if (finding?.tier === 'radical') {
+      const resolved = resolveRadicalCapture(finding, metas, runDir);
+      if (resolved.error) {
+        errors.push(resolved.error);
+        return finding;
+      }
+      return {
+        ...finding,
+        before: null,
+        after: null,
+        mockup: resolved.mockup,
+        regressions: [],
+      };
+    }
+    errors.push(`${finding?.id || 'finding'}: tier must be tactical or radical`);
+    return finding;
+  });
+  if (errors.length) {
+    throw new Error(`design captures incomplete:\n${errors.map((error) => `- ${error}`).join('\n')}`);
+  }
+  const next = { ...doc, findings };
+  return assertDesignFindings(next, graph);
 }

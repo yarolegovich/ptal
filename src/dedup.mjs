@@ -334,7 +334,13 @@ export function curateScreenshots({
     : absIn;
   const absOut = path.resolve(outputDir || path.join(absIn, 'design-review-shots'));
 
-  const pngFiles = walkPngs(shotsSource).sort((a, b) => a.localeCompare(b));
+  // After screenshots and radical mockups are finding evidence, not app screens.
+  const pngFiles = walkPngs(shotsSource)
+    .filter((filePath) => {
+      const meta = readSidecarMeta(filePath);
+      return meta?.capture !== 'after' && meta?.capture !== 'mockup';
+    })
+    .sort((a, b) => a.localeCompare(b));
   fs.mkdirSync(absOut, { recursive: true });
 
   const kept = [];

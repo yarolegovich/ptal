@@ -107,12 +107,18 @@ one-page `design-review-shots/design-assessment.md` during capture. Those files
 are not extra links in the ordered chain above. Each design finding has `tier`
 (`tactical` or `radical`) and `direction`. A radical item proposes a flow or
 information-architecture change and goes through the solution advocate. When
-the dispute is only about taste, `defaultVerdict` is `defer-human`. Map each
-design finding onto a `findings.jsonl` candidate (`category` `design`,
-`fingerprint.direction` copied from `direction`). Do not paste the design
-object in unchanged: `tier`, `nodes`, `edges`, and `defaultVerdict` are not
-findings.jsonl fields, and the candidate's `advocate` stays null until the
-advocate runs.
+the dispute is only about taste, `defaultVerdict` is `defer-human`. A tactical
+finding also has `before` and `after` screenshot paths for the same route and
+viewport, plus `regressions` when that patch was shot on another viewport or
+screen. A radical finding has `mockup`, the screenshot `drive mockup` rendered
+from the agent's HTML/CSS. `autoqa design-review --captures` writes those
+paths. Map each design finding onto a `findings.jsonl` candidate (`category`
+`design`, `fingerprint.direction` copied from `direction`). Do not paste the
+design object in unchanged: `tier`, `nodes`, `edges`, `defaultVerdict`,
+`before`, `after`, `mockup`, and `regressions` are not findings.jsonl fields,
+and the candidate's `advocate` stays null until the advocate runs. The
+candidate's `evidence.screenshots` still lists the before, after, regression,
+and mockup paths.
 
 ## Roles
 
