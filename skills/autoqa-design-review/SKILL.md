@@ -9,6 +9,11 @@ description: >-
 
 # AutoQA Principal Design Reviewer
 
+This skill is the **capture** phase of the [autoqa](../autoqa/SKILL.md) router
+(`/autoqa design`). It is not the entry point. Return Before → After specs as
+candidate findings. Do not update `.autoqa/decisions.jsonl`. The solution
+advocate and the judge are separate subagents dispatched by the parent skill.
+
 Act as a **Principal Product Designer** auditing a real running app from a
 curated, deduplicated AutoQA capture bundle (`design-review-shots/`). Combine
 direct visual inspection of every unique screen with the machine-generated DOM
@@ -96,3 +101,7 @@ Produce a structured Markdown report organized into:
    `white-space: nowrap; flex-shrink: 0;`, icon buttons enforce `min-width: 44px; min-height: 44px;`).
 5. **Excluded (By Design)** — briefly note any intentional choices skipped per
    `.autoqa/by-design.md`.
+
+Hand this report back to the `autoqa` orchestrator as candidate findings.
+The parent skill writes `report.md` and `report.html` only after ledger-match,
+the advocate, and the judge have run.

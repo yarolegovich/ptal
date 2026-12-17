@@ -1,0 +1,92 @@
+# AutoQA artifact contract
+
+The `autoqa` skill (`/autoqa qa`, `/autoqa design`) produces these files in order.
+Phase commands may fill them in later. Paths and resume rules stay as written here.
+
+## Run folder
+
+The run directory is temporary (`<workDir>/current`, created with
+`npx autoqa workflow open`). Pass that same path to
+`npx autoqa start --run-dir <runDir>`.
+
+| Order | File | Phase that creates it | Mode |
+|---|---|---|---|
+| 1 | `app-model.md` | understand | qa, design |
+| 2 | `scenarios.md` | scenarios | qa |
+| 3 | `findings.jsonl` | findings (later phases update it) | qa, design |
+| 4 | `timeline.jsonl` | timeline | qa |
+| 5 | `report.md` | report | qa, design |
+| 6 | `report.html` | report | qa, design |
+
+`findings.jsonl` and `timeline.jsonl` are one JSON object per line. An empty
+file is a finished phase (no candidates, or no timeline events). `app-model.md`,
+`scenarios.md`, `report.md`, and `report.html` must contain text.
+
+Resume markers live in `<runDir>/.autoqa-phases/<mode>--<phase>.json`
+(`qa--advocate.json`, `design--advocate.json`). A qa pass does not mark the
+design pass complete.
+
+```json
+{ "id": "advocate", "status": "in-progress", "mode": "qa", "note": "", "updatedAt": "2026-12-17T00:00:00.000Z" }
+```
+
+`status` is `pending`, `in-progress`, `complete`, or `skipped`. Mark a phase
+`in-progress` before writing its files. A marker wins over file inference.
+`execute`, `capture`, `merge-filter`, `ledger-match`, `advocate`, and
+`adjudicate` finish only when their marker says `complete` or `skipped`.
+
+## Decision ledger
+
+`.autoqa/decisions.jsonl` is committed in the target repo. It is not part of
+the temporary run folder. `ledger-match` reads it. `adjudicate` appends to it.
+A missing file means there are no prior decisions. An existing file does not
+mean this run has already adjudicated.
+
+Writes are append-only: a new verdict is a new line. Do not edit or reorder
+earlier lines. Human lines (`decided_by` starting with `human:`) are never
+overturned by an agent.
+
+One line:
+
+```json
+{
+  "id": "D-0001",
+  "fingerprint": {
+    "kind": "correctness",
+    "screen": "/settings",
+    "component": "button.delete-account",
+    "lens": "ergonomics",
+    "claim": "destructive CTA too close to primary",
+    "direction": "increase-separation"
+  },
+  "verdict": "reject",
+  "reason": "fix-regresses",
+  "rationale": "The cited counter-case shows the proposed move hides the primary action on a narrow viewport.",
+  "evidence": ["shots/user-primary/01-settings.png"],
+  "advocate_position": "fix-regresses",
+  "decided_by": "judge",
+  "run_id": "run-2026-12-17T00-00-00-000Z",
+  "commit": "abc123",
+  "code_refs": ["app/settings.tsx:88"],
+  "reopen_if": ["code_refs_changed"],
+  "date": "2026-12-17"
+}
+```
+
+`verdict` is one of `accept`, `accept-modified`, `reject`, `defer-human`,
+`needs-evidence`. `decided_by` is `judge` for an agent verdict or `human:<name>`
+for a person. `fingerprint.direction` records which way the change would move
+the product, so a later round can see an opposite proposal.
+
+## Roles
+
+| Role | Subagent | Writes candidates? |
+|---|---|---|
+| tester | one per slot, `autoqa-cuj` | yes |
+| design-reviewer | `autoqa-design-review` | yes |
+| advocate | fresh subagent, one pass | no |
+| judge | fresh subagent | no |
+
+The advocate and the judge must be separate subagents. The judge never wrote
+the finding and never wrote the advocate's case. The orchestrator dispatches
+them; it does not fill either role inside its own context.

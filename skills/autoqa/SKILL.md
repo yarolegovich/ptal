@@ -1,0 +1,218 @@
+---
+name: autoqa
+description: >-
+  Top-level AutoQA router. Use for `/autoqa qa`, `/autoqa design`, end-to-end
+  QA, CUJ testing, or a principal design review. Runs the artifact-contract
+  phases in order, including ledger-match, advocate, and adjudicate, and
+  delegates slot driving and screen review to the autoqa-cuj and
+  autoqa-design-review sub-skills.
+---
+
+# AutoQA
+
+You are the orchestrator for one AutoQA pass. The human gives you only a
+target URL or an `autoqa.config.mjs`. Do not ask them to invent journeys,
+personas, or the report outline.
+
+Invocation:
+
+- `/autoqa qa` — functional and resilience pass
+- `/autoqa design` — principal design review
+
+If the request does not name a mode, use `qa` for bugs, journeys, and chaos,
+and `design` for visual, UX, or design review. Do not run both unless asked.
+
+The advocate and the judge must be separate subagents.
+
+## Sub-skills
+
+- `qa` execute phase: follow [autoqa-cuj](../autoqa-cuj/SKILL.md). One tester
+  subagent per slot. Testers return evidence. They do not match the ledger,
+  advocate, or adjudicate.
+- `design` capture phase: follow [autoqa-design-review](../autoqa-design-review/SKILL.md).
+  The design reviewer returns candidate specs and does not write the ledger.
+
+## Artifact contract
+
+Run folder, in order: `app-model.md`, `scenarios.md`, `findings.jsonl`,
+`timeline.jsonl`, `report.md`, `report.html`.
+
+Repo, append-only, survives the run: `.autoqa/decisions.jsonl`.
+
+Details, the ledger line shape, and resume markers:
+[references/artifact-contract.md](./references/artifact-contract.md).
+
+## Resume
+
+Run phases in this order. Do not start a later phase while an earlier one is
+`pending` or `in-progress`.
+
+qa: understand → scenarios → execute → findings → timeline → merge-filter → ledger-match → advocate → adjudicate → report
+
+design: understand → capture → findings → merge-filter → ledger-match → advocate → adjudicate → report
+
+```bash
+npx autoqa workflow open
+npx autoqa workflow next --mode qa
+npx autoqa workflow mark <phase> in-progress --mode qa
+npx autoqa workflow mark <phase> complete --mode qa
+```
+
+Use `--mode design` for a design pass. Markers are stored per mode, so a
+finished qa pass does not skip the design pass. Pass the printed run directory to
+`npx autoqa start --run-dir <runDir>` so `start` does not open a second
+directory and drop `app-model.md` and `scenarios.md`.
+
+Mark a phase `in-progress` before you create its output files. `understand`,
+`scenarios`, `findings`, `timeline`, and `report` can be treated as complete
+when those files already exist and no marker says otherwise. `execute`,
+`capture`, `merge-filter`, `ledger-match`, `advocate`, and `adjudicate` are
+complete only when their marker says so. An existing
+`.autoqa/decisions.jsonl` does not skip `adjudicate`.
+
+## Phases
+
+### understand
+
+Inputs: the repo, plus the URL or `autoqa.config.mjs` the human gave you.
+Output: `<runDir>/app-model.md`.
+
+Write what the product is, who it is for, the primary surfaces, and the trust
+boundaries. If `npx autoqa discover` runs, use it and keep its output at this
+path. If that command is unknown, write the file yourself from the repo and a
+quick look at the running app when a URL is available. Mark `complete`.
+
+### scenarios
+
+`qa` only. Input: `app-model.md`. Output: `<runDir>/scenarios.md`.
+
+Cover the critical journeys. When the product has more than one actor, include
+at least one scenario where those actors interact, with the step each actor
+takes and what the other actor should observe. You may start from
+`.autoqa/journeys.md` and `.autoqa/personas.mjs` when they already exist. Leave
+those repo files in place so a human can edit them. Mark `complete`.
+
+### execute
+
+`qa` only. Input: `scenarios.md`. Role: tester subagents.
+
+Follow the autoqa-cuj sub-skill. Start the harness only if it is not already
+up:
+
+```bash
+npx autoqa start --run-dir <runDir>
+```
+
+Add `--config <path>` when the config is not `./autoqa.config.mjs`. Give each
+tester its own slot and only its own `drive` script. Wait until every tester
+has reported screenshots, `netlog` lines, and errors. The sub-skill then stops
+the harness; logs and screenshots stay on disk for the later phases. Mark
+`complete`.
+
+### capture
+
+`design` only. Input: `app-model.md`. Role: design-reviewer subagent.
+
+Start the harness with the same `--run-dir` when it is not already up, then:
+
+```bash
+npx autoqa dedup --run-dir <runDir>
+```
+
+Follow the autoqa-design-review sub-skill. Bring the Before → After specs back
+as candidates. Mark `complete`.
+
+### findings
+
+Inputs: tester or reviewer notes from the previous phase.
+Output: `<runDir>/findings.jsonl` (one JSON object per line; empty if there
+are none).
+
+Each candidate needs an id, where it happened, what was observed, why it
+matters, and evidence pointers (screenshot path, netlog id, or log line). Keep
+candidates you doubt. Later phases decide them. Mark `in-progress` before
+creating the file, then `complete`.
+
+### timeline
+
+`qa` only. Input: `findings.jsonl`, plus `faults.jsonl`, driver logs, and
+`netlog`. Output: `<runDir>/timeline.jsonl`.
+
+One JSON object per line, in time order, covering slot actions, injected
+faults, and finding ids. Mark `complete`.
+
+### merge-filter
+
+Inputs: `findings.jsonl` (and `timeline.jsonl` on a qa pass).
+Output: `findings.jsonl` rewritten in place. Completion is the phase marker.
+
+Cluster candidates that share a route, a component, and an error signature
+into one finding and list every affected slot. Record a reason on anything you
+set aside. Do not append `.autoqa/decisions.jsonl` here. Mark `complete`.
+
+### ledger-match
+
+Inputs: `findings.jsonl`, and `.autoqa/decisions.jsonl` when it exists.
+Output: `findings.jsonl` updated. Completion is the phase marker.
+
+Compare open candidates with the ledger. If a prior decision already covers a
+candidate and the candidate does not state a reopen condition, hold it back
+from the advocate and remember that it was previously decided. A missing
+ledger means nothing is held back. Never reopen a `decided_by` that starts
+with `human:`. Mark `complete`.
+
+### advocate
+
+Inputs: findings still open after ledger-match.
+Role: advocate. This is a separate subagent with a fresh context. It is not a
+tester, not the design reviewer, and not the judge.
+
+Show it the finding and the evidence, not the reviewer's private notes. It
+argues for the current behavior with checkable evidence, or it concedes. One
+pass. It does not file new findings. If
+[references/advocate.md](./references/advocate.md) exists, the advocate follows
+that file. Record the position, argument, and evidence on the finding. If
+nothing remained open, mark `complete` without dispatching. Otherwise mark
+`complete` after every open finding has a case.
+
+### adjudicate
+
+Inputs: each finding the advocate examined, plus that advocate's case.
+Role: judge. This is a separate subagent with a fresh context. The judge did
+not write the finding and did not write the advocate's case.
+
+Output: append one line per verdict to `.autoqa/decisions.jsonl` (create the
+file if it is absent). Never rewrite earlier lines. The line shape is in
+[references/artifact-contract.md](./references/artifact-contract.md).
+
+Each verdict is `accept`, `accept-modified`, `reject`, `defer-human`, or
+`needs-evidence`. At most one reviewer rebuttal and at most one
+`needs-evidence` retest, then a final verdict that is not `needs-evidence`.
+Do not overturn a human ledger line. If
+[references/adjudicate.md](./references/adjudicate.md) exists, the judge
+follows that file. Mark `complete`. An existing ledger from an older run is
+not completion.
+
+### report
+
+Inputs: `findings.jsonl`, `.autoqa/decisions.jsonl`, and `timeline.jsonl` on a
+qa pass.
+Outputs: `<runDir>/report.md` and `<runDir>/report.html`.
+
+The main report lists accepted findings and points at evidence files. Put
+rejected, deferred, and previously decided items in an audit trail, with the
+reason. `report.html` is a single self-contained file that can be opened
+offline. On a qa pass, use the finding sections of the autoqa-cuj
+[triage rubric](../autoqa-cuj/references/triage-rubric.md) for severity and
+evidence, after adjudication rather than instead of it. Mark `complete`.
+
+## Stop
+
+If this skill started the harness, stop it after `report`:
+
+```bash
+npx autoqa stop
+```
+
+Tell the human the report paths and how many findings were accepted, rejected,
+deferred, and previously decided.
