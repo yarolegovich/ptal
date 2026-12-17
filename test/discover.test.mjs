@@ -19,13 +19,13 @@ import {
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const catalogRoot = path.join(repoRoot, 'examples', 'catalog');
-const binPath = path.join(repoRoot, 'bin', 'autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin', 'ptal.mjs');
 
 const VISIT_ORDER = ['/', '/login', '/items', '/settings', '/admin', '/items/new'];
 const WRITE_METHODS = ['POST', 'PUT', 'PATCH', 'DELETE'];
 
 function copyCatalog() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-catalog-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-catalog-'));
   fs.cpSync(catalogRoot, dir, { recursive: true });
   return dir;
 }
@@ -134,10 +134,10 @@ test('crawl is breadth-first, stops at the depth bound, and never requests a wri
 test('the example app model lists every route and role, and the crawl sends no write method', async () => {
   const dir = copyCatalog();
   const custom = '# Custom brand\n\nKeep this.\n';
-  const rubric = path.join(dir, '.autoqa', 'brand-rubric.md');
+  const rubric = path.join(dir, '.ptal', 'brand-rubric.md');
   fs.writeFileSync(rubric, custom);
   try {
-    const result = await discover({ configPath: path.join(dir, 'autoqa.config.mjs') });
+    const result = await discover({ configPath: path.join(dir, 'ptal.config.mjs') });
     assert.deepEqual(result.pages.map((page) => page.path), VISIT_ORDER);
     assert.deepEqual(routes.map((route) => route.path).sort(), [...VISIT_ORDER].sort());
     assert.deepEqual(
@@ -165,7 +165,7 @@ test('the example app model lists every route and role, and the crawl sends no w
       ],
     );
 
-    const markdown = fs.readFileSync(path.join(dir, '.autoqa', 'app-model.md'), 'utf8');
+    const markdown = fs.readFileSync(path.join(dir, '.ptal', 'app-model.md'), 'utf8');
     assert.equal(markdown, result.markdown);
     assert.match(markdown, /shared list of items/);
     assert.match(markdown, /## Screens/);
@@ -200,7 +200,7 @@ test('the example app model lists every route and role, and the crawl sends no w
     const ops = parseOpenApi(fs.readFileSync(path.join(catalogRoot, 'api', 'openapi.yaml'), 'utf8'));
     assert.ok(ops.length >= 8);
     for (const op of ops) assert.ok(markdown.includes(`${op.method} ${op.path}`), `${op.method} ${op.path}`);
-    for (const file of ['README.md', 'src/router.mjs', 'api/openapi.yaml', '.autoqa/personas.mjs']) {
+    for (const file of ['README.md', 'src/router.mjs', 'api/openapi.yaml', '.ptal/personas.mjs']) {
       assert.ok(markdown.includes(file), file);
     }
 
@@ -213,12 +213,12 @@ test('the example app model lists every route and role, and the crawl sends no w
 
 test('a shallow crawl still lists source routes and roles, and scaffolds a missing brand rubric', async () => {
   const dir = copyCatalog();
-  const rubric = path.join(dir, '.autoqa', 'brand-rubric.md');
+  const rubric = path.join(dir, '.ptal', 'brand-rubric.md');
   const runDir = path.join(dir, 'run');
   fs.rmSync(rubric, { force: true });
   try {
     const result = await discover({
-      configPath: path.join(dir, 'autoqa.config.mjs'),
+      configPath: path.join(dir, 'ptal.config.mjs'),
       depth: 0,
       runDir,
     });
@@ -233,7 +233,7 @@ test('a shallow crawl still lists source routes and roles, and scaffolds a missi
     const rolesSection = markdown.split('## Roles')[1].split('\n## ')[0];
     for (const role of roles) assert.match(rolesSection, new RegExp(`^- ${role}$`, 'm'));
     assert.equal(fs.readFileSync(path.join(runDir, 'app-model.md'), 'utf8'), markdown);
-    assert.equal(fs.readFileSync(path.join(dir, '.autoqa', 'app-model.md'), 'utf8'), markdown);
+    assert.equal(fs.readFileSync(path.join(dir, '.ptal', 'app-model.md'), 'utf8'), markdown);
     assert.equal(result.brandRubricCreated, true);
     assert.equal(fs.readFileSync(rubric, 'utf8'), BRAND_RUBRIC_TEMPLATE);
   } finally {
@@ -255,13 +255,13 @@ test('discover refuses to crawl when GET is listed as a write method', async () 
 });
 
 test('init scaffolds the brand rubric and discover is on the CLI', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-discover-init-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-discover-init-'));
   try {
     await cmdInit(['--dir', dir]);
-    const rubric = fs.readFileSync(path.join(dir, '.autoqa', 'brand-rubric.md'), 'utf8');
+    const rubric = fs.readFileSync(path.join(dir, '.ptal', 'brand-rubric.md'), 'utf8');
     assert.equal(rubric, BRAND_RUBRIC_TEMPLATE);
-    const cfg = fs.readFileSync(path.join(dir, 'autoqa.config.mjs'), 'utf8');
-    assert.match(cfg, /brandRubric: '\.\/\.autoqa\/brand-rubric\.md'/);
+    const cfg = fs.readFileSync(path.join(dir, 'ptal.config.mjs'), 'utf8');
+    assert.match(cfg, /brandRubric: '\.\/\.ptal\/brand-rubric\.md'/);
 
     const help = spawnSync(process.execPath, [binPath, 'help'], { encoding: 'utf8' });
     assert.equal(help.status, 0, help.stderr);
@@ -276,16 +276,16 @@ test('init scaffolds the brand rubric and discover is on the CLI', async () => {
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /--depth expects an integer/);
 
-    const skill = fs.readFileSync(path.join(repoRoot, 'skills', 'autoqa', 'SKILL.md'), 'utf8');
+    const skill = fs.readFileSync(path.join(repoRoot, 'skills', 'ptal', 'SKILL.md'), 'utf8');
     assert.match(skill, /Read the target README, the router definitions, and the API schema/);
-    assert.match(skill, /npx autoqa discover --run-dir <runDir>/);
+    assert.match(skill, /npx ptal discover --run-dir <runDir>/);
     assert.match(skill, /using inspect/);
     assert.match(skill, /write method/);
-    assert.match(skill, /\.autoqa\/brand-rubric\.md/);
+    assert.match(skill, /\.ptal\/brand-rubric\.md/);
     assert.match(skill, /app-model\.md/);
 
     const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
-    assert.match(readme, /autoqa discover/);
+    assert.match(readme, /ptal discover/);
     assert.match(readme, /examples\/catalog/);
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
     assert.equal(pkg.exports['./discover'], './src/discover.mjs');
@@ -300,13 +300,13 @@ test('discover CLI writes the example model and reports zero writes', () => {
     const runDir = path.join(dir, 'run');
     const result = spawnSync(
       process.execPath,
-      [binPath, 'discover', '--config', path.join(dir, 'autoqa.config.mjs'), '--run-dir', runDir],
+      [binPath, 'discover', '--config', path.join(dir, 'ptal.config.mjs'), '--run-dir', runDir],
       { encoding: 'utf8' },
     );
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /6 pages, 6 GET, 0 writes/);
     assert.match(result.stdout, /brand rubric left in place/);
-    const model = fs.readFileSync(path.join(dir, '.autoqa', 'app-model.md'), 'utf8');
+    const model = fs.readFileSync(path.join(dir, '.ptal', 'app-model.md'), 'utf8');
     assert.equal(fs.readFileSync(path.join(runDir, 'app-model.md'), 'utf8'), model);
     for (const route of routes) assert.match(model, new RegExp(`### \`${route.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\``));
     for (const role of roles) assert.match(model.split('## Roles')[1], new RegExp(`^- ${role}$`, 'm'));

@@ -1,7 +1,7 @@
 /**
  * Interactive design review page.
  *
- * `autoqa design-review --html` reads the findings already on disk and writes
+ * `ptal design-review --html` reads the findings already on disk and writes
  * `design-review-shots/design-review.html`. The structural pass and the
  * captures check do not write this file.
  *
@@ -990,7 +990,7 @@ export function renderDesignReviewHtml(model) {
 <body>
   <header class="page">
     <div>
-      <p class="eyebrow">AutoQA · design review</p>
+      <p class="eyebrow">PTAL · design review</p>
       <h1>design-review.html</h1>
     </div>
     <div class="offline">Opens offline · screenshots beside this file</div>
@@ -1017,7 +1017,7 @@ export function renderDesignReviewHtml(model) {
   </div>
   <p id="empty" hidden>No findings match these filters.</p>
   <div id="findings">${model.findings.map(findingArticle).join('\n')}</div>
-  <footer>Open this file from the run directory. Tactical fixes compare before and after. Radical redesigns compare the current screen with the mockup. Counter-case screenshots are the advocate's evidence, including a fix shot on another viewport or screen. The ledger file is <code>.autoqa/decisions.jsonl</code>.</footer>
+  <footer>Open this file from the run directory. Tactical fixes compare before and after. Radical redesigns compare the current screen with the mockup. Counter-case screenshots are the advocate's evidence, including a fix shot on another viewport or screen. The ledger file is <code>.ptal/decisions.jsonl</code>.</footer>
   <script>${CLIENT_SCRIPT}</script>
 </body>
 </html>
@@ -1066,7 +1066,7 @@ export function writeDesignReviewHtml({
   const graphFile = path.join(outputDir, NAV_GRAPH_FILENAME);
   if (!fs.existsSync(findingsFile)) throw new Error(`design findings not found: ${findingsFile}`);
   if (!fs.existsSync(graphFile)) {
-    throw new Error(`navigation graph not found: ${graphFile}. Run autoqa graph first.`);
+    throw new Error(`navigation graph not found: ${graphFile}. Run ptal graph first.`);
   }
   const doc = readDesignJson(findingsFile, 'design findings');
   const graph = readDesignJson(graphFile, 'navigation graph');

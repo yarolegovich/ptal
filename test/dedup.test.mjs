@@ -59,7 +59,7 @@ function makeTestPng(width, height, pixelFn) {
 }
 
 test('curateScreenshots keeps an error banner and different alert or audit state', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-dedup-banner-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-dedup-banner-'));
   const slotDir = path.join(runDir, 'shots', 'user-primary');
   fs.mkdirSync(slotDir, { recursive: true });
 
@@ -166,7 +166,7 @@ test('curateScreenshots keeps an error banner and different alert or audit state
 });
 
 test('curateScreenshots skips after shots and radical mockups', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-dedup-proposal-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-dedup-proposal-'));
   const slotDir = path.join(runDir, 'shots', 'user-primary');
   fs.mkdirSync(slotDir, { recursive: true });
   const png = makeTestPng(8, 8, () => [20, 40, 60, 255]);

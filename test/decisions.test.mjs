@@ -26,8 +26,8 @@ import { cmdInit } from '../src/harness.mjs';
 import { DECISION_FIELDS, VERDICTS } from '../src/workflow.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
-const reviewPath = path.join(repoRoot, 'examples/buggy-shop/.autoqa/review.json');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
+const reviewPath = path.join(repoRoot, 'examples/buggy-shop/.ptal/review.json');
 
 const FINGERPRINT = {
   kind: 'design',
@@ -39,11 +39,11 @@ const FINGERPRINT = {
 };
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-decisions-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-decisions-'));
 }
 
 function ledgerIn(dir) {
-  return path.join(dir, '.autoqa', 'decisions.jsonl');
+  return path.join(dir, '.ptal', 'decisions.jsonl');
 }
 
 function decision(overrides = {}) {
@@ -82,9 +82,9 @@ function schemaExamples(rel) {
 }
 
 test('published decision examples match the validator', () => {
-  const doc = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/decisions-schema.md'), 'utf8');
-  const contract = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/artifact-contract.md'), 'utf8');
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/decisions-schema.md'), 'utf8');
+  const contract = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 
@@ -97,13 +97,13 @@ test('published decision examples match the validator', () => {
   assert.match(doc, /by-design\.md/);
   assert.match(contract, /decisions-schema\.md/);
   assert.match(contract, /computeFingerprint/);
-  assert.match(skill, /autoqa decisions override/);
-  assert.match(skill, /autoqa decisions show/);
+  assert.match(skill, /ptal decisions override/);
+  assert.match(skill, /ptal decisions show/);
   assert.match(skill, /decisions-schema\.md/);
-  assert.match(cli, /autoqa decisions/);
+  assert.match(cli, /ptal decisions/);
   assert.match(cli, /--reason/);
 
-  const examples = schemaExamples('skills/autoqa/references/decisions-schema.md');
+  const examples = schemaExamples('skills/ptal/references/decisions-schema.md');
   for (const example of examples) assert.deepEqual(normalizeDecision(example), example);
   const judgeLine = examples.find((entry) => entry.decided_by === 'judge');
   const overrideLine = examples.find((entry) => entry.action === 'override');
@@ -119,7 +119,7 @@ test('published decision examples match the validator', () => {
   assert.equal(filterLine.reason, 'by-design');
   assert.equal(isFinalDecision(filterLine), false);
 
-  const [contractLine] = schemaExamples('skills/autoqa/references/artifact-contract.md');
+  const [contractLine] = schemaExamples('skills/ptal/references/artifact-contract.md');
   assert.deepEqual(Object.keys(contractLine).sort(), [...DECISION_FIELDS].sort());
   assert.deepEqual(normalizeDecision(contractLine), contractLine);
 });
@@ -337,7 +337,7 @@ test('a judge may finalize a needs-evidence line once but not write a second one
 test('a rejection reason repeated three times is suggested as a by-design line', () => {
   const kept = tempDir();
   const keptFile = ledgerIn(kept);
-  const keptByDesign = path.join(kept, '.autoqa', 'by-design.md');
+  const keptByDesign = path.join(kept, '.ptal', 'by-design.md');
   try {
     fs.mkdirSync(path.dirname(keptByDesign), { recursive: true });
     fs.writeFileSync(keptByDesign, '# Intentional\n\n- Guest prices stay in USD.\n');
@@ -399,7 +399,7 @@ test('init scaffolds an empty ledger and does not overwrite it', async () => {
 
     await cmdInit(['--dir', dir, '--force']);
     assert.equal(fs.readFileSync(first.file, 'utf8'), 'keep-me\n');
-    const config = fs.readFileSync(path.join(dir, 'autoqa.config.mjs'), 'utf8');
+    const config = fs.readFileSync(path.join(dir, 'ptal.config.mjs'), 'utf8');
     assert.match(config, /byDesign/);
 
     const other = tempDir();

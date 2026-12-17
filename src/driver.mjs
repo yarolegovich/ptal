@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * Isolated headless browser driver for one AutoQA slot, driven over HTTP.
+ * Isolated headless browser driver for one PTAL slot, driven over HTTP.
  *
  * harness.mjs starts one driver per slot and writes that slot's token-scoped
  * command script (`<run>/slots/<slot>/drive`). Each agent only gets its own
  * script and token, preventing cross-slot interference. With `--run-dir`,
  * actions, network responses, and console errors are appended to
- * `<run>/slots/<slot>/trace.jsonl` for `autoqa timeline`.
+ * `<run>/slots/<slot>/trace.jsonl` for `ptal timeline`.
  *
  *   node src/driver.mjs serve --slot <id> --origin <url> --port <n> --token <t> \
  *     --shots <dir> [--viewport iphone-15] [--locale en-US] [--color-scheme light] \
@@ -51,7 +51,7 @@
  *                                      same route, viewport, slot, locale, and color scheme as a before shot.
  *                                      After shots and mockups do not advance the navigation chain.
  *   audit                              run DOM layout & chaos invariants audit on current view
- *   netlog [limit] [--errors] [--json] inspect recent HTTP requests (includes X-AutoQA-Fault flag)
+ *   netlog [limit] [--errors] [--json] inspect recent HTTP requests (includes X-PTAL-Fault flag)
  *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
  *   eval <js>                          evaluate an expression in the page
  *   where                              current URL and title
@@ -504,7 +504,7 @@ export function composeMockupHtml(html, css = '') {
   const source = String(html ?? '');
   const trimmedCss = String(css ?? '').trim();
   if (!trimmedCss) return source;
-  const style = `<style id="autoqa-mockup-css">\n${trimmedCss}\n</style>`;
+  const style = `<style id="ptal-mockup-css">\n${trimmedCss}\n</style>`;
   if (/<\/head>/i.test(source)) return source.replace(/<\/head>/i, `${style}</head>`);
   if (/<html[\s>]/i.test(source)) return source.replace(/<html([^>]*)>/i, `<html$1><head>${style}</head>`);
   return `<!DOCTYPE html><html><head><meta charset="utf-8">${style}</head><body>${source}</body></html>`;
@@ -517,7 +517,7 @@ export function composeMockupHtml(html, css = '') {
 export function browserApplyLivePatch(payload = {}) {
   const css = typeof payload.css === 'string' ? payload.css : '';
   const operations = Array.isArray(payload.operations) ? payload.operations : [];
-  const styleId = 'autoqa-patch-css';
+  const styleId = 'ptal-patch-css';
   let style = document.getElementById(styleId);
   if (!style) {
     style = document.createElement('style');
@@ -552,7 +552,7 @@ export function browserApplyLivePatch(payload = {}) {
 
 /** Remove the injected style tag. DOM mutations stay until the page reloads. */
 export function browserClearLivePatch() {
-  const style = document.getElementById('autoqa-patch-css');
+  const style = document.getElementById('ptal-patch-css');
   if (style && style.parentNode) style.parentNode.removeChild(style);
   return { cleared: Boolean(style) };
 }
@@ -589,7 +589,7 @@ function storedJson(value) {
   }
 }
 
-/** Bounded ring buffer of recent network requests with X-AutoQA-Fault attribution. */
+/** Bounded ring buffer of recent network requests with X-PTAL-Fault attribution. */
 export function createNetlogBuffer(capacity = NETLOG_CAPACITY) {
   const entries = [];
   let seq = 0;
@@ -697,7 +697,7 @@ function browserInspectActiveLayer() {
   const scopeRoot = dialogs.length > 0 ? dialogs[dialogs.length - 1] : document.body;
 
   // Clear previous ref markers.
-  document.querySelectorAll('[data-autoqa-ref]').forEach((n) => n.removeAttribute('data-autoqa-ref'));
+  document.querySelectorAll('[data-ptal-ref]').forEach((n) => n.removeAttribute('data-ptal-ref'));
 
   const selector = [
     'button',
@@ -764,7 +764,7 @@ function browserInspectActiveLayer() {
     if (!isInput && !rawText && !ariaLabel && !placeholder && !testid && !explicitRole) continue;
 
     ref++;
-    el.setAttribute('data-autoqa-ref', String(ref));
+    el.setAttribute('data-ptal-ref', String(ref));
     results.push({
       ref,
       role,
@@ -1183,7 +1183,7 @@ function faultCorsHeaders(headers, request) {
     headers['access-control-allow-credentials'] = 'true';
   }
   if (!headers['access-control-expose-headers'] && !headers['Access-Control-Expose-Headers']) {
-    headers['access-control-expose-headers'] = 'X-AutoQA-Fault, Content-Type';
+    headers['access-control-expose-headers'] = 'X-PTAL-Fault, Content-Type';
   }
   return headers;
 }
@@ -1206,7 +1206,7 @@ export async function applyBrowserFaultResult(route, result) {
     await new Promise((resolve) => setTimeout(resolve, Number(result.delayMs) || 0));
     const response = await route.fetch();
     const headers = faultCorsHeaders({ ...response.headers() }, route.request());
-    if (result.reason) headers['x-autoqa-fault'] = result.reason;
+    if (result.reason) headers['x-ptal-fault'] = result.reason;
     await route.fulfill({ response, headers });
     return;
   }
@@ -1247,7 +1247,7 @@ async function installBrowserFaultRoutes(page, { controlUrl, slot, origin, match
       let preset = 'off';
       let pending = false;
       try {
-        const response = await fetch(`${base}/_autoqa/faults?slot=${encodeURIComponent(slot)}`, {
+        const response = await fetch(`${base}/_ptal/faults?slot=${encodeURIComponent(slot)}`, {
           signal: AbortSignal.timeout(1500),
         });
         if (response.ok) {
@@ -1283,7 +1283,7 @@ async function installBrowserFaultRoutes(page, { controlUrl, slot, origin, match
     let result = null;
     try {
       const url = new URL(request.url());
-      const response = await fetch(`${base}/_autoqa/faults/evaluate`, {
+      const response = await fetch(`${base}/_ptal/faults/evaluate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slot, method: request.method(), path: url.pathname || '/' }),
@@ -1292,14 +1292,14 @@ async function installBrowserFaultRoutes(page, { controlUrl, slot, origin, match
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       result = await response.json();
     } catch (err) {
-      console.log(`[autoqa] fault evaluate failed for ${request.method()} ${request.url()}: ${err.message}`);
+      console.log(`[ptal] fault evaluate failed for ${request.method()} ${request.url()}: ${err.message}`);
       await route.continue();
       return;
     }
     try {
       await applyBrowserFaultResult(route, result);
     } catch (err) {
-      console.log(`[autoqa] fault apply failed for ${request.method()} ${request.url()}: ${err.message}`);
+      console.log(`[ptal] fault apply failed for ${request.method()} ${request.url()}: ${err.message}`);
       try {
         await route.abort('failed');
       } catch {
@@ -1325,7 +1325,7 @@ export async function fetchScreenshotFaultMetadata(controlUrl, slotId) {
   if (!controlUrl || !slotId) return screenshotFaultMetadata(null);
   try {
     const base = String(controlUrl).replace(/\/+$/, '');
-    const url = new URL(`${base}/_autoqa/faults`);
+    const url = new URL(`${base}/_ptal/faults`);
     url.searchParams.set('slot', String(slotId));
     const r = await fetch(url, { signal: AbortSignal.timeout(1500) });
     if (!r.ok) return screenshotFaultMetadata(null);
@@ -1404,7 +1404,7 @@ export async function startDriverServer(args, options = {}) {
     }
     const match = JSON.parse(fs.readFileSync(faultMatchPath, 'utf8'));
     await installBrowserFaultRoutes(page, { controlUrl, slot, origin, match });
-    console.log(`[autoqa] in-browser fault injection enabled for ${slot}`);
+    console.log(`[ptal] in-browser fault injection enabled for ${slot}`);
   }
 
   const errorLog = createErrorLog();
@@ -1572,7 +1572,7 @@ export async function startDriverServer(args, options = {}) {
     const started = requestStartTimes.get(req) ?? Date.now();
     const durationMs = Math.max(0, Date.now() - started);
     const headers = res.headers();
-    const faultReason = headers['x-autoqa-fault'] || null;
+    const faultReason = headers['x-ptal-fault'] || null;
     const status = res.status();
     const method = String(req.method() || 'GET').toUpperCase();
     const isWrite = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
@@ -1739,7 +1739,7 @@ export async function startDriverServer(args, options = {}) {
 
   /** Uses an existing `@N` stamp. On a miss, re-inspects and reports the new list. */
   async function locatorForRef(refNum) {
-    const selector = `[data-autoqa-ref="${refNum}"]`;
+    const selector = `[data-ptal-ref="${refNum}"]`;
     const existing = page.locator(selector).first();
     if ((await existing.count()) > 0) return existing;
     const items = await refreshRefs();
@@ -2165,7 +2165,7 @@ export async function startDriverServer(args, options = {}) {
       const base = String(controlUrl).replace(/\/+$/, '');
       let response;
       try {
-        response = await fetch(`${base}/_autoqa/sync/${sub}`, {
+        response = await fetch(`${base}/_ptal/sync/${sub}`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(sub === 'wait' ? { slot, name, timeoutMs } : { slot, name }),
@@ -2293,7 +2293,7 @@ export async function startDriverServer(args, options = {}) {
       return reply(200, { ok: true, slot, viewport, origin, storageState: Boolean(storageStatePath) });
     }
     if (req.method !== 'POST' || req.url !== '/cmd') return reply(404, { ok: false, error: 'not found' });
-    if (!tokensMatch(req.headers['x-autoqa-token'], token)) {
+    if (!tokensMatch(req.headers['x-ptal-token'], token)) {
       return reply(403, { ok: false, error: 'invalid slot token' });
     }
     let raw = '';
@@ -2406,7 +2406,7 @@ export async function startDriverServer(args, options = {}) {
   });
   const boundPort = server.address().port;
   console.log(
-    `autoqa driver ${slot} on :${boundPort} -> ${origin} (${viewport.name}, ${locale}, ${colorScheme})`,
+    `ptal driver ${slot} on :${boundPort} -> ${origin} (${viewport.name}, ${locale}, ${colorScheme})`,
   );
 
   return {
@@ -2458,14 +2458,14 @@ async function send(args) {
   const argv = sep >= 0 ? args.slice(sep + 1) : [];
   if (!argv.length) {
     const header = fs.readFileSync(new URL(import.meta.url), 'utf8').match(/Commands:[\s\S]*?\*\//);
-    console.log(header ? header[0].replace(/^ \* ?/gm, '').replace(/\*\/$/, '').trim() : 'autoqa driver');
+    console.log(header ? header[0].replace(/^ \* ?/gm, '').replace(/\*\/$/, '').trim() : 'ptal driver');
     return;
   }
   const payload = { argv };
   if (commandReadsStdin(argv)) payload.stdin = await readStdin();
   const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': token },
+    headers: { 'Content-Type': 'application/json', 'X-PTAL-Token': token },
     body: JSON.stringify(payload),
   }).catch((err) => {
     throw new Error(`the browser for this slot isn't running (${err.cause?.code ?? err.message})`);

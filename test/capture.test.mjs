@@ -17,7 +17,7 @@ import {
 } from '../src/capture.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin', 'autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin', 'ptal.mjs');
 const catalogRoot = path.join(repoRoot, 'examples', 'catalog');
 
 function crc32(buf) {
@@ -172,7 +172,7 @@ test('scenario parser accepts open and GET clicks and refuses writes', () => {
 });
 
 test('one crawl writes a deduplicated bundle and graph across 2 viewports and 2 themes', async () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-capture-crawl-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-capture-crawl-'));
   const fetches = [];
   const shots = [];
   try {
@@ -254,7 +254,7 @@ test('one crawl writes a deduplicated bundle and graph across 2 viewports and 2 
 });
 
 test('replay follows GET clicks, skips writes, and does not crawl other links', async () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-capture-replay-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-capture-replay-'));
   const scenario = path.join(runDir, 'scenario.md');
   const fetches = [];
   const pages = {
@@ -297,7 +297,7 @@ test('replay follows GET clicks, skips writes, and does not crawl other links', 
 });
 
 test('fault presets change the captured empty, loading, and error states', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-capture-fault-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-capture-fault-'));
   const runDir = path.join(dir, 'run');
   fs.mkdirSync(path.join(dir, 'public'), { recursive: true });
   fs.writeFileSync(
@@ -312,12 +312,12 @@ fetch('/api/items').then((response) => response.text()).then((text) => {
 </body></html>`,
   );
   fs.writeFileSync(
-    path.join(dir, 'autoqa.config.mjs'),
+    path.join(dir, 'ptal.config.mjs'),
     `export default {\n  name: 'fault-capture',\n  target: { frontend: { mode: 'static', dir: './public' } },\n  proxy: { apiPrefixes: ['/api/'] },\n};\n`,
   );
   try {
     const result = await capture({
-      configPath: path.join(dir, 'autoqa.config.mjs'),
+      configPath: path.join(dir, 'ptal.config.mjs'),
       runDir,
       maxPages: 1,
       viewports: ['iphone-15'],
@@ -345,7 +345,7 @@ fetch('/api/items').then((response) => response.text()).then((text) => {
 });
 
 test('capture CLI writes the catalog bundle across 2 viewports and 2 themes', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-capture-cli-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-capture-cli-'));
   fs.cpSync(catalogRoot, dir, { recursive: true });
   const runDir = path.join(dir, 'run');
   try {
@@ -373,7 +373,7 @@ test('capture CLI writes the catalog bundle across 2 viewports and 2 themes', ()
         binPath,
         'capture',
         '--config',
-        path.join(dir, 'autoqa.config.mjs'),
+        path.join(dir, 'ptal.config.mjs'),
         '--run-dir',
         runDir,
         '--max-pages',

@@ -23,8 +23,8 @@ test('README leads with the 10-minute workflow, then the artifact walkthrough', 
 
   const lead = section(readme, 'Run a QA pass / design review in your repo in 10 minutes');
   const installAt = lead.search(/install/i);
-  const doctorAt = lead.indexOf('npx autoqa doctor');
-  const qaAt = lead.indexOf('/autoqa qa');
+  const doctorAt = lead.indexOf('npx ptal doctor');
+  const qaAt = lead.indexOf('/ptal qa');
   assert.ok(installAt >= 0 && doctorAt > installAt && qaAt > doctorAt);
 
   const walkthroughAt = readme.indexOf('## Artifact walkthrough');
@@ -40,7 +40,7 @@ test('README leads with the 10-minute workflow, then the artifact walkthrough', 
     'timeline.jsonl',
     'report.md',
     'report.html',
-    '.autoqa/decisions.jsonl',
+    '.ptal/decisions.jsonl',
   ]) {
     assert.ok(readme.includes(file), `walkthrough missing ${file}`);
   }
@@ -64,19 +64,19 @@ test('CLI reference moved to docs/cli.md and the survey moved to docs/history', 
 
   const cli = readRepo('docs/cli.md');
   for (const command of [
-    'autoqa init',
-    'autoqa doctor',
-    'autoqa start',
-    'autoqa faults',
+    'ptal init',
+    'ptal doctor',
+    'ptal start',
+    'ptal faults',
     'fail-next',
-    'autoqa capture',
-    'autoqa dedup',
-    'autoqa graph',
+    'ptal capture',
+    'ptal dedup',
+    'ptal graph',
     'nav-graph.json',
-    'autoqa skills install',
-    'autoqa scenarios',
-    'autoqa workflow',
-    'autoqa verify',
+    'ptal skills install',
+    'ptal scenarios',
+    'ptal workflow',
+    'ptal verify',
     'ledger-match',
     'drive',
   ]) {
@@ -95,7 +95,7 @@ test('README is enough to integrate a Vite app with an API', () => {
   const readme = readRepo('README.md');
   const vite = section(readme, 'Integrate a Vite + API app');
   for (const needle of [
-    'npx autoqa init',
+    'npx ptal init',
     "mode: 'proxy'",
     'http://127.0.0.1:5173',
     'http://127.0.0.1:8080',
@@ -106,8 +106,8 @@ test('README is enough to integrate a Vite app with an API', () => {
     'journeys.md',
     'by-design.md',
     'faultInjected',
-    'npx autoqa doctor',
-    '/autoqa qa',
+    'npx ptal doctor',
+    '/ptal qa',
     "host: '127.0.0.1'",
     'strictPort: true',
   ]) {
@@ -119,7 +119,7 @@ test('README documents review rounds and decisions', () => {
   const readme = readRepo('README.md');
   const rounds = section(readme, 'Review rounds & decisions');
   for (const needle of [
-    '.autoqa/decisions.jsonl',
+    '.ptal/decisions.jsonl',
     'human:',
     'Solution advocate',
     'Adjudication',

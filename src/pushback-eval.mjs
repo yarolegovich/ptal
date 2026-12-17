@@ -12,6 +12,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { docsPath } from './config.mjs';
+
 import { runAdjudicate } from './adjudicate.mjs';
 import { runAdvocate } from './advocate.mjs';
 import { fingerprintKey } from './decisions.mjs';
@@ -27,10 +29,10 @@ const REJECT_LABELS = new Set(['intentional', 'fix-regresses']);
 const ACCEPT_VERDICTS = new Set(['accept', 'accept-modified']);
 const REJECT_VERDICTS = new Set(['reject']);
 
-const HELP = `autoqa pushback-eval — scorecard for advocate + judge quality
+const HELP = `ptal pushback-eval — scorecard for advocate + judge quality
 
 Usage:
-  autoqa pushback-eval [--app-dir <path>] [--labels <file>] [--runs N]
+  ptal pushback-eval [--app-dir <path>] [--labels <file>] [--runs N]
         [--json] [--keep]
 
 Runs the labelled buggy-shop findings through ledger-match → advocate →
@@ -49,7 +51,7 @@ function defaultAppDir() {
 }
 
 function defaultLabelsPath(appDir) {
-  return path.join(appDir, '.autoqa', 'pushback-labels.json');
+  return docsPath(appDir, 'pushback-labels.json');
 }
 
 function isPlainObject(value) {
@@ -432,10 +434,10 @@ export function runPushbackEval({
   const labelsFile = path.resolve(labelsPath || defaultLabelsPath(resolvedApp));
   const labels = loadPushbackLabels(labelsFile);
   const roundCount = runs || labels.runs || DEFAULT_RUNS;
-  const byDesignPath = path.join(resolvedApp, '.autoqa', 'by-design.md');
+  const byDesignPath = docsPath(resolvedApp, 'by-design.md');
   const root = workDir
     ? path.resolve(workDir)
-    : fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-pushback-eval-'));
+    : fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-pushback-eval-'));
   fs.mkdirSync(root, { recursive: true });
   const ledgerPath = path.join(root, 'decisions.jsonl');
   fs.writeFileSync(ledgerPath, '');

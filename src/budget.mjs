@@ -44,13 +44,13 @@ const OVERRIDE_KEYS = [
   'maxAdvocateCalls',
 ];
 
-export const BUDGET_HELP = `autoqa budget — caps for subagents, screenshots, wall clock, and advocate calls
+export const BUDGET_HELP = `ptal budget — caps for subagents, screenshots, wall clock, and advocate calls
 
 Usage:
-  autoqa budget show [--config <path>] [--dir <path>] [--quick|--deep] [--json]
-  autoqa budget plan [--config <path>] [--dir <path>] [--run-dir <path>] [--findings <file>]
+  ptal budget show [--config <path>] [--dir <path>] [--quick|--deep] [--json]
+  ptal budget plan [--config <path>] [--dir <path>] [--run-dir <path>] [--findings <file>]
         [--quick|--deep] [--json]
-  autoqa budget summary --run-dir <path> [--json]
+  ptal budget summary --run-dir <path> [--json]
 
 Presets:
   quick   2 subagents, 4 screenshots/slot, ${QUICK_WALL_CLOCK_MS}ms wall clock,
@@ -703,7 +703,7 @@ export async function cmdBudget(args = []) {
       statedWallClockMs: statedWallClockMs(budget.preset),
     };
     if (printJson(body, asJson) === false) {
-      console.log(['[autoqa] budget', ...formatBudgetShow(body)].join('\n'));
+      console.log(['[ptal] budget', ...formatBudgetShow(body)].join('\n'));
     }
     return body;
   }
@@ -745,14 +745,14 @@ export async function cmdBudget(args = []) {
     };
     if (printJson(body, asJson) === false) {
       const lines = [
-        `[autoqa] budget preset: ${summary.preset}`,
-        `[autoqa] stated wall-clock limit: ${summary.statedWallClockMs}ms`,
-        `[autoqa] subagents: ${summary.subagentCount} (dropped: ${body.droppedSlots.join(', ') || 'none'})`,
-        `[autoqa] screenshots budgeted: ${summary.screenshotCount}`,
-        `[autoqa] findings: ${summary.findingCount}`,
-        `[autoqa] advocate calls: ${summary.advocateCalls} (cap ${applied.budget.maxAdvocateCalls}, >= ${applied.budget.advocateMinSeverity})`,
-        `[autoqa] durationMs: ${summary.durationMs}`,
-        `[autoqa] within wall clock: ${summary.withinWallClock ? 'yes' : 'no'}`,
+        `[ptal] budget preset: ${summary.preset}`,
+        `[ptal] stated wall-clock limit: ${summary.statedWallClockMs}ms`,
+        `[ptal] subagents: ${summary.subagentCount} (dropped: ${body.droppedSlots.join(', ') || 'none'})`,
+        `[ptal] screenshots budgeted: ${summary.screenshotCount}`,
+        `[ptal] findings: ${summary.findingCount}`,
+        `[ptal] advocate calls: ${summary.advocateCalls} (cap ${applied.budget.maxAdvocateCalls}, >= ${applied.budget.advocateMinSeverity})`,
+        `[ptal] durationMs: ${summary.durationMs}`,
+        `[ptal] within wall clock: ${summary.withinWallClock ? 'yes' : 'no'}`,
       ];
       console.log(lines.join('\n'));
     }
@@ -771,12 +771,12 @@ export async function cmdBudget(args = []) {
     const summary = summarizeRunFolder(runDir);
     writeJson(path.join(runDir, SUMMARY_FILE), summary);
     if (printJson(summary, asJson) === false) {
-      console.log(['[autoqa] run summary', ...formatSummaryLines(summary)].join('\n'));
+      console.log(['[ptal] run summary', ...formatSummaryLines(summary)].join('\n'));
     }
     return summary;
   }
 
-  throw new Error(`unknown budget command "${sub}". Try: autoqa budget --help`);
+  throw new Error(`unknown budget command "${sub}". Try: ptal budget --help`);
 }
 
 function formatBudgetShow(budget) {

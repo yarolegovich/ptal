@@ -16,7 +16,7 @@
  * apply that change live, and `drive shot` writes the after screenshot with the
  * same route and viewport. `drive mockup` renders a radical HTML/CSS mockup.
  * `applyDesignCaptures` checks those files. This pass does not render
- * design-review.html. `autoqa design-review --html` writes that page.
+ * design-review.html. `ptal design-review --html` writes that page.
  */
 
 import fs from 'node:fs';
@@ -25,7 +25,7 @@ import path from 'node:path';
 import { NAV_GRAPH_FILENAME } from './graph.mjs';
 
 export const DESIGN_FINDINGS_VERSION = 1;
-export const DESIGN_FINDINGS_KIND = 'autoqa.design-findings';
+export const DESIGN_FINDINGS_KIND = 'ptal.design-findings';
 export const DESIGN_FINDINGS_FILENAME = 'design-findings.json';
 export const DESIGN_ASSESSMENT_FILENAME = 'design-assessment.md';
 export const ASSESSMENT_WORD_LIMIT = 500;

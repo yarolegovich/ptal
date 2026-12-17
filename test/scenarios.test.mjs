@@ -14,10 +14,10 @@ import { scenariosFromMarkdown } from '../src/verify.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const catalogRoot = path.join(repoRoot, 'examples', 'catalog');
-const binPath = path.join(repoRoot, 'bin', 'autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin', 'ptal.mjs');
 
 function copyCatalog() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-scenarios-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-scenarios-'));
   fs.cpSync(catalogRoot, dir, { recursive: true });
   return dir;
 }
@@ -132,14 +132,14 @@ test('catalog scenarios include a ranked cross-user effect and personas start ca
   const dir = copyCatalog();
   const runDir = path.join(dir, 'run');
   try {
-    const discovered = await discover({ configPath: path.join(dir, 'autoqa.config.mjs'), runDir });
+    const discovered = await discover({ configPath: path.join(dir, 'ptal.config.mjs'), runDir });
     const fromModel = generateScenarios(discovered.model, { controlPort: 8100, driverBasePort: 9701 });
     const fromMarkdown = generateScenarios(discovered.markdown, { controlPort: 8100, driverBasePort: 9701 });
     assert.deepEqual(fromMarkdown.scenarios.map((scenario) => scenario.id), fromModel.scenarios.map((scenario) => scenario.id));
     assert.equal(fromMarkdown.scenariosMarkdown, fromModel.scenariosMarkdown);
 
     const result = await scenarios({
-      configPath: path.join(dir, 'autoqa.config.mjs'),
+      configPath: path.join(dir, 'ptal.config.mjs'),
       runDir,
       force: true,
     });
@@ -186,9 +186,9 @@ test('catalog scenarios include a ranked cross-user effect and personas start ca
     assertSlotShape(result.slots);
 
     const scenariosMd = fs.readFileSync(path.join(runDir, 'scenarios.md'), 'utf8');
-    const journeys = fs.readFileSync(path.join(dir, '.autoqa', 'journeys.md'), 'utf8');
-    const personasPath = path.join(dir, '.autoqa', 'personas.mjs');
-    assert.equal(fs.readFileSync(path.join(dir, '.autoqa', 'scenarios.md'), 'utf8'), scenariosMd);
+    const journeys = fs.readFileSync(path.join(dir, '.ptal', 'journeys.md'), 'utf8');
+    const personasPath = path.join(dir, '.ptal', 'personas.mjs');
+    assert.equal(fs.readFileSync(path.join(dir, '.ptal', 'scenarios.md'), 'utf8'), scenariosMd);
     assert.match(scenariosMd, /Interaction: yes/);
     assert.match(scenariosMd, /### Sync points/);
     assert.equal(scenariosMd.includes(deleted.effects[0]), true);
@@ -198,7 +198,7 @@ test('catalog scenarios include a ranked cross-user effect and personas start ca
     assert.match(scenariosMd, /drive sync signal/);
     assert.match(scenariosMd, /drive sync wait/);
     assert.match(scenariosMd, /scenario\.log/);
-    assert.match(scenariosMd, /```autoqa-scenario/);
+    assert.match(scenariosMd, /```ptal-scenario/);
     const parsed = scenariosFromMarkdown(scenariosMd);
     assert.equal(parsed.length, result.scenarios.length);
     const parsedDelete = parsed.find((scenario) => scenario.id === deleted.id);
@@ -226,7 +226,7 @@ test('catalog scenarios include a ranked cross-user effect and personas start ca
     assertSlotShape(slots);
 
     const report = await runDoctor({
-      configPath: path.join(dir, 'autoqa.config.mjs'),
+      configPath: path.join(dir, 'ptal.config.mjs'),
       cwd: dir,
       withBrowsers: false,
       probePort: async () => ({ free: true }),
@@ -295,22 +295,22 @@ test('human edits survive a second run and --force replaces them', async () => {
   const dir = copyCatalog();
   const runDir = path.join(dir, 'run');
   try {
-    await discover({ configPath: path.join(dir, 'autoqa.config.mjs') });
-    await scenarios({ configPath: path.join(dir, 'autoqa.config.mjs'), runDir, force: true });
-    const journeys = path.join(dir, '.autoqa', 'journeys.md');
-    const personas = path.join(dir, '.autoqa', 'personas.mjs');
-    const repoScenarios = path.join(dir, '.autoqa', 'scenarios.md');
+    await discover({ configPath: path.join(dir, 'ptal.config.mjs') });
+    await scenarios({ configPath: path.join(dir, 'ptal.config.mjs'), runDir, force: true });
+    const journeys = path.join(dir, '.ptal', 'journeys.md');
+    const personas = path.join(dir, '.ptal', 'personas.mjs');
+    const repoScenarios = path.join(dir, '.ptal', 'scenarios.md');
     const runScenarios = path.join(runDir, 'scenarios.md');
     for (const file of [journeys, personas, repoScenarios, runScenarios]) {
       fs.appendFileSync(file, '\nHUMAN-EDIT\n');
     }
-    const kept = await scenarios({ configPath: path.join(dir, 'autoqa.config.mjs'), runDir });
+    const kept = await scenarios({ configPath: path.join(dir, 'ptal.config.mjs'), runDir });
     assert.ok(kept.outputs.every((output) => output.written === false));
     for (const file of [journeys, personas, repoScenarios, runScenarios]) {
       assert.match(fs.readFileSync(file, 'utf8'), /HUMAN-EDIT/);
     }
     const replaced = await scenarios({
-      configPath: path.join(dir, 'autoqa.config.mjs'),
+      configPath: path.join(dir, 'ptal.config.mjs'),
       runDir,
       force: true,
     });
@@ -327,7 +327,7 @@ test('human edits survive a second run and --force replaces them', async () => {
 });
 
 test('untouched init scaffolds are replaced and a later edit is kept', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-scenarios-init-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-scenarios-init-'));
   try {
     await cmdInit(['--dir', dir]);
     const model = `# App model
@@ -374,21 +374,21 @@ A shared board.
 
 - POST /api/notes — Create a note
 `;
-    const modelPath = path.join(dir, '.autoqa', 'app-model.md');
+    const modelPath = path.join(dir, '.ptal', 'app-model.md');
     fs.writeFileSync(modelPath, model);
-    const first = await scenarios({ configPath: path.join(dir, 'autoqa.config.mjs'), modelPath });
-    const journeys = path.join(dir, '.autoqa', 'journeys.md');
-    const personas = path.join(dir, '.autoqa', 'personas.mjs');
+    const first = await scenarios({ configPath: path.join(dir, 'ptal.config.mjs'), modelPath });
+    const journeys = path.join(dir, '.ptal', 'journeys.md');
+    const personas = path.join(dir, '.ptal', 'personas.mjs');
     assert.equal(first.outputs.find((output) => output.path === journeys).reason, 'replaced scaffold');
     assert.equal(first.outputs.find((output) => output.path === personas).reason, 'replaced scaffold');
     assert.equal(fs.readFileSync(journeys, 'utf8').includes('chaos-network'), false);
     assert.equal(fs.readFileSync(personas, 'utf8').includes('user-primary'), false);
-    assert.match(fs.readFileSync(path.join(dir, '.autoqa', 'scenarios.md'), 'utf8'), /Interaction: yes/);
+    assert.match(fs.readFileSync(path.join(dir, '.ptal', 'scenarios.md'), 'utf8'), /Interaction: yes/);
     const loaded = await import(`${pathToFileURL(personas).href}?v=scaffold`);
     assertSlotShape(await loaded.defaultSlots());
 
     fs.appendFileSync(journeys, '\nHUMAN-EDIT\n');
-    const second = await scenarios({ configPath: path.join(dir, 'autoqa.config.mjs'), modelPath });
+    const second = await scenarios({ configPath: path.join(dir, 'ptal.config.mjs'), modelPath });
     assert.equal(second.outputs.find((output) => output.path === journeys).written, false);
     assert.match(fs.readFileSync(journeys, 'utf8'), /HUMAN-EDIT/);
   } finally {
@@ -399,7 +399,7 @@ A shared board.
 test('scenarios CLI writes the run artifact, keeps edits, and does not start a run', () => {
   const dir = copyCatalog();
   const runDir = path.join(dir, 'run');
-  const config = path.join(dir, 'autoqa.config.mjs');
+  const config = path.join(dir, 'ptal.config.mjs');
   try {
     const discovered = runCli(['discover', '--config', config, '--run-dir', runDir], dir);
     assert.equal(discovered.status, 0, discovered.stderr);
@@ -414,7 +414,7 @@ test('scenarios CLI writes the run artifact, keeps edits, and does not start a r
     assert.match(scenariosMd, /→/);
     assert.equal(fs.existsSync(path.join(runDir, 'manifest.json')), false);
 
-    const missingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-no-model-'));
+    const missingDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-no-model-'));
     try {
       const missing = runCli(['scenarios', '--dir', missingDir]);
       assert.equal(missing.status, 1);
@@ -436,14 +436,14 @@ test('scenarios CLI writes the run artifact, keeps edits, and does not start a r
     assert.match(top.stdout, /scenarios \[--config <path>\]/);
     assert.match(top.stdout, /Does not start a run/);
 
-    const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
-    assert.match(skill, /npx autoqa scenarios --run-dir <runDir>/);
+    const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
+    assert.match(skill, /npx ptal scenarios --run-dir <runDir>/);
     assert.match(skill, /sync points/);
     assert.match(skill, /does not start the harness/);
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
     assert.equal(pkg.exports['./scenarios'], './src/scenarios.mjs');
     const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
-    assert.match(cli, /autoqa scenarios \[--config <path>\]/);
+    assert.match(cli, /ptal scenarios \[--config <path>\]/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

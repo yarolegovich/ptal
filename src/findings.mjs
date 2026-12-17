@@ -1,7 +1,7 @@
 /**
  * Structured findings schema for `<runDir>/findings.jsonl`.
  *
- * Testers append candidates with `drive note --json` or `autoqa finding add`.
+ * Testers append candidates with `drive note --json` or `ptal finding add`.
  * Merge, ledger match, the advocate, and adjudication update these records
  * later. This module checks the line shape and rejects invalid candidates
  * before they are written. Clustering and the filter gate live in
@@ -54,7 +54,7 @@ export const FINGERPRINT_FIELDS = ['kind', 'screen', 'component', 'lens', 'claim
 
 export const ADVOCATE_FIELDS = ['position', 'argument', 'evidence'];
 
-/** Optional fields `autoqa findings merge` may add. Candidates cannot set them. */
+/** Optional fields `ptal findings merge` may add. Candidates cannot set them. */
 export const FINDING_MERGE_FIELDS = ['slots', 'merged_from'];
 
 const SLOT_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -63,18 +63,18 @@ const FINDING_ID = /^F-[A-Za-z0-9][A-Za-z0-9._:-]{0,78}$/;
 const PROSE_MAX = 8000;
 const LIST_MAX = 20;
 
-const FINDING_HELP = `autoqa finding — append a candidate to the run's findings.jsonl
+const FINDING_HELP = `ptal finding — append a candidate to the run's findings.jsonl
 
 Usage:
-  autoqa finding add [--run-dir <dir>] [--slot <id>] [--json <object>]
+  ptal finding add [--run-dir <dir>] [--slot <id>] [--json <object>]
 
 Appends one candidate finding. Pass --json '<object>' or pipe the object on
-stdin. The run directory is --run-dir, or <workDir>/current from autoqa.config.mjs.
+stdin. The run directory is --run-dir, or <workDir>/current from ptal.config.mjs.
 
 Invalid findings are rejected and not written. Free prose is rejected.
 Candidates stay status "candidate" with decision_ref and advocate null.
 
-Schema: skills/autoqa/references/findings-schema.md
+Schema: skills/ptal/references/findings-schema.md
 `;
 
 export class FindingValidationError extends Error {
@@ -642,11 +642,11 @@ async function resolveRunDir(flags) {
     ? path.resolve(project, flags.config)
     : path.join(project, DEFAULT_CONFIG_FILE);
   if (!fs.existsSync(configPath)) {
-    throw new Error('no run directory. Pass --run-dir or run autoqa workflow open');
+    throw new Error('no run directory. Pass --run-dir or run ptal workflow open');
   }
   const config = await loadConfig(configPath);
   const runDir = currentRunDir(config.workDir);
-  if (!runDir) throw new Error('no run directory. Pass --run-dir or run autoqa workflow open');
+  if (!runDir) throw new Error('no run directory. Pass --run-dir or run ptal workflow open');
   return runDir;
 }
 
@@ -695,5 +695,5 @@ export async function cmdFinding(args = []) {
     await addFromCli(rest);
     return;
   }
-  throw new Error(`unknown finding command "${sub}". Try: autoqa finding --help`);
+  throw new Error(`unknown finding command "${sub}". Try: ptal finding --help`);
 }

@@ -17,7 +17,7 @@ import {
 } from '../src/timeline.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
 const T0 = Date.parse('2026-12-17T12:00:00.000Z');
 
 function at(ms) {
@@ -25,7 +25,7 @@ function at(ms) {
 }
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-timeline-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-timeline-'));
 }
 
 function runCli(args) {
@@ -180,7 +180,7 @@ async function emitRoundTrip(listeners, method, url) {
 async function postCmd(port, token, argv) {
   const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': token },
+    headers: { 'Content-Type': 'application/json', 'X-PTAL-Token': token },
     body: JSON.stringify({ argv }),
     signal: AbortSignal.timeout(10000),
   });
@@ -203,18 +203,18 @@ async function startSlot(runDir, id, origin) {
 
 test('timeline help names the stream and the candidate pass', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
-  const reference = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/timeline.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
+  const reference = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/timeline.md'), 'utf8');
   const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
 
   assert.equal(pkg.exports['./timeline'], './src/timeline.mjs');
   assert.equal(SLOW_ACTION_MS, 1000);
-  assert.match(skill, /autoqa timeline analyze/);
+  assert.match(skill, /ptal timeline analyze/);
   assert.match(skill, /candidate/);
   assert.match(skill, /does not verdict|are not a verdict/);
   assert.match(reference, /more than 1s|more than 1000ms/);
   assert.match(reference, /not injected/);
-  assert.match(cli, /autoqa timeline analyze/);
+  assert.match(cli, /ptal timeline analyze/);
 
   const help = runCli(['timeline', '--help']);
   assert.equal(help.status, 0, help.stderr);
@@ -495,7 +495,7 @@ test('server errors that match an injected fault are not backend findings', () =
     assert.match(observed, /still broken/);
     assert.doesNotMatch(observed, /write-500/);
     assert.equal(fs.existsSync(path.join(dir, 'decisions.jsonl')), false);
-    assert.equal(fs.existsSync(path.join(dir, '.autoqa/decisions.jsonl')), false);
+    assert.equal(fs.existsSync(path.join(dir, '.ptal/decisions.jsonl')), false);
 
     const again = recordTimelineFindings(dir);
     assert.deepEqual(again.findings, []);
@@ -614,7 +614,7 @@ test('a planted slow endpoint produces a candidate UX finding', async () => {
     assert.deepEqual(normalizeFinding(finding), finding);
     assert.equal(readFindings(runDir).length, 1);
     assert.equal(fs.existsSync(path.join(runDir, 'decisions.jsonl')), false);
-    assert.equal(fs.existsSync(path.join(runDir, '.autoqa/decisions.jsonl')), false);
+    assert.equal(fs.existsSync(path.join(runDir, '.ptal/decisions.jsonl')), false);
 
     const again = runCli(['timeline', 'analyze', '--run-dir', runDir, '--json']);
     assert.equal(again.status, 0, again.stderr);

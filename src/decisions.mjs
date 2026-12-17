@@ -1,5 +1,5 @@
 /**
- * Append-only decision ledger at `.autoqa/decisions.jsonl`.
+ * Append-only decision ledger at `.ptal/decisions.jsonl`.
  *
  * Run directories are temporary. This file lives in the target repo.
  * Each line is a validated decision. Lines are never edited. A later line
@@ -8,7 +8,7 @@
  *
  * `decided_by` is `judge`, `filter`, or `human:<name>`. A current human line is
  * final unless its action is `reopen`. Agent writes cannot supersede a settled
- * line and cannot use `human:`. Filter rejects (`autoqa findings merge`) use
+ * line and cannot use `human:`. Filter rejects (`ptal findings merge`) use
  * `decided_by` `filter` and store the filter reason in `reason` and
  * `advocate_position`.
  *
@@ -22,6 +22,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { docsPath, envWithLegacyFallback } from './config.mjs';
 import { FindingValidationError, fingerprintKey, normalizeFingerprint } from './findings.mjs';
 import { DECISION_FIELDS, FILTER_ACTOR, FILTER_REASONS, VERDICTS } from './workflow.mjs';
 
@@ -76,27 +77,27 @@ const HUMAN_ACTOR = /^human:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const LIST_MAX = 20;
 const TEXT_MAX = 2000;
 
-const DECISIONS_HELP = `autoqa decisions — append-only decision ledger in the target repo
+const DECISIONS_HELP = `ptal decisions — append-only decision ledger in the target repo
 
 Usage:
-  autoqa decisions list [--ledger <path>] [--dir <path>] [--all] [--json]
-  autoqa decisions show <id> [--ledger <path>] [--dir <path>] [--json]
-  autoqa decisions override <id> <verdict> --reason <text>
+  ptal decisions list [--ledger <path>] [--dir <path>] [--all] [--json]
+  ptal decisions show <id> [--ledger <path>] [--dir <path>] [--json]
+  ptal decisions override <id> <verdict> --reason <text>
         [--by <name>] [--rationale <text>] [--ledger <path>] [--dir <path>]
         [--date <YYYY-MM-DD>] [--commit <sha>] [--run-id <id>]
-  autoqa decisions reopen <id> [--reason <text>] [--by <name>]
+  ptal decisions reopen <id> [--reason <text>] [--by <name>]
         [--ledger <path>] [--dir <path>] [--date <YYYY-MM-DD>] [--commit <sha>] [--run-id <id>]
-  autoqa decisions export [--out <file>] [--ledger <path>] [--dir <path>]
-  autoqa decisions init [--dir <path>]
+  ptal decisions export [--out <file>] [--ledger <path>] [--dir <path>]
+  ptal decisions init [--dir <path>]
 
-The ledger is .autoqa/decisions.jsonl. Writes append a line. They do not edit
+The ledger is .ptal/decisions.jsonl. Writes append a line. They do not edit
 earlier lines. show prints every line for an id. The last line is current.
 override appends a human line and is shown as final. reopen appends a human
 reopen, which is not final. init creates an empty ledger and does not
 overwrite one. A rejection reason that is current on ${BY_DESIGN_REPEAT} or more
 decisions is suggested as a by-design.md line. The file is not edited.
 
-Schema: skills/autoqa/references/decisions-schema.md
+Schema: skills/ptal/references/decisions-schema.md
 `;
 
 export class DecisionValidationError extends Error {
@@ -340,7 +341,8 @@ export function normalizeDecision(input) {
 
 export function decisionsFile(root) {
   if (!root || typeof root !== 'string') throw new Error('project directory is required');
-  return path.join(path.resolve(root), '.autoqa', 'decisions.jsonl');
+  // Prefer `.ptal/`; fall back to legacy `.autoqa/` when that is all that exists.
+  return docsPath(root, 'decisions.jsonl');
 }
 
 function readDecisionLines(file) {
@@ -645,7 +647,13 @@ function resolveLedger(flags) {
 }
 
 function humanActor(name) {
-  const raw = String(name || process.env.AUTOQA_ACTOR || process.env.USER || process.env.LOGNAME || 'user').trim();
+  const raw = String(
+    name ||
+      envWithLegacyFallback('PTAL_ACTOR', 'AUTOQA_ACTOR') ||
+      process.env.USER ||
+      process.env.LOGNAME ||
+      'user',
+  ).trim();
   const slug = raw
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, '-')
@@ -875,7 +883,7 @@ function exportFromCli(args) {
     const dest = path.resolve(flags.out);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, markdown.endsWith('\n') ? markdown : `${markdown}\n`, 'utf8');
-    console.log(`[autoqa] wrote ${dest}`);
+    console.log(`[ptal] wrote ${dest}`);
     return;
   }
   process.stdout.write(markdown.endsWith('\n') ? markdown : `${markdown}\n`);
@@ -889,8 +897,8 @@ function initFromCli(args) {
   }
   if (positionals.length) throw new Error('decisions init takes --dir <path>');
   const { file, created } = scaffoldLedger(flags.dir || process.cwd());
-  if (created) console.log(`[autoqa] created empty ledger ${file}`);
-  else console.log(`[autoqa] ledger exists ${file}`);
+  if (created) console.log(`[ptal] created empty ledger ${file}`);
+  else console.log(`[ptal] ledger exists ${file}`);
 }
 
 export async function cmdDecisions(args = []) {
@@ -923,5 +931,5 @@ export async function cmdDecisions(args = []) {
     initFromCli(rest);
     return;
   }
-  throw new Error(`unknown decisions command "${sub}". Try: autoqa decisions --help`);
+  throw new Error(`unknown decisions command "${sub}". Try: ptal decisions --help`);
 }

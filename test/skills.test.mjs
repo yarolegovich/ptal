@@ -15,10 +15,10 @@ import {
 } from '../src/skills.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
 
 function tempProject() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-skills-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-skills-'));
 }
 
 function runCli(args, cwd) {
@@ -73,30 +73,30 @@ test('skills install copies every bundled skill and can target one directory', (
     );
 
     for (const target of ALLOWED_SKILL_TARGETS) {
-      for (const name of ['autoqa', 'autoqa-cuj', 'autoqa-design-review', 'autoqa-verify']) {
+      for (const name of ['ptal', 'ptal-cuj', 'ptal-design-review', 'ptal-verify']) {
         const dest = path.join(project, target, name, 'SKILL.md');
         const src = path.join(repoRoot, 'skills', name, 'SKILL.md');
         assert.equal(fs.readFileSync(dest, 'utf8'), fs.readFileSync(src, 'utf8'));
       }
     }
 
-    const contract = path.join(project, '.claude/skills/autoqa/references/artifact-contract.md');
+    const contract = path.join(project, '.claude/skills/ptal/references/artifact-contract.md');
     assert.equal(
       fs.readFileSync(contract, 'utf8'),
-      fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/artifact-contract.md'), 'utf8'),
+      fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8'),
     );
-    const rubric = path.join(project, '.claude/skills/autoqa-cuj/references/triage-rubric.md');
+    const rubric = path.join(project, '.claude/skills/ptal-cuj/references/triage-rubric.md');
     assert.equal(
       fs.readFileSync(rubric, 'utf8'),
-      fs.readFileSync(path.join(repoRoot, 'skills/autoqa-cuj/references/triage-rubric.md'), 'utf8'),
+      fs.readFileSync(path.join(repoRoot, 'skills/ptal-cuj/references/triage-rubric.md'), 'utf8'),
     );
     assert.equal(fs.readFileSync(path.join(project, '.claude/skills/unrelated/SKILL.md'), 'utf8'), 'keep\n');
     assert.equal(fs.existsSync(path.join(project, '.claude/skills/decoy')), false);
 
-    fs.writeFileSync(path.join(project, '.agents/skills/autoqa-cuj/EXTRA.txt'), 'stale\n');
+    fs.writeFileSync(path.join(project, '.agents/skills/ptal-cuj/EXTRA.txt'), 'stale\n');
     installSkills({ dir: project, targets: ['.agents/skills'] });
-    assert.equal(fs.existsSync(path.join(project, '.agents/skills/autoqa-cuj/EXTRA.txt')), false);
-    assert.equal(fs.existsSync(path.join(project, '.claude/skills/autoqa-cuj/SKILL.md')), true);
+    assert.equal(fs.existsSync(path.join(project, '.agents/skills/ptal-cuj/EXTRA.txt')), false);
+    assert.equal(fs.existsSync(path.join(project, '.claude/skills/ptal-cuj/SKILL.md')), true);
   } finally {
     fs.rmSync(project, { recursive: true, force: true });
   }
@@ -108,17 +108,17 @@ test('CLI skills install defaults to both targets and honors --target and --dir'
     const both = runCli(['skills', 'install', '--dir', project], repoRoot);
     assert.equal(both.status, 0, both.stderr);
     assert.match(both.stdout, /installed 4 skills into \.claude\/skills/);
-    assert.match(both.stdout, /\.claude\/skills\/autoqa$/m);
-    assert.match(both.stdout, /\.claude\/skills\/autoqa-cuj/);
+    assert.match(both.stdout, /\.claude\/skills\/ptal$/m);
+    assert.match(both.stdout, /\.claude\/skills\/ptal-cuj/);
     assert.match(both.stdout, /installed 4 skills into \.agents\/skills/);
-    assert.match(both.stdout, /\.agents\/skills\/autoqa-verify/);
-    assert.match(both.stdout, /\.agents\/skills\/autoqa-design-review/);
+    assert.match(both.stdout, /\.agents\/skills\/ptal-verify/);
+    assert.match(both.stdout, /\.agents\/skills\/ptal-design-review/);
 
     const only = tempProject();
     try {
       const claude = runCli(['skills', 'install', '--dir', only, '--target', '.claude/skills'], repoRoot);
       assert.equal(claude.status, 0, claude.stderr);
-      assert.equal(fs.existsSync(path.join(only, '.claude/skills/autoqa-design-review/SKILL.md')), true);
+      assert.equal(fs.existsSync(path.join(only, '.claude/skills/ptal-design-review/SKILL.md')), true);
       assert.equal(fs.existsSync(path.join(only, '.agents/skills')), false);
 
       const agents = runCli(
@@ -126,8 +126,8 @@ test('CLI skills install defaults to both targets and honors --target and --dir'
         only,
       );
       assert.equal(agents.status, 0, agents.stderr);
-      assert.equal(fs.existsSync(path.join(only, '.agents/skills/autoqa-cuj/SKILL.md')), true);
-      const installLines = agents.stdout.split('\n').filter((line) => line.startsWith('[autoqa] installed'));
+      assert.equal(fs.existsSync(path.join(only, '.agents/skills/ptal-cuj/SKILL.md')), true);
+      const installLines = agents.stdout.split('\n').filter((line) => line.startsWith('[ptal] installed'));
       assert.equal(installLines.length, 1);
     } finally {
       fs.rmSync(only, { recursive: true, force: true });
@@ -162,7 +162,7 @@ test('CLI rejects unknown skill targets and unknown subcommands', () => {
 test('Claude Code plugin manifest bundles the packaged skills', () => {
   const pkg = readJson('package.json');
   const manifest = readJson('.claude-plugin/plugin.json');
-  assert.equal(manifest.name, 'autoqa');
+  assert.equal(manifest.name, 'ptal');
   assert.equal(manifest.version, pkg.version);
   assert.equal(manifest.license, 'MIT');
   assert.equal(typeof manifest.description, 'string');
@@ -173,7 +173,7 @@ test('Claude Code plugin manifest bundles the packaged skills', () => {
   const skills = listBundledSkills(path.join(repoRoot, 'skills'));
   assert.deepEqual(
     skills.map((skill) => skill.name),
-    ['autoqa', 'autoqa-cuj', 'autoqa-design-review', 'autoqa-verify'],
+    ['ptal', 'ptal-cuj', 'ptal-design-review', 'ptal-verify'],
   );
   for (const skill of skills) {
     assert.equal(fs.existsSync(path.join(skill.path, 'SKILL.md')), true);
@@ -182,7 +182,7 @@ test('Claude Code plugin manifest bundles the packaged skills', () => {
 
 test('package metadata installs the CLI, library, skills, and plugin manifest', () => {
   const pkg = readJson('package.json');
-  assert.equal(pkg.bin.autoqa, './bin/autoqa.mjs');
+  assert.equal(pkg.bin.ptal, './bin/ptal.mjs');
   assert.equal(pkg.type, 'module');
   assert.match(fs.readFileSync(binPath, 'utf8'), /^#!\/usr\/bin\/env node/);
   for (const entry of ['bin/', 'src/', 'skills/', '.claude-plugin/']) {
@@ -199,24 +199,24 @@ test('package metadata installs the CLI, library, skills, and plugin manifest', 
   const files = listing.files.map((file) => (typeof file === 'string' ? file : file.path));
   for (const required of [
     'package.json',
-    'bin/autoqa.mjs',
+    'bin/ptal.mjs',
     'src/skills.mjs',
     'src/harness.mjs',
-    'skills/autoqa/SKILL.md',
-    'skills/autoqa/references/artifact-contract.md',
+    'skills/ptal/SKILL.md',
+    'skills/ptal/references/artifact-contract.md',
     'src/workflow.mjs',
     'src/findings.mjs',
     'src/advocate.mjs',
-    'skills/autoqa/references/advocate.md',
+    'skills/ptal/references/advocate.md',
     'src/adjudicate.mjs',
-    'skills/autoqa/references/adjudicate.md',
+    'skills/ptal/references/adjudicate.md',
     'src/ledger-match.mjs',
     'src/scenarios.mjs',
-    'skills/autoqa/references/findings-schema.md',
-    'skills/autoqa-cuj/SKILL.md',
-    'skills/autoqa-cuj/references/triage-rubric.md',
-    'skills/autoqa-design-review/SKILL.md',
-    'skills/autoqa-verify/SKILL.md',
+    'skills/ptal/references/findings-schema.md',
+    'skills/ptal-cuj/SKILL.md',
+    'skills/ptal-cuj/references/triage-rubric.md',
+    'skills/ptal-design-review/SKILL.md',
+    'skills/ptal-verify/SKILL.md',
     'src/verify.mjs',
     '.claude-plugin/plugin.json',
   ]) {
@@ -230,13 +230,13 @@ test('README install section documents the three-command fresh-repo setup', () =
   const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const install = readme.split(/^## /m).find((section) => section.startsWith('Install\n'));
   assert.ok(install, 'README has an Install section');
-  const commands = [...install.matchAll(/^(?:npm i -D github:yarolegovich\/autoqa|npx autoqa skills install|npx autoqa doctor)$/gm)].map(
+  const commands = [...install.matchAll(/^(?:npm i -D github:yarolegovich\/ptal|npx ptal skills install|npx ptal doctor)$/gm)].map(
     (match) => match[0],
   );
   assert.deepEqual(commands, [
-    'npm i -D github:yarolegovich/autoqa',
-    'npx autoqa skills install',
-    'npx autoqa doctor',
+    'npm i -D github:yarolegovich/ptal',
+    'npx ptal skills install',
+    'npx ptal doctor',
   ]);
   assert.match(install, /--registry/);
   assert.match(install, /\.claude\/skills/);

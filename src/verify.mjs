@@ -35,10 +35,10 @@ const RAW_ERRORS = [
   { pattern: /\bundefined\b/, severity: 'P1', label: 'undefined' },
 ];
 
-export const VERIFY_HELP = `autoqa verify — check each screenshot against the scenario's expected state
+export const VERIFY_HELP = `ptal verify — check each screenshot against the scenario's expected state
 
 Usage:
-  autoqa verify [--run-dir <dir>] [--scenarios <file>] [--json]
+  ptal verify [--run-dir <dir>] [--scenarios <file>] [--json]
                 [--config <path>] [--dir <path>]
 
 Reads <runDir>/scenarios.md (or --scenarios) and walks each scenario's
@@ -48,11 +48,11 @@ JSON body is compared with the visible value.
 
 Mismatches are appended to <runDir>/findings.jsonl as candidates
 (status "candidate", decision_ref null, advocate null). A matching step
-adds nothing. This command does not write .autoqa/decisions.jsonl and does
+adds nothing. This command does not write .ptal/decisions.jsonl and does
 not accept, reject, or defer.
 
-Expected states live in \`\`\`autoqa-scenario fences. See
-skills/autoqa-verify/SKILL.md.
+Expected states live in \`\`\`ptal-scenario fences. See
+skills/ptal-verify/SKILL.md.
 `;
 
 function fail(message) {
@@ -250,17 +250,18 @@ export function normalizeScenarios(list) {
 
 export function scenariosFromMarkdown(text) {
   const blocks = [];
-  const fence = /```autoqa-scenario[^\n]*\n([\s\S]*?)```/g;
+  // Accept legacy ```autoqa-scenario fences from pre-rename scenario files.
+  const fence = /```(?:ptal|autoqa)-scenario[^\n]*\n([\s\S]*?)```/g;
   for (const match of String(text).matchAll(fence)) blocks.push(match[1]);
   if (blocks.length === 0) {
-    fail('scenarios.md has no autoqa-scenario block. Each scenario needs its expected state in an autoqa-scenario fence.');
+    fail('scenarios.md has no ptal-scenario block. Each scenario needs its expected state in a ptal-scenario fence.');
   }
   const raw = [];
   for (const block of blocks) {
     try {
       raw.push(JSON.parse(block));
     } catch (err) {
-      fail(`autoqa-scenario block is not JSON (${err.message})`);
+      fail(`ptal-scenario block is not JSON (${err.message})`);
     }
   }
   return normalizeScenarios(raw);
@@ -752,10 +753,10 @@ async function resolveRunDir(flags) {
   const configPath = flags.config
     ? path.resolve(project, flags.config)
     : path.join(project, DEFAULT_CONFIG_FILE);
-  if (!fs.existsSync(configPath)) fail('no run directory. Pass --run-dir or run autoqa workflow open');
+  if (!fs.existsSync(configPath)) fail('no run directory. Pass --run-dir or run ptal workflow open');
   const config = await loadConfig(configPath);
   const runDir = currentRunDir(config.workDir);
-  if (!runDir) fail('no run directory. Pass --run-dir or run autoqa workflow open');
+  if (!runDir) fail('no run directory. Pass --run-dir or run ptal workflow open');
   return runDir;
 }
 
@@ -777,8 +778,8 @@ export async function cmdVerify(args = []) {
   const stepLabel = result.steps === 1 ? 'step' : 'steps';
   const scenarioLabel = result.scenarios === 1 ? 'scenario' : 'scenarios';
   const findingLabel = result.findings.length === 1 ? 'candidate finding' : 'candidate findings';
-  console.log(`[autoqa] checked ${result.steps} screenshot ${stepLabel} in ${result.scenarios} ${scenarioLabel}`);
-  console.log(`[autoqa] recorded ${result.findings.length} ${findingLabel}`);
+  console.log(`[ptal] checked ${result.steps} screenshot ${stepLabel} in ${result.scenarios} ${scenarioLabel}`);
+  console.log(`[ptal] recorded ${result.findings.length} ${findingLabel}`);
   for (const finding of result.findings) {
     console.log(`${finding.id}\t${finding.scenario}\t${finding.step}\t${finding.evidence.screenshots[0]}`);
     console.log(`  ${finding.fingerprint.claim}`);

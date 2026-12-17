@@ -1,7 +1,9 @@
 node_modules/
 .DS_Store
 *.log
+**/.ptal/runs/
 **/.autoqa/runs/
+examples/buggy-shop/.ptal/decisions.jsonl
 examples/buggy-shop/.autoqa/decisions.jsonl
 design-review-shots/
 coverage/

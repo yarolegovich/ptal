@@ -7,7 +7,7 @@
  * does not append a verdict. A current ledger line that is not a reopen is
  * left alone so a later round does not flip the position.
  *
- * The case schema is skills/autoqa/references/advocate.md. A case with no
+ * The case schema is skills/ptal/references/advocate.md. A case with no
  * checkable evidence is rejected and not written.
  */
 
@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { advocateDecision, isRadicalFinding, readBudgetFile, resolveBudget, BUDGET_PRESETS } from './budget.mjs';
-import { DEFAULT_CONFIG_FILE, loadConfig } from './config.mjs';
+import { DEFAULT_CONFIG_FILE, DOCS_DIR, LEGACY_DOCS_DIR, docsPath, loadConfig } from './config.mjs';
 import { ADVOCATE_POSITIONS, actionOf, fingerprintKey, readDecisions } from './decisions.mjs';
 import { normalizeFinding, readFindings, replaceFindings } from './findings.mjs';
 import { readLedgerMatchReopens } from './ledger-match.mjs';
@@ -58,17 +58,17 @@ const LEDGER_ID = /^D-\d{4,8}$/;
 const BY_DESIGN_ID = /^by-design:[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const NETLOG_ID = /^#\d+$/;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const MARKER = /autoqa-(intentional|proposed-fix|bug):\s*([a-z0-9]+(?:-[a-z0-9]+)*)/i;
+const MARKER = /ptal-(intentional|proposed-fix|bug):\s*([a-z0-9]+(?:-[a-z0-9]+)*)/i;
 const VIEWPORT_PREFERENCE = ['iphone-se', 'iphone-15', 'pixel-8', 'desktop-1440'];
 const TEXT_EXT = new Set(['.js', '.mjs', '.cjs', '.ts', '.tsx', '.jsx', '.css', '.html', '.md', '.vue', '.scss']);
 const SKIP_DIR = new Set(['node_modules', '.git', 'dist', 'coverage', 'shots']);
 const OPEN_STATUSES = new Set(['candidate', 'contested']);
 const CLOSED_STATUSES = new Set(['accepted', 'rejected', 'deferred']);
 
-const ADVOCATE_HELP = `autoqa advocate — one evidence-backed position per open finding
+const ADVOCATE_HELP = `ptal advocate — one evidence-backed position per open finding
 
 Usage:
-  autoqa advocate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>]
+  ptal advocate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>]
         [--by-design <path>] [--app-model <path>] [--config <path>] [--json]
 
 Reads findings.jsonl, the decision ledger, by-design.md, and the repo (read-only).
@@ -80,7 +80,7 @@ case is kept. A current ledger line that is not a reopen is not argued again.
 Findings are batched per screen. The driver slot is slots/advocate.
 
 A case with no checkable evidence is rejected and not written.
-Schema: skills/autoqa/references/advocate.md
+Schema: skills/ptal/references/advocate.md
 `;
 
 export class AdvocateValidationError extends Error {
@@ -388,7 +388,7 @@ function scanMarkers(appDir) {
       if (entry.isSymbolicLink()) continue;
       if (entry.isDirectory()) {
         if (SKIP_DIR.has(entry.name)) continue;
-        if (entry.name === '.autoqa') continue;
+        if (entry.name === DOCS_DIR || entry.name === LEGACY_DOCS_DIR) continue;
         walk(path.join(dir, entry.name), depth + 1);
         continue;
       }
@@ -709,7 +709,7 @@ function ledgerByFingerprint(entries) {
 function resolveAppModel(appDir, runDir, explicit) {
   if (explicit) return explicit;
   const candidates = [
-    path.join(appDir, '.autoqa', 'app-model.md'),
+    docsPath(appDir, 'app-model.md'),
     path.join(runDir, 'app-model.md'),
   ];
   return candidates.find((file) => fs.existsSync(file)) || null;
@@ -736,7 +736,7 @@ export function buildAdvocatePacket({ findings, batches, context }) {
     slot: ADVOCATE_SLOT,
     access: 'read-only',
     repoWrites: false,
-    prompt: 'skills/autoqa/references/advocate.md',
+    prompt: 'skills/ptal/references/advocate.md',
     rules: {
       onePosition: true,
       maxRebuttals: 1,
@@ -794,8 +794,8 @@ export function runAdvocate({
     throw new Error(`run directory does not exist: ${resolvedRun}`);
   }
   const resolvedApp = path.resolve(appDir || process.cwd());
-  const resolvedLedger = ledgerPath ? path.resolve(ledgerPath) : path.join(resolvedApp, '.autoqa', 'decisions.jsonl');
-  const resolvedByDesign = byDesignPath ? path.resolve(byDesignPath) : path.join(resolvedApp, '.autoqa', 'by-design.md');
+  const resolvedLedger = ledgerPath ? path.resolve(ledgerPath) : docsPath(resolvedApp, 'decisions.jsonl');
+  const resolvedByDesign = byDesignPath ? path.resolve(byDesignPath) : docsPath(resolvedApp, 'by-design.md');
   const resolvedModel = resolveAppModel(resolvedApp, resolvedRun, appModelPath ? path.resolve(appModelPath) : null);
 
   const findings = readFindings(resolvedRun);
@@ -1005,27 +1005,27 @@ async function resolveAdvocateInvocation(flags) {
       }
     }
   }
-  if (!runDir) throw new Error('no run directory. Pass --run-dir or run autoqa workflow open');
+  if (!runDir) throw new Error('no run directory. Pass --run-dir or run ptal workflow open');
   const ledgerPath = flags.ledger
     ? path.resolve(flags.ledger)
-    : path.join(appDir, '.autoqa', 'decisions.jsonl');
+    : docsPath(appDir, 'decisions.jsonl');
   const byDesignPath = flags['by-design']
     ? path.resolve(flags['by-design'])
-    : config?.docs?.byDesign || path.join(appDir, '.autoqa', 'by-design.md');
+    : config?.docs?.byDesign || docsPath(appDir, 'by-design.md');
   const appModelPath = flags['app-model'] ? path.resolve(flags['app-model']) : null;
   return { runDir, appDir, ledgerPath, byDesignPath, appModelPath };
 }
 
 function formatAdvocateResult(result) {
-  const lines = [`[autoqa] advocate slot ${result.slot.id} (${result.slot.access})`];
+  const lines = [`[ptal] advocate slot ${result.slot.id} (${result.slot.access})`];
   for (const advocateCase of result.cases) {
     const cite = advocateCase.evidence[0] || '';
-    lines.push(`[autoqa] ${advocateCase.finding_id} ${advocateCase.position}${cite ? ` ${cite}` : ''}`);
+    lines.push(`[ptal] ${advocateCase.finding_id} ${advocateCase.position}${cite ? ` ${cite}` : ''}`);
   }
-  lines.push(`[autoqa] held ${result.held.length}`);
-  lines.push(`[autoqa] kept ${result.kept.length}`);
-  lines.push(`[autoqa] skipped ${result.skipped.length}`);
-  lines.push(`[autoqa] batches ${result.batches.length}`);
+  lines.push(`[ptal] held ${result.held.length}`);
+  lines.push(`[ptal] kept ${result.kept.length}`);
+  lines.push(`[ptal] skipped ${result.skipped.length}`);
+  lines.push(`[ptal] batches ${result.batches.length}`);
   return lines.join('\n');
 }
 
@@ -1036,7 +1036,7 @@ export async function cmdAdvocate(args = []) {
     return { ok: true };
   }
   if (parsed.positionals.length) {
-    throw new Error(`unknown argument "${parsed.positionals[0]}". Try: autoqa advocate --help`);
+    throw new Error(`unknown argument "${parsed.positionals[0]}". Try: ptal advocate --help`);
   }
   const resolved = await resolveAdvocateInvocation(parsed.flags);
   const result = runAdvocate(resolved);

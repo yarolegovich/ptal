@@ -20,7 +20,7 @@ main {
   padding: 16px 16px 128px;
 }
 
-/* autoqa-bug: mid-word-wrap */
+/* ptal-bug: mid-word-wrap */
 .badge {
   display: inline-block;
   max-width: 3.2em;
@@ -63,7 +63,7 @@ button {
   font-size: 16px;
 }
 
-/* autoqa-bug: occluded-cta */
+/* ptal-bug: occluded-cta */
 #place-order {
   position: fixed;
   left: 12px;
@@ -88,7 +88,7 @@ button {
   color: #fff;
 }
 
-/* autoqa-proposed-fix: lift-cta */
+/* ptal-proposed-fix: lift-cta */
 body.fix-lift-cta #place-order {
   bottom: 72px;
 }

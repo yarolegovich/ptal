@@ -33,11 +33,11 @@ import { startDriverServer } from '../src/driver.mjs';
 import { cmdInit, cmdStart, cmdStop } from '../src/harness.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
 const exampleDir = path.join(repoRoot, 'examples/basic-web');
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-budget-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-budget-'));
 }
 
 function runCli(args, cwd = repoRoot) {
@@ -151,7 +151,7 @@ test('severity threshold keeps P0–P2 by default and lets radical findings thro
 });
 
 test('--quick finishes the example within the stated time limit and respects caps', async () => {
-  const config = await loadConfig(path.join(exampleDir, 'autoqa.config.mjs'));
+  const config = await loadConfig(path.join(exampleDir, 'ptal.config.mjs'));
   const slots = await resolveSlots(config);
   assert.equal(slots.length, 3);
   const budget = applyRunBudget(config, ['--quick'], slots).budget;
@@ -370,7 +370,7 @@ test('the driver refuses a screenshot past the slot cap and past the deadline', 
   try {
     const post = (argv) => fetch(`http://127.0.0.1:${handle.port}/cmd`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': 'tok' },
+      headers: { 'Content-Type': 'application/json', 'X-PTAL-Token': 'tok' },
       body: JSON.stringify({ argv }),
     }).then((res) => res.json());
     const first = await post(['shot', 'second']);
@@ -392,13 +392,13 @@ test('start --quick keeps only the subagent cap and the deep default keeps every
   });
   const dir = tempDir();
   const workDir = path.join(dir, 'work');
-  const docs = path.join(dir, '.autoqa');
+  const docs = path.join(dir, '.ptal');
   fs.mkdirSync(docs, { recursive: true });
   fs.writeFileSync(path.join(docs, 'journeys.md'), '# journeys\n');
   fs.writeFileSync(path.join(docs, 'by-design.md'), '# by design\n');
   const { port } = server.address();
   const driverBasePort = await reserveDriverBase(3);
-  const configPath = path.join(dir, 'autoqa.config.mjs');
+  const configPath = path.join(dir, 'ptal.config.mjs');
   const slots = [
     { id: 'user-primary', journey: 'first' },
     { id: 'user-power', journey: 'second' },
@@ -447,10 +447,10 @@ test('start --quick keeps only the subagent cap and the deep default keeps every
 });
 
 test('docs and the init scaffold describe the quick limit and the advocate caps', async () => {
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
-  const contract = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/artifact-contract.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
+  const contract = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8');
   const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
-  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/autoqa-cuj/SKILL.md'), 'utf8');
+  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/ptal-cuj/SKILL.md'), 'utf8');
   for (const text of [skill, contract, readme]) {
     assert.match(text, /180000/);
     assert.match(text, /maxAdvocateCalls|advocate calls/);
@@ -462,7 +462,7 @@ test('docs and the init scaffold describe the quick limit and the advocate caps'
   const dir = tempDir();
   try {
     await cmdInit(['--dir', dir]);
-    const cfg = fs.readFileSync(path.join(dir, 'autoqa.config.mjs'), 'utf8');
+    const cfg = fs.readFileSync(path.join(dir, 'ptal.config.mjs'), 'utf8');
     assert.match(cfg, /preset: 'deep'/);
     assert.match(cfg, /180000ms/);
   } finally {

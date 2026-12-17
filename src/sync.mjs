@@ -11,6 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { isControlApiPath } from './config.mjs';
+
 export const DEFAULT_SYNC_TIMEOUT_MS = 30_000;
 export const MAX_SYNC_TIMEOUT_MS = 120_000;
 
@@ -334,9 +336,9 @@ export function createSyncHub({ scenarioLogPath = '', slots = null } = {}) {
 
 /** Control-server routes for sync. Returns true when the request was handled. */
 export async function handleSyncHttp({ req, res, urlPath, hub, sendJson, readBody }) {
-  const isList = req.method === 'GET' && urlPath === '/_autoqa/sync';
-  const isSignal = req.method === 'POST' && urlPath === '/_autoqa/sync/signal';
-  const isWait = req.method === 'POST' && urlPath === '/_autoqa/sync/wait';
+  const isList = req.method === 'GET' && isControlApiPath(urlPath, 'sync');
+  const isSignal = req.method === 'POST' && isControlApiPath(urlPath, 'sync/signal');
+  const isWait = req.method === 'POST' && isControlApiPath(urlPath, 'sync/wait');
   if (!isList && !isSignal && !isWait) return false;
 
   if (isList) {

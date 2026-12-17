@@ -21,7 +21,7 @@ import {
 } from '../src/findings-report.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 const snapshotPath = path.join(repoRoot, 'test/fixtures/findings-report.snapshot.html');
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -628,7 +628,7 @@ test('html snapshot covers the report', () => {
 });
 
 test('schema findings select the findings report unless review is requested', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-report-mode-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-report-mode-'));
   const schema = path.join(dir, 'schema');
   const judge = path.join(dir, 'judge');
   fs.mkdirSync(schema);
@@ -647,12 +647,12 @@ test('schema findings select the findings report unless review is requested', ()
 });
 
 test('report CLI writes the offline report and leaves findings and the ledger untouched', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-findings-report-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-findings-report-'));
   const runDir = path.join(dir, 'run');
   fs.mkdirSync(path.join(runDir, 'shots/user-primary'), { recursive: true });
-  fs.writeFileSync(path.join(dir, 'autoqa.config.mjs'), "export default { name: 'fixture-app', target: { url: 'https://staging.example.test' } };\n");
-  fs.mkdirSync(path.join(dir, '.autoqa'));
-  fs.writeFileSync(path.join(dir, '.autoqa/review.json'), 'this is not a review spec\n');
+  fs.writeFileSync(path.join(dir, 'ptal.config.mjs'), "export default { name: 'fixture-app', target: { url: 'https://staging.example.test' } };\n");
+  fs.mkdirSync(path.join(dir, '.ptal'));
+  fs.writeFileSync(path.join(dir, '.ptal/review.json'), 'this is not a review spec\n');
   const finding = makeFinding({
     id: 'F-0001',
     category: 'correctness',
@@ -691,7 +691,7 @@ test('report CLI writes the offline report and leaves findings and the ledger un
     cli,
     'report',
     '--config',
-    path.join(dir, 'autoqa.config.mjs'),
+    path.join(dir, 'ptal.config.mjs'),
     '--run-dir',
     runDir,
     '--ledger',
@@ -700,7 +700,7 @@ test('report CLI writes the offline report and leaves findings and the ledger un
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.equal(fs.readFileSync(findingsPath, 'utf8'), findingsBytes);
   assert.equal(fs.readFileSync(ledgerPath, 'utf8'), ledgerBytes);
-  assert.equal(fs.readFileSync(path.join(dir, '.autoqa/review.json'), 'utf8'), 'this is not a review spec\n');
+  assert.equal(fs.readFileSync(path.join(dir, '.ptal/review.json'), 'utf8'), 'this is not a review spec\n');
   const html = fs.readFileSync(path.join(runDir, 'report.html'), 'utf8');
   const markdown = fs.readFileSync(path.join(runDir, 'report.md'), 'utf8');
   assert.match(html, /Delete sits on Save/);
@@ -719,7 +719,7 @@ test('report CLI writes the offline report and leaves findings and the ledger un
     cli,
     'report',
     '--config',
-    path.join(dir, 'autoqa.config.mjs'),
+    path.join(dir, 'ptal.config.mjs'),
     '--run-dir',
     invalid,
     '--findings',
@@ -735,7 +735,7 @@ test('report CLI writes the offline report and leaves findings and the ledger un
     cli,
     'report',
     '--config',
-    path.join(dir, 'autoqa.config.mjs'),
+    path.join(dir, 'ptal.config.mjs'),
     '--run-dir',
     empty,
     '--findings',
@@ -803,7 +803,7 @@ test('report help and the skill describe the drill-down', () => {
   assert.match(help.stdout, /--findings/);
   assert.match(help.stdout, /--review/);
   assert.match(help.stdout, /contested/);
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   const docs = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
   for (const text of [skill, docs]) {
     assert.match(text, /contested/);

@@ -17,7 +17,7 @@ import {
 } from '../src/graph.mjs';
 
 const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 
 function crc32(buf) {
   let c = 0xffffffff;
@@ -223,7 +223,7 @@ test('navigation tracker keeps the transition action across inspect and wait', (
 });
 
 test('the example run produces a connected graph and flags dead ends', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-graph-example-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-graph-example-'));
   try {
     writeExampleRun(runDir);
     const graph = buildNavGraph({ inputDir: runDir });
@@ -297,8 +297,8 @@ test('the example run produces a connected graph and flags dead ends', () => {
   }
 });
 
-test('autoqa graph writes that connected example and lists its dead ends', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-graph-cli-'));
+test('ptal graph writes that connected example and lists its dead ends', () => {
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-graph-cli-'));
   try {
     writeExampleRun(runDir);
     const result = spawnSync(process.execPath, [cli, 'graph', '--run-dir', runDir], {
@@ -323,7 +323,7 @@ test('autoqa graph writes that connected example and lists its dead ends', () =>
 });
 
 test('an unreachable screen disconnects the graph and is flagged as a dead end', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-graph-orphan-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-graph-orphan-'));
   try {
     writeExampleRun(runDir, { orphan: true });
     const graph = buildNavGraph({ inputDir: runDir });
@@ -350,7 +350,7 @@ test('an unreachable screen disconnects the graph and is flagged as a dead end',
 });
 
 test('a scroll that stays on the same screen is a self-loop and still a dead end', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-graph-loop-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-graph-loop-'));
   const slotDir = path.join(runDir, 'shots', 'user-primary');
   const png = solid(10, 20, 30);
   try {
@@ -383,7 +383,7 @@ test('a scroll that stays on the same screen is a self-loop and still a dead end
 });
 
 test('shots without a transition object still link through lastAction, and an explicit null does not', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-graph-fallback-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-graph-fallback-'));
   const slotDir = path.join(runDir, 'shots', 'user-primary');
   try {
     writeCapture(slotDir, 'user-primary', '01-start', solid(1, 2, 3), {
@@ -417,7 +417,7 @@ test('shots without a transition object still link through lastAction, and an ex
 });
 
 test('an unresolved prevShot does not invent an edge', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-graph-missing-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-graph-missing-'));
   const slotDir = path.join(runDir, 'shots', 'user-primary');
   try {
     writeCapture(slotDir, 'user-primary', '01-ghost', solid(9, 9, 9), {
@@ -439,7 +439,7 @@ test('an unresolved prevShot does not invent an edge', () => {
 });
 
 test('an empty run is not a connected graph', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-graph-empty-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-graph-empty-'));
   try {
     const graph = buildNavGraph({ inputDir: runDir });
     assert.equal(graph.connected, false);
@@ -452,7 +452,7 @@ test('an empty run is not a connected graph', () => {
   }
 });
 
-test('help lists autoqa graph', () => {
+test('help lists ptal graph', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(pkg.exports['./graph'], './src/graph.mjs');
 

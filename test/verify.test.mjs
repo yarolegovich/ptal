@@ -12,10 +12,10 @@ import { findingsFile, readFindings } from '../src/findings.mjs';
 import { scenariosFromMarkdown, verifyRun } from '../src/verify.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
 
 function tempRun() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-verify-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-verify-'));
 }
 
 function runCli(args) {
@@ -40,7 +40,7 @@ function writeShot(runDir, slot, name, meta = {}) {
 }
 
 function writeScenarios(runDir, scenarios) {
-  const body = scenarios.map((scenario) => `\`\`\`autoqa-scenario\n${JSON.stringify(scenario, null, 2)}\n\`\`\`\n`).join('\n');
+  const body = scenarios.map((scenario) => `\`\`\`ptal-scenario\n${JSON.stringify(scenario, null, 2)}\n\`\`\`\n`).join('\n');
   fs.writeFileSync(path.join(runDir, 'scenarios.md'), `# Scenarios\n\n${body}`);
 }
 
@@ -90,7 +90,7 @@ function writeAddMug(runDir, { shown = '0', returned = 1, catalogTs = '2026-12-1
 }
 
 test('the verifier skill publishes checkable scenario examples and stays a candidate step', () => {
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa-verify/SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal-verify/SKILL.md'), 'utf8');
   const scenarios = scenariosFromMarkdown(skill);
   assert.deepEqual(scenarios.map((scenario) => scenario.id), ['add-trail-mug', 'invite']);
   assert.equal(scenarios[0].steps[1].expect.reflects[0].request.path, '/api/cart');
@@ -100,7 +100,7 @@ test('the verifier skill publishes checkable scenario examples and stays a candi
   assert.match(skill, /candidate/);
   assert.match(skill, /does not adjudicate/i);
   assert.match(skill, /do not merge/i);
-  assert.match(skill, /\.autoqa\/decisions\.jsonl/);
+  assert.match(skill, /\.ptal\/decisions\.jsonl/);
   assert.match(skill, /status: "candidate"/);
 });
 
@@ -112,7 +112,7 @@ test('a screenshot that shows the write response records no finding', () => {
     assert.equal(result.steps, 2);
     assert.equal(result.findings.length, 0);
     assert.equal(fs.existsSync(findingsFile(runDir)), false);
-    assert.equal(fs.existsSync(path.join(runDir, '.autoqa', 'decisions.jsonl')), false);
+    assert.equal(fs.existsSync(path.join(runDir, '.ptal', 'decisions.jsonl')), false);
   } finally {
     fs.rmSync(runDir, { recursive: true, force: true });
   }
@@ -122,7 +122,7 @@ test('a stale count after a write is a candidate cited to that screenshot', () =
   const runDir = tempRun();
   try {
     writeAddMug(runDir, { shown: '0', returned: 1 });
-    const ledger = path.join(runDir, '.autoqa', 'decisions.jsonl');
+    const ledger = path.join(runDir, '.ptal', 'decisions.jsonl');
     fs.mkdirSync(path.dirname(ledger), { recursive: true });
     fs.writeFileSync(ledger, 'keep\n');
 
@@ -237,7 +237,7 @@ test('out-of-order screenshots and a missing shot write nothing', () => {
 
   const broken = tempRun();
   try {
-    fs.writeFileSync(path.join(broken, 'scenarios.md'), '```autoqa-scenario\n{\n```\n');
+    fs.writeFileSync(path.join(broken, 'scenarios.md'), '```ptal-scenario\n{\n```\n');
     assert.throws(() => verifyRun({ runDir: broken }), /not JSON/);
     assert.equal(fs.existsSync(findingsFile(broken)), false);
   } finally {
@@ -404,7 +404,7 @@ test('the example app stale cart count is reported with screenshot evidence', { 
     async function drive(argv) {
       const res = await fetch(`http://127.0.0.1:${handle.port}/cmd`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': 'tok' },
+        headers: { 'Content-Type': 'application/json', 'X-PTAL-Token': 'tok' },
         body: JSON.stringify({ argv }),
         signal: AbortSignal.timeout(30_000),
       });
@@ -441,7 +441,7 @@ test('the example app stale cart count is reported with screenshot evidence', { 
     assert.match(finding.fingerprint.claim, /count stays 0 after POST \/api\/cart returned 1/);
     const png = fs.readFileSync(path.join(runDir, finding.evidence.screenshots[0]));
     assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
-    assert.equal(fs.existsSync(path.join(runDir, '.autoqa', 'decisions.jsonl')), false);
+    assert.equal(fs.existsSync(path.join(runDir, '.ptal', 'decisions.jsonl')), false);
     assert.equal(readFindings(runDir).length, 1);
   } finally {
     if (handle) await handle.close();

@@ -22,7 +22,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const driverPath = path.join(repoRoot, 'src/driver.mjs');
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-sync-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-sync-'));
 }
 
 function readLog(file) {
@@ -177,24 +177,24 @@ test('the control server parks a wait until the other slot signals', async () =>
     for (let i = 0; i < 20; i += 1) {
       const name = i === 7 ? 'invited' : `http-${i}`;
       if (i % 2 === 0) {
-        const pending = postJson(`${control.controlUrl}/_autoqa/sync/wait`, {
+        const pending = postJson(`${control.controlUrl}/_ptal/sync/wait`, {
           slot: 'user-b',
           name,
           timeoutMs: 2000,
         });
         await until(async () => {
-          const snap = await (await fetch(`${control.controlUrl}/_autoqa/sync`)).json();
+          const snap = await (await fetch(`${control.controlUrl}/_ptal/sync`)).json();
           return snap.waiting.some((item) => item.name === name && item.slots.includes('user-b'));
         });
-        const published = await postJson(`${control.controlUrl}/_autoqa/sync/signal`, { slot: 'user-a', name });
+        const published = await postJson(`${control.controlUrl}/_ptal/sync/signal`, { slot: 'user-a', name });
         assert.equal(published.status, 200);
         const result = await (await pending).json();
         assert.equal(result.ok, true);
         assert.equal(result.signaledBy, 'user-a');
       } else {
-        const published = await postJson(`${control.controlUrl}/_autoqa/sync/signal`, { slot: 'user-a', name });
+        const published = await postJson(`${control.controlUrl}/_ptal/sync/signal`, { slot: 'user-a', name });
         assert.equal((await published.json()).already, false);
-        const result = await (await postJson(`${control.controlUrl}/_autoqa/sync/wait`, {
+        const result = await (await postJson(`${control.controlUrl}/_ptal/sync/wait`, {
           slot: 'user-b',
           name,
           timeoutMs: 2000,
@@ -205,7 +205,7 @@ test('the control server parks a wait until the other slot signals', async () =>
       }
     }
 
-    const late = await postJson(`${control.controlUrl}/_autoqa/sync/wait`, {
+    const late = await postJson(`${control.controlUrl}/_ptal/sync/wait`, {
       slot: 'user-b',
       name: 'late',
       timeoutMs: 40,
@@ -214,7 +214,7 @@ test('the control server parks a wait until the other slot signals', async () =>
     const lateBody = await late.json();
     assert.match(lateBody.error, /timed out waiting for signal "late"/);
 
-    const unknown = await postJson(`${control.controlUrl}/_autoqa/sync/signal`, { slot: 'nope', name: 'invited' });
+    const unknown = await postJson(`${control.controlUrl}/_ptal/sync/signal`, { slot: 'nope', name: 'invited' });
     assert.equal(unknown.status, 400);
     assert.match((await unknown.json()).error, /unknown slot "nope"/);
 
@@ -284,7 +284,7 @@ function startInbox() {
 async function postCommand(port, token, argv) {
   const response = await fetch(`http://127.0.0.1:${port}/cmd`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': token },
+    headers: { 'Content-Type': 'application/json', 'X-PTAL-Token': token },
     body: JSON.stringify({ argv }),
     signal: AbortSignal.timeout(10_000),
   });
@@ -333,7 +333,7 @@ test('slot B waits for A\'s invited signal before opening its inbox', { timeout:
 
   try {
     await until(async () => {
-      const snap = await (await fetch(`${control.controlUrl}/_autoqa/sync`)).json();
+      const snap = await (await fetch(`${control.controlUrl}/_ptal/sync`)).json();
       return snap.waiting.some((item) => item.name === 'invited' && item.slots.includes('user-b'));
     });
     assert.equal(inbox.opens.length, 0);
@@ -461,8 +461,8 @@ test('drive help, the CLI reference, and the skills describe sync', async () => 
   assert.match(help.stdout, /scenario\.log/);
 
   const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
-  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/autoqa-cuj/SKILL.md'), 'utf8');
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
+  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/ptal-cuj/SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   for (const text of [cli, cuj, skill]) {
     assert.match(text, /sync signal/);
     assert.match(text, /sync wait/);
@@ -487,7 +487,7 @@ async function captureLogs(fn) {
 
 test('start wires scenario.log through direct mode and the proxy cluster', { timeout: 30_000 }, async () => {
   const dir = tempDir();
-  const docs = path.join(dir, '.autoqa');
+  const docs = path.join(dir, '.ptal');
   fs.mkdirSync(docs, { recursive: true });
   fs.writeFileSync(path.join(docs, 'journeys.md'), '# journeys\n');
   fs.writeFileSync(path.join(docs, 'by-design.md'), '# by design\n');
@@ -496,7 +496,7 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
   });
-  const configPath = path.join(dir, 'autoqa.config.mjs');
+  const configPath = path.join(dir, 'ptal.config.mjs');
   const driverBasePort = await reserveDriverBase();
   const controlPort = await reservePort();
   fs.writeFileSync(
@@ -508,12 +508,12 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
   fs.mkdirSync(publicDir, { recursive: true });
   fs.writeFileSync(path.join(publicDir, 'index.html'), '<!doctype html><title>Inbox</title>\n');
   const localDir = path.join(dir, 'local');
-  const localDocs = path.join(localDir, '.autoqa');
+  const localDocs = path.join(localDir, '.ptal');
   fs.mkdirSync(localDocs, { recursive: true });
   fs.writeFileSync(path.join(localDocs, 'journeys.md'), '# journeys\n');
   fs.writeFileSync(path.join(localDocs, 'by-design.md'), '# by design\n');
   const localWork = path.join(localDir, 'work');
-  const localConfig = path.join(localDir, 'autoqa.config.mjs');
+  const localConfig = path.join(localDir, 'ptal.config.mjs');
   const [localControl, slotA, slotB, localDriver] = await Promise.all([
     reservePort(),
     reservePort(),
@@ -531,9 +531,9 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
     const state = JSON.parse(fs.readFileSync(path.join(workDir, 'state.json'), 'utf8'));
     const scenarioLog = path.join(state.runDir, 'scenario.log');
     assert.equal(fs.existsSync(scenarioLog), true);
-    const published = await postJson(`${state.controlUrl}/_autoqa/sync/signal`, { slot: 'user-a', name: 'invited' });
+    const published = await postJson(`${state.controlUrl}/_ptal/sync/signal`, { slot: 'user-a', name: 'invited' });
     assert.equal(published.status, 200);
-    const waited = await (await postJson(`${state.controlUrl}/_autoqa/sync/wait`, {
+    const waited = await (await postJson(`${state.controlUrl}/_ptal/sync/wait`, {
       slot: 'user-b',
       name: 'invited',
       timeoutMs: 1000,
@@ -553,7 +553,7 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
     assert.equal(proxyConfig.scenarioLogPath, path.join(localState.runDir, 'scenario.log'));
     const localLog = proxyConfig.scenarioLogPath;
     assert.equal(fs.existsSync(localLog), true);
-    const localSignal = await postJson(`${localState.controlUrl}/_autoqa/sync/signal`, { slot: 'user-a', name: 'invited' });
+    const localSignal = await postJson(`${localState.controlUrl}/_ptal/sync/signal`, { slot: 'user-a', name: 'invited' });
     assert.equal(localSignal.status, 200);
     assert.equal(readLog(localLog)[0].slot, 'user-a');
     const cluster = await startProxyCluster({
@@ -563,7 +563,7 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
       scenarioLogPath: path.join(dir, 'cluster.log'),
     });
     try {
-      const clusterSignal = await postJson(`${cluster.controlUrl}/_autoqa/sync/signal`, { slot: 'user-a', name: 'invited' });
+      const clusterSignal = await postJson(`${cluster.controlUrl}/_ptal/sync/signal`, { slot: 'user-a', name: 'invited' });
       assert.equal(clusterSignal.status, 200);
       assert.equal(readLog(path.join(dir, 'cluster.log'))[0].name, 'invited');
     } finally {

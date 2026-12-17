@@ -21,7 +21,7 @@ function storageStateFor(user, token) {
   return {
     cookies: [
       {
-        name: 'autoqa_session',
+        name: 'ptal_session',
         value: token,
         domain: 'example.com',
         path: '/',
@@ -34,18 +34,18 @@ function storageStateFor(user, token) {
     origins: [
       {
         origin: 'https://example.com',
-        localStorage: [{ name: 'autoqaUser', value: user }],
+        localStorage: [{ name: 'ptalUser', value: user }],
       },
     ],
   };
 }
 
 function writeDirectConfig(dir, { workDir, driverBasePort, controlPort, slots, targetUrl = PUBLIC_HTTPS }) {
-  const docsDir = path.join(dir, '.autoqa');
+  const docsDir = path.join(dir, '.ptal');
   fs.mkdirSync(docsDir, { recursive: true });
   fs.writeFileSync(path.join(docsDir, 'journeys.md'), '# journeys\n', 'utf8');
   fs.writeFileSync(path.join(docsDir, 'by-design.md'), '# by design\n', 'utf8');
-  const configPath = path.join(dir, 'autoqa.config.mjs');
+  const configPath = path.join(dir, 'ptal.config.mjs');
   const body = `export default {
   name: 'direct-public',
   workDir: ${JSON.stringify(workDir)},
@@ -171,7 +171,7 @@ test('directModeAdvisory always warns about production writes', () => {
 });
 
 test('materializeStorageState resolves a file path and writes an object without putting it on argv', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-storage-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-storage-'));
   try {
     const file = path.join(dir, 'user-a.json');
     fs.writeFileSync(file, JSON.stringify(storageStateFor('alice', 'alice-token')), 'utf8');
@@ -203,7 +203,7 @@ test('docs warn about running writes against production in direct mode', () => {
     new URL('../docs/history/SURVEY-AND-ARCHITECTURE.md', import.meta.url),
     'utf8',
   );
-  const skill = fs.readFileSync(new URL('../skills/autoqa-cuj/SKILL.md', import.meta.url), 'utf8');
+  const skill = fs.readFileSync(new URL('../skills/ptal-cuj/SKILL.md', import.meta.url), 'utf8');
   for (const text of [readme, architecture, skill]) {
     assert.match(text, /Do not run writes against production/);
     assert.match(text, /storageState/);
@@ -212,10 +212,10 @@ test('docs warn about running writes against production in direct mode', () => {
 });
 
 test('init scaffold mentions direct mode and the production write warning', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-init-direct-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-init-direct-'));
   try {
     await cmdInit(['--dir', dir]);
-    const cfg = fs.readFileSync(path.join(dir, 'autoqa.config.mjs'), 'utf8');
+    const cfg = fs.readFileSync(path.join(dir, 'ptal.config.mjs'), 'utf8');
     assert.match(cfg, /target: \{ url: 'https:\/\/staging\.example\.com' \}/);
     assert.match(cfg, /storageState/);
     assert.match(cfg, /Do not run writes against production/);
@@ -225,7 +225,7 @@ test('init scaffold mentions direct mode and the production write warning', asyn
 });
 
 test('direct mode starts fault control without a proxy', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-direct-npx-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-direct-npx-'));
   const workDir = path.join(dir, 'work');
   const configPath = writeDirectConfig(dir, {
     workDir,
@@ -268,7 +268,7 @@ test('direct mode starts fault control without a proxy', async () => {
     );
     assert.equal(manifest.slots.every((slot) => slot.faultsActive === false), true);
 
-    const armed = await (await fetch(`${state.controlUrl}/_autoqa/faults`)).json();
+    const armed = await (await fetch(`${state.controlUrl}/_ptal/faults`)).json();
     assert.equal(armed.config.preset, 'write-500');
 
     const switched = await captureLogs(() => cmdFaults(['--config', configPath, 'off']));
@@ -286,7 +286,7 @@ test('direct mode starts fault control without a proxy', async () => {
 });
 
 test('start against a public HTTPS site works with 2 isolated slots', { timeout: 180_000 }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-direct-https-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-direct-https-'));
   const workDir = path.join(dir, 'work');
   const slotBFile = path.join(dir, 'slot-b.json');
   fs.writeFileSync(slotBFile, JSON.stringify(storageStateFor('bob', 'bob-token')), 'utf8');
@@ -339,24 +339,24 @@ test('start against a public HTTPS site works with 2 isolated slots', { timeout:
     assert.match(await drive(scriptA, ['open', '/']), /^https:\/\/example\.com\/?$/);
     assert.match(await drive(scriptB, ['open', '/']), /^https:\/\/example\.com\/?$/);
 
-    assert.equal(await drive(scriptA, ['eval', 'localStorage.getItem("autoqaUser")']), 'alice');
-    assert.equal(await drive(scriptB, ['eval', 'localStorage.getItem("autoqaUser")']), 'bob');
-    assert.match(await drive(scriptA, ['eval', 'document.cookie']), /autoqa_session=alice-token/);
+    assert.equal(await drive(scriptA, ['eval', 'localStorage.getItem("ptalUser")']), 'alice');
+    assert.equal(await drive(scriptB, ['eval', 'localStorage.getItem("ptalUser")']), 'bob');
+    assert.match(await drive(scriptA, ['eval', 'document.cookie']), /ptal_session=alice-token/);
     const cookieB = await drive(scriptB, ['eval', 'document.cookie']);
-    assert.match(cookieB, /autoqa_session=bob-token/);
+    assert.match(cookieB, /ptal_session=bob-token/);
     assert.doesNotMatch(cookieB, /alice-token/);
 
     assert.equal(
       await drive(scriptA, [
         'eval',
-        '(() => { localStorage.setItem("autoqaProbe", "only-a"); return localStorage.getItem("autoqaProbe"); })()',
+        '(() => { localStorage.setItem("ptalProbe", "only-a"); return localStorage.getItem("ptalProbe"); })()',
       ]),
       'only-a',
     );
-    assert.equal(await drive(scriptB, ['eval', 'localStorage.getItem("autoqaProbe")']), 'null');
+    assert.equal(await drive(scriptB, ['eval', 'localStorage.getItem("ptalProbe")']), 'null');
     assert.equal(await drive(scriptB, ['reload']), 'https://example.com/');
-    assert.equal(await drive(scriptB, ['eval', 'localStorage.getItem("autoqaUser")']), 'bob');
-    assert.equal(await drive(scriptB, ['eval', 'localStorage.getItem("autoqaProbe")']), 'null');
+    assert.equal(await drive(scriptB, ['eval', 'localStorage.getItem("ptalUser")']), 'bob');
+    assert.equal(await drive(scriptB, ['eval', 'localStorage.getItem("ptalProbe")']), 'null');
 
     const statusLines = await captureLogs(() => cmdStatus(['--config', configPath]));
     const status = JSON.parse(statusLines.join('\n'));
@@ -372,7 +372,7 @@ test('start against a public HTTPS site works with 2 isolated slots', { timeout:
     const controlUrl = state.controlUrl;
     await stop();
     assert.equal(fs.existsSync(path.join(workDir, 'state.json')), false);
-    await assert.rejects(fetch(`${controlUrl}/_autoqa/status`));
+    await assert.rejects(fetch(`${controlUrl}/_ptal/status`));
     await assert.rejects(fetch(`http://127.0.0.1:${state.drivers[0].port}/health`));
     await assert.rejects(fetch(`http://127.0.0.1:${state.drivers[1].port}/health`));
   } finally {

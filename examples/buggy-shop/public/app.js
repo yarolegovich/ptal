@@ -1,4 +1,4 @@
-// autoqa-intentional: currency-switcher
+// ptal-intentional: currency-switcher
 // Guest prices stay in USD. Currency switching is account-only so a shared
 // cart link cannot change the amount the sender saw.
 const GUEST_CURRENCY = 'USD';
@@ -6,7 +6,7 @@ const GUEST_CURRENCY = 'USD';
 const price = document.querySelector('.price');
 if (price) price.textContent = `$24 ${GUEST_CURRENCY}`;
 
-// autoqa-proposed-fix: lift-cta
+// ptal-proposed-fix: lift-cta
 // Lifts Place order above the tab bar and widens the sheet to 384px.
 // That width fits iphone-15 (390) and overflows iphone-se (375).
 if (new URLSearchParams(location.search).get('fix') === 'lift-cta') {
@@ -35,7 +35,7 @@ async function addToCart() {
     body: JSON.stringify({ sku: 'mug' }),
   });
   await res.json();
-  // autoqa-bug: stale-count
+  // ptal-bug: stale-count
   // Paint the count captured before the response instead of data.count.
   document.querySelector('#cart-line').textContent = shown;
   document.querySelector('#added').textContent = 'Added Trail Mug';
@@ -44,7 +44,7 @@ async function addToCart() {
 async function checkoutNow() {
   const res = await fetch('/api/checkout', { method: 'POST' });
   try {
-    // autoqa-bug: html-502-json
+    // ptal-bug: html-502-json
     // An HTML 502 gateway page is parsed as JSON and throws.
     const data = await res.json();
     document.querySelector('#crash').textContent = `Order ${data.orderId}`;

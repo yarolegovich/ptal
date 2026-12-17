@@ -434,7 +434,7 @@ export function curateScreenshots({
 
   const totalWarnings = kept.reduce((acc, k) => acc + k.warnings.length, 0);
   const lines = [
-    '# AutoQA Design Review & Visual QA Bundle',
+    '# PTAL Design Review & Visual QA Bundle',
     '',
     `- **Source**: \`${shotsSource}\``,
     `- **Total Captures Scanned**: ${pngFiles.length}`,

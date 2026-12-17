@@ -80,7 +80,7 @@ test('browser fault routing matches API paths and cross-origin api.example calls
   assert.equal(shouldInterceptForFault('https://other.example/v1/orders', 'fetch', match), true);
 });
 
-test('fault HTTP results keep X-AutoQA-Fault and the error envelope', () => {
+test('fault HTTP results keep X-PTAL-Fault and the error envelope', () => {
   const result = buildFaultHttpResult(
     {
       action: 'status',
@@ -93,11 +93,11 @@ test('fault HTTP results keep X-AutoQA-Fault and the error envelope', () => {
   );
   assert.equal(result.action, 'status');
   assert.equal(result.status, 500);
-  assert.equal(result.headers['X-AutoQA-Fault'], 'write-500');
+  assert.equal(result.headers['X-PTAL-Fault'], 'write-500');
   assert.equal(JSON.parse(result.body).error.code, 'internal');
 });
 
-test('applyBrowserFaultResult fulfills the fault body and exposes X-AutoQA-Fault cross-origin', async () => {
+test('applyBrowserFaultResult fulfills the fault body and exposes X-PTAL-Fault cross-origin', async () => {
   const calls = [];
   const route = {
     request() {
@@ -119,20 +119,20 @@ test('applyBrowserFaultResult fulfills the fault body and exposes X-AutoQA-Fault
     status: 500,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'X-AutoQA-Fault': 'write-500',
+      'X-PTAL-Fault': 'write-500',
     },
     body: '{"error":{"code":"internal"}}',
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].status, 500);
-  assert.equal(calls[0].headers['X-AutoQA-Fault'], 'write-500');
+  assert.equal(calls[0].headers['X-PTAL-Fault'], 'write-500');
   assert.equal(calls[0].headers['access-control-allow-origin'], 'http://127.0.0.1:9');
-  assert.match(calls[0].headers['access-control-expose-headers'], /X-AutoQA-Fault/);
+  assert.match(calls[0].headers['access-control-expose-headers'], /X-PTAL-Fault/);
   assert.match(calls[0].body, /internal/);
 });
 
 test('direct fault control evaluates write-500 and fail-next only for fault-injected slots', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-fault-control-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-fault-control-'));
   const faultsLogPath = path.join(dir, 'faults.jsonl');
   fs.writeFileSync(faultsLogPath, '', 'utf8');
   const control = await startDirectFaultControl({
@@ -146,21 +146,21 @@ test('direct fault control evaluates write-500 and fail-next only for fault-inje
     targetUrl: 'http://127.0.0.1:9',
   });
   try {
-    const setWrite = await fetch(`${control.controlUrl}/_autoqa/faults`, {
+    const setWrite = await fetch(`${control.controlUrl}/_ptal/faults`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ preset: 'write-500' }),
     });
     assert.equal(setWrite.status, 200);
 
-    const normal = await fetch(`${control.controlUrl}/_autoqa/faults/evaluate`, {
+    const normal = await fetch(`${control.controlUrl}/_ptal/faults/evaluate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ slot: 'normal', method: 'POST', path: '/orders' }),
     });
     assert.equal((await normal.json()).apply, false);
 
-    const chaosGet = await fetch(`${control.controlUrl}/_autoqa/faults/evaluate`, {
+    const chaosGet = await fetch(`${control.controlUrl}/_ptal/faults/evaluate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ slot: 'chaos', method: 'GET', path: '/orders' }),
@@ -168,7 +168,7 @@ test('direct fault control evaluates write-500 and fail-next only for fault-inje
     assert.equal((await chaosGet.json()).apply, false);
 
     const chaosPost = await (
-      await fetch(`${control.controlUrl}/_autoqa/faults/evaluate`, {
+      await fetch(`${control.controlUrl}/_ptal/faults/evaluate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slot: 'chaos', method: 'POST', path: '/orders' }),
@@ -176,30 +176,30 @@ test('direct fault control evaluates write-500 and fail-next only for fault-inje
     ).json();
     assert.equal(chaosPost.apply, true);
     assert.equal(chaosPost.status, 500);
-    assert.equal(chaosPost.headers['X-AutoQA-Fault'], 'write-500');
+    assert.equal(chaosPost.headers['X-PTAL-Fault'], 'write-500');
     assert.match(chaosPost.body, /Simulated server error while saving/);
 
-    await fetch(`${control.controlUrl}/_autoqa/faults`, {
+    await fetch(`${control.controlUrl}/_ptal/faults`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ preset: 'off' }),
     });
-    await fetch(`${control.controlUrl}/_autoqa/faults`, {
+    await fetch(`${control.controlUrl}/_ptal/faults`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'fail-next', method: 'POST', path: '/orders', outcome: '503' }),
     });
     const once = await (
-      await fetch(`${control.controlUrl}/_autoqa/faults/evaluate`, {
+      await fetch(`${control.controlUrl}/_ptal/faults/evaluate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slot: 'chaos', method: 'POST', path: '/orders' }),
       })
     ).json();
     assert.equal(once.status, 503);
-    assert.equal(once.headers['X-AutoQA-Fault'], 'fail-next-503');
+    assert.equal(once.headers['X-PTAL-Fault'], 'fail-next-503');
     const again = await (
-      await fetch(`${control.controlUrl}/_autoqa/faults/evaluate`, {
+      await fetch(`${control.controlUrl}/_ptal/faults/evaluate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ slot: 'chaos', method: 'POST', path: '/orders' }),
@@ -231,13 +231,13 @@ test('faults write-500 affects a cross-origin api.example call in direct mode', 
   });
   const targetUrl = await listen(pageServer);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-browser-faults-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-browser-faults-'));
   const workDir = path.join(dir, 'work');
-  const docsDir = path.join(dir, '.autoqa');
+  const docsDir = path.join(dir, '.ptal');
   fs.mkdirSync(docsDir, { recursive: true });
   fs.writeFileSync(path.join(docsDir, 'journeys.md'), '# journeys\n', 'utf8');
   fs.writeFileSync(path.join(docsDir, 'by-design.md'), '# by design\n', 'utf8');
-  const configPath = path.join(dir, 'autoqa.config.mjs');
+  const configPath = path.join(dir, 'ptal.config.mjs');
   const driverBasePort = await reserveDriverBase();
   const controlPort = await reservePort();
   fs.writeFileSync(
@@ -261,7 +261,7 @@ test('faults write-500 affects a cross-origin api.example call in direct mode', 
   };
 
   const postJson = (url) =>
-    `(async () => { try { const res = await fetch(${JSON.stringify(url)}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return { status: res.status, fault: res.headers.get('x-autoqa-fault'), body: await res.text() }; } catch (err) { return { error: String(err && err.message || err) }; } })()`;
+    `(async () => { try { const res = await fetch(${JSON.stringify(url)}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return { status: res.status, fault: res.headers.get('x-ptal-fault'), body: await res.text() }; } catch (err) { return { error: String(err && err.message || err) }; } })()`;
 
   try {
     await cmdStart(['--config', configPath]);
@@ -281,7 +281,7 @@ test('faults write-500 affects a cross-origin api.example call in direct mode', 
     const chaosGet = JSON.parse(
       await drive(
         chaos.script,
-        ['eval', `(async () => { const res = await fetch('/api/items'); return { status: res.status, fault: res.headers.get('x-autoqa-fault') }; })()`],
+        ['eval', `(async () => { const res = await fetch('/api/items'); return { status: res.status, fault: res.headers.get('x-ptal-fault') }; })()`],
       ),
     );
     assert.equal(chaosGet.status, 200);
@@ -292,7 +292,7 @@ test('faults write-500 affects a cross-origin api.example call in direct mode', 
     const chaosSamePost = JSON.parse(
       await drive(
         chaos.script,
-        ['eval', `(async () => { const res = await fetch('/api/items', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return { status: res.status, fault: res.headers.get('x-autoqa-fault'), body: await res.text() }; })()`],
+        ['eval', `(async () => { const res = await fetch('/api/items', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }); return { status: res.status, fault: res.headers.get('x-ptal-fault'), body: await res.text() }; })()`],
       ),
     );
     assert.equal(chaosSamePost.status, 500);
@@ -311,7 +311,7 @@ test('faults write-500 affects a cross-origin api.example call in direct mode', 
         chaos.script,
         [
           'eval',
-          `(async () => { try { const res = await fetch('https://api.example/orders', { signal: AbortSignal.timeout(2000) }); return { status: res.status, fault: res.headers.get('x-autoqa-fault') }; } catch (err) { return { error: String(err && err.message || err) }; } })()`,
+          `(async () => { try { const res = await fetch('https://api.example/orders', { signal: AbortSignal.timeout(2000) }); return { status: res.status, fault: res.headers.get('x-ptal-fault') }; } catch (err) { return { error: String(err && err.message || err) }; } })()`,
         ],
       ),
     );
@@ -346,7 +346,7 @@ test('faults write-500 affects a cross-origin api.example call in direct mode', 
     const normalPost = JSON.parse(
       await drive(
         normal.script,
-        ['eval', `(async () => { const res = await fetch('/api/items', { method: 'POST', body: '{}' }); return { status: res.status, fault: res.headers.get('x-autoqa-fault') }; })()`],
+        ['eval', `(async () => { const res = await fetch('/api/items', { method: 'POST', body: '{}' }); return { status: res.status, fault: res.headers.get('x-ptal-fault') }; })()`],
       ),
     );
     assert.equal(normalPost.status, 200);
@@ -366,7 +366,7 @@ test('faults write-500 affects a cross-origin api.example call in direct mode', 
         chaos.script,
         [
           'eval',
-          `(async () => { try { const res = await fetch('https://api.example/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(2000) }); return { status: res.status, fault: res.headers.get('x-autoqa-fault') }; } catch (err) { return { error: String(err && err.message || err) }; } })()`,
+          `(async () => { try { const res = await fetch('https://api.example/orders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(2000) }); return { status: res.status, fault: res.headers.get('x-ptal-fault') }; } catch (err) { return { error: String(err && err.message || err) }; } })()`,
         ],
       ),
     );

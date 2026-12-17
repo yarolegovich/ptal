@@ -12,7 +12,7 @@ const WORKER_SOURCE = `const http = require('http');
 const { spawn } = require('child_process');
 const fs = require('fs');
 
-const marker = process.env.MARKER || 'autoqa-stop-grandchild';
+const marker = process.env.MARKER || 'ptal-stop-grandchild';
 const grandchild = spawn(process.execPath, ['-e', \`
 process.on('SIGTERM', () => {});
 process.on('SIGHUP', () => {});
@@ -117,7 +117,7 @@ function forceKillRecorded(info) {
 }
 
 async function makeFixture({ noListenBackend = false, noListenFrontend = false, backendTimeout = 10_000, frontendTimeout = 10_000 } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-stop-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-stop-'));
   const workerPath = path.join(dir, 'worker.cjs');
   fs.writeFileSync(workerPath, WORKER_SOURCE);
   const journeys = path.join(dir, 'journeys.md');
@@ -135,7 +135,7 @@ async function makeFixture({ noListenBackend = false, noListenFrontend = false, 
     reservePort(),
   ]);
   const command = `node ${shellQuote(workerPath)}`;
-  const configPath = path.join(dir, 'autoqa.config.mjs');
+  const configPath = path.join(dir, 'ptal.config.mjs');
   const config = {
     name: 'stop-group',
     workDir,
@@ -461,9 +461,9 @@ test('direct mode driver launch failure removes state.json', {
   timeout: 20_000,
   skip: process.platform !== 'linux',
 }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-direct-rollback-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-direct-rollback-'));
   const workDir = path.join(dir, 'work');
-  const docs = path.join(dir, '.autoqa');
+  const docs = path.join(dir, '.ptal');
   fs.mkdirSync(docs, { recursive: true });
   fs.writeFileSync(path.join(docs, 'journeys.md'), '# journeys\n');
   fs.writeFileSync(path.join(docs, 'by-design.md'), '# by design\n');
@@ -477,7 +477,7 @@ test('direct mode driver launch failure removes state.json', {
   });
   const targetPort = target.address().port;
   const driverPort = await reservePort();
-  const configPath = path.join(dir, 'autoqa.config.mjs');
+  const configPath = path.join(dir, 'ptal.config.mjs');
   const stub = path.join(dir, 'driver-stub.cjs');
   writeDriverStub(stub, {
     pidFile: path.join(dir, 'driver-pids.json'),

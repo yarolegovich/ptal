@@ -29,7 +29,7 @@ import { validateDecision } from '../src/report.mjs';
 import { FILTER_ACTOR, FILTER_REASONS, phasesFor } from '../src/workflow.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
 
 const BASE = {
   id: 'F-0001',
@@ -71,7 +71,7 @@ function finding(overrides = {}) {
 }
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-merge-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-merge-'));
 }
 
 function runCli(args, options = {}) {
@@ -160,7 +160,7 @@ test('duplicates across slots collapse to one finding that lists every slot', ()
 });
 
 test('the filter gate records reason codes and appends lightweight ledger rejects', () => {
-  const byDesign = `# Intentional\n- Guest prices stay in USD. autoqa-intentional: currency-switcher\n- The public catalog shows a \`sign-in-wall\` before saving.\n`;
+  const byDesign = `# Intentional\n- Guest prices stay in USD. ptal-intentional: currency-switcher\n- The public catalog shows a \`sign-in-wall\` before saving.\n`;
   const designed = finding({
     id: 'F-0010',
     category: 'clarity',
@@ -371,7 +371,7 @@ test('a human ledger line is not overturned and confirm can replace the gate', (
   };
   assert.equal(validateDecision(human), true);
   const held = plan([designed], {
-    byDesignText: '- autoqa-intentional: currency-switcher\n',
+    byDesignText: '- ptal-intentional: currency-switcher\n',
     ledger: [human],
   });
   assert.equal(held.findings[0].status, 'candidate');
@@ -463,7 +463,7 @@ test('filter thresholds are part of config and the init scaffold', async () => {
   const dir = tempDir();
   try {
     await cmdInit(['--dir', dir]);
-    const cfg = fs.readFileSync(path.join(dir, 'autoqa.config.mjs'), 'utf8');
+    const cfg = fs.readFileSync(path.join(dir, 'ptal.config.mjs'), 'utf8');
     assert.match(cfg, /nitpickMaxSeverity: 'P2'/);
     assert.match(cfg, /edgeCaseMaxSeverity: 'P2'/);
     assert.match(cfg, /no-evidence/);
@@ -473,9 +473,9 @@ test('filter thresholds are part of config and the init scaffold', async () => {
 });
 
 test('docs share the filter vocabulary with the ledger', () => {
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
-  const contract = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/artifact-contract.md'), 'utf8');
-  const schema = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/findings-schema.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
+  const contract = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8');
+  const schema = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/findings-schema.md'), 'utf8');
   const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   for (const reason of FILTER_REASONS) {
@@ -483,28 +483,28 @@ test('docs share the filter vocabulary with the ledger', () => {
     assert.ok(contract.includes(reason), reason);
   }
   assert.match(skill, /decided_by` `filter`/);
-  assert.match(skill, /autoqa findings merge/);
+  assert.match(skill, /ptal findings merge/);
   assert.match(skill, /filtered\.jsonl/);
   assert.match(skill, /Ledger match runs after/);
   assert.match(contract, /decided_by` is `judge`/);
   assert.match(contract, /`filter` for a/);
   assert.match(schema, /`slots`/);
   assert.match(schema, /`merged_from`/);
-  assert.match(cli, /autoqa findings merge/);
+  assert.match(cli, /ptal findings merge/);
   assert.equal(pkg.exports['./findings-merge'], './src/findings-merge.mjs');
   const qa = phasesFor('qa').map((phase) => phase.id);
   assert.ok(qa.indexOf('merge-filter') < qa.indexOf('ledger-match'));
   assert.match(phasesFor('qa').find((phase) => phase.id === 'merge-filter').summary, /Ledger match runs after/);
 });
 
-test('autoqa findings merge writes the audit trail and does not rewrite the ledger', () => {
+test('ptal findings merge writes the audit trail and does not rewrite the ledger', () => {
   const project = tempDir();
   try {
     const runDir = path.join(project, 'run');
     const ledger = path.join(project, 'decisions.jsonl');
     const byDesign = path.join(project, 'by-design.md');
     fs.mkdirSync(runDir);
-    fs.writeFileSync(byDesign, '# Intentional\n- autoqa-intentional: currency-switcher\n');
+    fs.writeFileSync(byDesign, '# Intentional\n- ptal-intentional: currency-switcher\n');
     const prior = {
       id: 'D-0007',
       fingerprint: finding({ id: 'F-0099', fingerprint: { claim: 'unrelated prior decision', direction: 'leave-it' } }).fingerprint,

@@ -3,9 +3,9 @@
  *
  * Phase order and the artifact contract live here. Journey generation, ledger
  * commands, and the findings report call into this order. The advocate prompt
- * and case schema live in skills/autoqa/references/advocate.md and
+ * and case schema live in skills/ptal/references/advocate.md and
  * src/advocate.mjs. The judge rubric lives in
- * skills/autoqa/references/adjudicate.md and src/adjudicate.mjs. Finding
+ * skills/ptal/references/adjudicate.md and src/adjudicate.mjs. Finding
  * schema validation lives in src/findings.mjs.
  */
 
@@ -15,7 +15,7 @@ import path from 'node:path';
 import { DEFAULT_CONFIG_FILE, loadConfig } from './config.mjs';
 
 export const PHASE_ARROW = ' → ';
-export const PHASE_MARKER_DIR = '.autoqa-phases';
+export const PHASE_MARKER_DIR = '.ptal-phases';
 export const PHASE_STATUSES = ['pending', 'in-progress', 'complete', 'skipped'];
 export const WORKFLOW_MODES = ['qa', 'design'];
 
@@ -35,7 +35,7 @@ export const RUN_ARTIFACT_CHAIN = [
  */
 export const DECISIONS_ARTIFACT = {
   id: 'decisions',
-  file: '.autoqa/decisions.jsonl',
+  file: '.ptal/decisions.jsonl',
   kind: 'jsonl',
   scope: 'repo',
   appendOnly: true,
@@ -73,7 +73,7 @@ export const VERDICTS = ['accept', 'accept-modified', 'reject', 'defer-human', '
 
 /**
  * Reason codes on a filter reject. The ledger `reason` field uses this same
- * vocabulary. `autoqa findings merge` is the writer; ledger-match is later.
+ * vocabulary. `ptal findings merge` is the writer; ledger-match is later.
  */
 export const FILTER_REASONS = ['by-design', 'graceful-fault', 'nitpick', 'edge-case', 'no-evidence'];
 
@@ -90,7 +90,7 @@ export const PHASES = [
   {
     id: 'understand',
     title: 'Understand the app',
-    summary: 'Read the README, router, and API schema, then fill app-model.md with autoqa discover.',
+    summary: 'Read the README, router, and API schema, then fill app-model.md with ptal discover.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,
@@ -104,7 +104,7 @@ export const PHASES = [
   {
     id: 'scenarios',
     title: 'Generate journeys and multi-user scenarios',
-    summary: 'Write scenarios.md with autoqa scenarios, including a multi-user case with sync points.',
+    summary: 'Write scenarios.md with ptal scenarios, including a multi-user case with sync points.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,
@@ -118,9 +118,9 @@ export const PHASES = [
   {
     id: 'execute',
     title: 'Exercise critical user journeys',
-    summary: 'Drive one tester subagent per slot via the autoqa-cuj sub-skill.',
+    summary: 'Drive one tester subagent per slot via the ptal-cuj sub-skill.',
     role: 'tester',
-    skill: 'autoqa-cuj',
+    skill: 'ptal-cuj',
     separateSubagent: false,
     freshContext: true,
     writesFindings: true,
@@ -134,7 +134,7 @@ export const PHASES = [
     title: 'Check each screenshot for correctness',
     summary: 'A verifier subagent walks each scenario\'s screenshots in order, checks the expected state, and appends candidate findings. It does not adjudicate.',
     role: 'verifier',
-    skill: 'autoqa-verify',
+    skill: 'ptal-verify',
     separateSubagent: true,
     freshContext: true,
     writesFindings: true,
@@ -146,9 +146,9 @@ export const PHASES = [
   {
     id: 'capture',
     title: 'Capture screens for design review',
-    summary: 'Run autoqa capture without QA testers, then review each screen and graph edge via autoqa-design-review.',
+    summary: 'Run ptal capture without QA testers, then review each screen and graph edge via ptal-design-review.',
     role: 'design-reviewer',
-    skill: 'autoqa-design-review',
+    skill: 'ptal-design-review',
     separateSubagent: false,
     freshContext: true,
     writesFindings: true,
@@ -160,7 +160,7 @@ export const PHASES = [
   {
     id: 'findings',
     title: 'Record candidate findings',
-    summary: 'Append candidate findings with autoqa finding add or drive note --json. Invalid entries are rejected.',
+    summary: 'Append candidate findings with ptal finding add or drive note --json. Invalid entries are rejected.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,
@@ -174,7 +174,7 @@ export const PHASES = [
   {
     id: 'timeline',
     title: 'Record the run timeline',
-    summary: 'Run autoqa timeline, then autoqa timeline analyze. Analyze appends candidate findings only and does not verdict them.',
+    summary: 'Run ptal timeline, then ptal timeline analyze. Analyze appends candidate findings only and does not verdict them.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,
@@ -244,7 +244,7 @@ export const PHASES = [
   {
     id: 'report',
     title: 'Write the report',
-    summary: 'Write report.md and a self-contained report.html. The main table lists actionable findings; rejected, deferred, and previously decided stay in their own sections. On a design pass, autoqa design-review --html writes design-review.html.',
+    summary: 'Write report.md and a self-contained report.html. The main table lists actionable findings; rejected, deferred, and previously decided stay in their own sections. On a design pass, ptal design-review --html writes design-review.html.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,
@@ -285,30 +285,30 @@ export const MODES = {
 
 const FINDING_WRITER_ROLES = new Set(['tester', 'design-reviewer', 'verifier']);
 
-export const WORKFLOW_HELP = `autoqa workflow — artifact contract and resumable phases
+export const WORKFLOW_HELP = `ptal workflow — artifact contract and resumable phases
 
 Usage:
-  autoqa workflow
-  autoqa workflow phases [--mode qa|design]
-  autoqa workflow open [--config <path>] [--dir <path>] [--run-dir <path>]
-  autoqa workflow status --mode qa|design [--config <path>] [--dir <path>] [--run-dir <path>] [--json]
-  autoqa workflow next --mode qa|design [--config <path>] [--dir <path>] [--run-dir <path>] [--json]
-  autoqa workflow mark <phase> <pending|in-progress|complete|skipped> --mode qa|design
+  ptal workflow
+  ptal workflow phases [--mode qa|design]
+  ptal workflow open [--config <path>] [--dir <path>] [--run-dir <path>]
+  ptal workflow status --mode qa|design [--config <path>] [--dir <path>] [--run-dir <path>] [--json]
+  ptal workflow next --mode qa|design [--config <path>] [--dir <path>] [--run-dir <path>] [--json]
+  ptal workflow mark <phase> <pending|in-progress|complete|skipped> --mode qa|design
         [--config <path>] [--dir <path>] [--run-dir <path>] [--note <text>]
 
 Modes:
-  qa      /autoqa qa. Exercises journeys through autoqa-cuj, then autoqa-verify checks screenshots.
-  design  /autoqa design. Reviews each screen and each graph edge through the autoqa-design-review sub-skill.
+  qa      /ptal qa. Exercises journeys through ptal-cuj, then ptal-verify checks screenshots.
+  design  /ptal design. Reviews each screen and each graph edge through the ptal-design-review sub-skill.
 
 Run-folder chain:
   app-model.md → scenarios.md → findings.jsonl → timeline.jsonl → report.md → report.html
 
 Both modes run ledger-match → advocate → adjudicate before the report.
-The decision ledger is .autoqa/decisions.jsonl in the target repo (append-only).
-The product mind map is .autoqa/product-map.json plus product-summary.md.
+The decision ledger is .ptal/decisions.jsonl in the target repo (append-only).
+The product mind map is .ptal/product-map.json plus product-summary.md.
 Reviewers, the advocate, and the judge read that summary for features, loops,
 mechanics, and decision ids. The advocate and the judge are separate subagents.
-Pass the printed run directory to \`autoqa start --run-dir\` so start does not
+Pass the printed run directory to \`ptal start --run-dir\` so start does not
 open a second folder.
 `;
 
@@ -570,8 +570,8 @@ export function assertWorkflowContract() {
   ].join('|')) {
     throw new Error('run artifact chain does not match the contract');
   }
-  if (DECISIONS_ARTIFACT.file !== '.autoqa/decisions.jsonl' || !DECISIONS_ARTIFACT.appendOnly) {
-    throw new Error('decision ledger must be the append-only repo file .autoqa/decisions.jsonl');
+  if (DECISIONS_ARTIFACT.file !== '.ptal/decisions.jsonl' || !DECISIONS_ARTIFACT.appendOnly) {
+    throw new Error('decision ledger must be the append-only repo file .ptal/decisions.jsonl');
   }
   if (DECISION_FIELDS.includes('verdict') !== true || VERDICTS.length !== 5) {
     throw new Error('decision contract is missing verdicts');
@@ -641,15 +641,15 @@ export function assertWorkflowContract() {
       throw new Error(`${phase.id} must not be a finding-writer or the orchestrator`);
     }
   }
-  if (phaseById('execute').skill !== 'autoqa-cuj' || !phaseById('execute').writesFindings) {
-    throw new Error('execute must delegate to the autoqa-cuj sub-skill');
+  if (phaseById('execute').skill !== 'ptal-cuj' || !phaseById('execute').writesFindings) {
+    throw new Error('execute must delegate to the ptal-cuj sub-skill');
   }
-  if (phaseById('capture').skill !== 'autoqa-design-review' || !phaseById('capture').writesFindings) {
-    throw new Error('capture must delegate to the autoqa-design-review sub-skill');
+  if (phaseById('capture').skill !== 'ptal-design-review' || !phaseById('capture').writesFindings) {
+    throw new Error('capture must delegate to the ptal-design-review sub-skill');
   }
   const verify = phaseById('verify');
-  if (verify.role !== 'verifier' || verify.skill !== 'autoqa-verify') {
-    throw new Error('verify must be the autoqa-verify subagent');
+  if (verify.role !== 'verifier' || verify.skill !== 'ptal-verify') {
+    throw new Error('verify must be the ptal-verify subagent');
   }
   if (!verify.separateSubagent || !verify.freshContext || !verify.writesFindings) {
     throw new Error('verify must be a fresh subagent that writes candidate findings');
@@ -670,7 +670,7 @@ export function assertWorkflowContract() {
 
 export function formatWorkflowShow() {
   return [
-    'autoqa workflow',
+    'ptal workflow',
     '',
     `artifact chain: ${RUN_ARTIFACT_CHAIN.map((artifact) => artifact.file).join(PHASE_ARROW)}`,
     `ledger: ${DECISIONS_ARTIFACT.file} (repo, append-only)`,
@@ -742,7 +742,7 @@ async function resolveLocations(flags) {
 
 function requireRun(locations) {
   if (!locations.runDir) {
-    throw new Error('no run directory. Run "autoqa workflow open" or pass --run-dir');
+    throw new Error('no run directory. Run "ptal workflow open" or pass --run-dir');
   }
   return locations;
 }
@@ -762,7 +762,7 @@ export async function cmdWorkflow(args = []) {
       return;
     }
     if (parsed.positionals.length > 0) {
-      throw new Error(`unknown argument "${parsed.positionals[0]}". Try: autoqa workflow --help`);
+      throw new Error(`unknown argument "${parsed.positionals[0]}". Try: ptal workflow --help`);
     }
     console.log(formatWorkflowShow());
     return;
@@ -794,15 +794,15 @@ export async function cmdWorkflow(args = []) {
     }
     const locations = await resolveLocations(parsed.flags);
     if (!locations.workDir && !parsed.flags['run-dir']) {
-      throw new Error('workflow open needs autoqa.config.mjs (for its workDir) or --run-dir');
+      throw new Error('workflow open needs ptal.config.mjs (for its workDir) or --run-dir');
     }
     const opened = openRun({
       workDir: locations.workDir,
       runDir: parsed.flags['run-dir'] ? path.resolve(parsed.flags['run-dir']) : null,
     });
-    console.log(`[autoqa] run directory: ${opened.runDir}`);
-    if (opened.current) console.log(`[autoqa] current: ${opened.current}`);
-    console.log(`[autoqa] start with: npx autoqa start --run-dir ${opened.runDir}`);
+    console.log(`[ptal] run directory: ${opened.runDir}`);
+    if (opened.current) console.log(`[ptal] current: ${opened.current}`);
+    console.log(`[ptal] start with: npx ptal start --run-dir ${opened.runDir}`);
     return;
   }
 
@@ -835,10 +835,10 @@ export async function cmdWorkflow(args = []) {
       return;
     }
     if (report.done) {
-      console.log(`[autoqa] workflow ${mode} is complete`);
+      console.log(`[ptal] workflow ${mode} is complete`);
       return;
     }
-    console.log(`[autoqa] next phase (${mode}): ${report.phase.id} — ${report.phase.title}`);
+    console.log(`[ptal] next phase (${mode}): ${report.phase.id} — ${report.phase.title}`);
     console.log(`  status: ${report.status}`);
     console.log(`  role: ${report.phase.role}`);
     if (report.phase.separateSubagent) console.log('  subagent: separate, fresh context');
@@ -865,9 +865,9 @@ export async function cmdWorkflow(args = []) {
       mode,
       note: parsed.flags.note || '',
     });
-    console.log(`[autoqa] ${record.id} → ${record.status}`);
+    console.log(`[ptal] ${record.id} → ${record.status}`);
     return;
   }
 
-  throw new Error(`unknown workflow command "${sub}". Try: autoqa workflow --help`);
+  throw new Error(`unknown workflow command "${sub}". Try: ptal workflow --help`);
 }
