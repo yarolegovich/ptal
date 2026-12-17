@@ -573,6 +573,14 @@ export async function cmdInit(args = []) {
   budget: {
     preset: 'deep',
   },
+  // autoqa findings merge. P0 is the most severe. P2 filters only P2; null disables that gate.
+  // Reason codes: by-design, graceful-fault, nitpick, edge-case, no-evidence.
+  filter: {
+    minEvidence: 1,
+    nitpickMaxSeverity: 'P2',
+    edgeCaseMaxSeverity: 'P2',
+    checkEvidenceFiles: true,
+  },
   slots: './.autoqa/personas.mjs',
   docs: {
     journeys: './.autoqa/journeys.md',

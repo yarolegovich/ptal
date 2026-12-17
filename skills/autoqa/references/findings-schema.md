@@ -7,7 +7,9 @@ rejected and is not written. An invalid object is rejected with an error that
 names the bad field, and the file is left unchanged.
 
 Merge, ledger match, the advocate, and adjudication update these records later.
-They do not invent a second shape.
+They do not invent a second shape. `autoqa findings merge` may add the optional
+fields below. Candidates from `drive note` and `autoqa finding add` cannot set
+them.
 
 ## Fields
 
@@ -59,7 +61,21 @@ The same fingerprint fields produce the same identity. A later round uses
 - `accepted`, `rejected`, `deferred` — adjudicated. `decision_ref` points at the ledger line.
 
 `drive note` and `autoqa finding add` record candidates only. They reject any
-other status, a `decision_ref`, or an `advocate` case.
+other status, a `decision_ref`, an `advocate` case, `slots`, or `merged_from`.
+
+## After merge
+
+`autoqa findings merge` rewrites candidates in this file.
+
+| Field | Notes |
+|---|---|
+| `slots` | Every slot the collapsed finding was seen on, including `slot`. Sorted. |
+| `merged_from` | Other candidate ids absorbed into this finding. Omitted when nothing was absorbed. |
+
+A filtered cluster stays in this file with `status` `suppressed` and
+`decision_ref` pointing at the filter's ledger line. The reason code is not a
+column on the finding. It is recorded in `filtered.jsonl` and on the ledger
+(`by-design`, `graceful-fault`, `nitpick`, `edge-case`, or `no-evidence`).
 
 ## Candidate
 

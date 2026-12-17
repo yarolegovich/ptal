@@ -9,6 +9,7 @@ import { cmdCapture } from '../src/capture.mjs';
 import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import { cmdFinding } from '../src/findings.mjs';
+import { cmdFindings } from '../src/findings-merge.mjs';
 import { cmdTimeline } from '../src/timeline.mjs';
 import { cmdVerify } from '../src/verify.mjs';
 import {
@@ -125,6 +126,15 @@ Commands:
       silent failures, retry storms, real backend errors (not injected), and
       surprising redirects. Candidates only; this pass does not verdict.
 
+  findings merge [--run-dir <dir>] [--ledger <path>] [--by-design <path>]
+                 [--confirm <file>] [--dry-run] [--json]
+      Cluster candidates by route, component, and error signature. Duplicates across
+      slots collapse to one finding that lists every affected slot. The filter gate
+      records by-design, graceful-fault, nitpick, edge-case, or no-evidence.
+      Thresholds live in autoqa.config.mjs under filter. Filtered items are written
+      to filtered.jsonl and appended to the ledger as reject lines by the filter actor.
+      --dry-run prints the proposal. --confirm is the LLM pass. Ledger match runs after.
+
   report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]
       Judge the run against .autoqa/review.json. Writes report.md and report.html.
       Appends new verdicts to .autoqa/decisions.jsonl. --expect-no-new fails when a
@@ -199,6 +209,9 @@ try {
       break;
     case 'timeline':
       await cmdTimeline(rest);
+      break;
+    case 'findings':
+      await cmdFindings(rest);
       break;
     case 'report':
       await cmdReport(rest);

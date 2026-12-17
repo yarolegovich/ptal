@@ -65,6 +65,15 @@ export const DECISION_FIELDS = [
 export const VERDICTS = ['accept', 'accept-modified', 'reject', 'defer-human', 'needs-evidence'];
 
 /**
+ * Reason codes on a filter reject. The ledger `reason` field uses this same
+ * vocabulary. `autoqa findings merge` is the writer; ledger-match is later.
+ */
+export const FILTER_REASONS = ['by-design', 'graceful-fault', 'nitpick', 'edge-case', 'no-evidence'];
+
+/** `decided_by` for a lightweight filter reject. Human lines stay `human:<name>`. */
+export const FILTER_ACTOR = 'filter';
+
+/**
  * Phases in canonical order. A mode runs the subset listed in `MODES`.
  * `completion: 'outputs'` can be inferred from run files. `completion: 'marker'`
  * stays incomplete until `mark` says otherwise, so a pre-existing ledger does
@@ -172,7 +181,7 @@ export const PHASES = [
   {
     id: 'merge-filter',
     title: 'Merge and filter findings',
-    summary: 'Collapse duplicate candidates and record filter reasons. Do not write the ledger here.',
+    summary: 'Collapse duplicate candidates, write filtered.jsonl, and append lightweight filter rejects. Ledger match runs after this.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,
