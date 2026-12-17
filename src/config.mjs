@@ -44,34 +44,119 @@ export const DEFAULT_DRIVER_CONFIG = {
   dedupThreshold: 0.98,
 };
 
-function sanitizeName(name) {
-  return String(name || 'app')
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'app';
+/** Shown at start and in the docs. Direct mode mutates whatever host `target.url` names. */
+export const DIRECT_MODE_PRODUCTION_WARNING = 'Do not run writes against production.';
+
+const NON_PROD_HOST =
+  /(^|\.)(localhost|local|staging|stage|stg|dev|development|test|testing|qa|preview|sandbox)(\.|$)|^127\.0\.0\.1$|^0\.0\.0\.0$/i;
+
+/**
+ * Canonical base URL for direct mode. Drops the hash and a trailing slash so
+ * `open /path` joins cleanly, including when the deployed app is not at `/`.
+ */
+export function normalizeDirectUrl(raw) {
+  const value = String(raw ?? '').trim();
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`target.url is not a valid URL: ${value || raw}`);
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error(`target.url must use http or https (got ${parsed.protocol}//)`);
+  }
+  if (!parsed.hostname) {
+    throw new Error(`target.url is missing a host: ${value}`);
+  }
+  let pathname = parsed.pathname || '/';
+  if (pathname.length > 1 && pathname.endsWith('/')) pathname = pathname.slice(0, -1);
+  const base = pathname === '/' ? parsed.origin : `${parsed.origin}${pathname}`;
+  return `${base}${parsed.search}`;
 }
 
-export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
-  const name = raw.name || path.basename(baseDir) || 'app';
-  const slug = sanitizeName(name);
-  const workDir = raw.workDir
-    ? path.resolve(baseDir, raw.workDir)
-    : process.env.AUTOQA_WORK_DIR || path.join(os.tmpdir(), `autoqa-${slug}`);
+/** Lines printed by `autoqa start` in direct mode. Always includes the production warning. */
+export function directModeAdvisory(url) {
+  let host = String(url || '');
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    // Keep the raw text when the URL is not parseable yet.
+  }
+  const lines = [
+    'Direct mode drives this deployed site with no fault-injection proxy.',
+    'Writes (form submits, deletes, seed hooks, and POST/PUT/PATCH/DELETE) change data on that host.',
+    `${DIRECT_MODE_PRODUCTION_WARNING} Prefer a staging URL and read-only journeys.`,
+  ];
+  if (!NON_PROD_HOST.test(host)) {
+    lines.push(
+      `Host "${host}" does not look like staging or local. Confirm it is not production before any write.`,
+    );
+  }
+  return lines;
+}
 
-  const target = raw.target || {};
-  const backend = target.backend
+/**
+ * Resolve a slot's Playwright `storageState` to an absolute file path.
+ * Strings are existing files (relative to the config directory). Objects are
+ * written into the run directory so the driver can load them without putting
+ * secrets on the command line.
+ */
+export function materializeStorageState(slot, baseDir, destPath) {
+  const raw = slot?.storageState;
+  if (raw == null || raw === '') return null;
+  const slotId = slot?.id || '(unknown slot)';
+  if (typeof raw === 'string') {
+    const abs = path.resolve(baseDir, raw);
+    if (!fs.existsSync(abs)) {
+      throw new Error(`storageState for slot "${slotId}" not found at ${abs}`);
+    }
+    return abs;
+  }
+  if (typeof raw === 'object') {
+    fs.mkdirSync(path.dirname(destPath), { recursive: true });
+    fs.writeFileSync(destPath, JSON.stringify(raw, null, 2) + '\n', { mode: 0o600 });
+    return destPath;
+  }
+  throw new Error(
+    `storageState for slot "${slotId}" must be a file path or a Playwright storage state object`,
+  );
+}
+
+function normalizeTarget(rawTarget, baseDir) {
+  const directUrl = rawTarget.url;
+  if (directUrl != null && directUrl !== '') {
+    if (typeof directUrl !== 'string') {
+      throw new Error('target.url must be a string');
+    }
+    if (directUrl.trim()) {
+      if (rawTarget.backend || rawTarget.frontend) {
+        throw new Error(
+          'target.url starts direct mode and cannot be combined with target.backend or target.frontend. Use target.url alone for a deployed site.',
+        );
+      }
+      return {
+        mode: 'direct',
+        url: normalizeDirectUrl(directUrl),
+        readyTimeoutMs: Number(rawTarget.readyTimeoutMs) || 20_000,
+        backend: null,
+        frontend: null,
+      };
+    }
+  }
+
+  const backend = rawTarget.backend
     ? {
-        url: target.backend.url || 'http://127.0.0.1:18080',
-        health: target.backend.health ?? '/healthz',
-        cmd: target.backend.cmd || '',
-        cwd: target.backend.cwd ? path.resolve(baseDir, target.backend.cwd) : baseDir,
-        env: target.backend.env || {},
-        logFile: target.backend.logFile || 'server.log',
-        readyTimeoutMs: Number(target.backend.readyTimeoutMs) || 30_000,
+        url: rawTarget.backend.url || 'http://127.0.0.1:18080',
+        health: rawTarget.backend.health ?? '/healthz',
+        cmd: rawTarget.backend.cmd || '',
+        cwd: rawTarget.backend.cwd ? path.resolve(baseDir, rawTarget.backend.cwd) : baseDir,
+        env: rawTarget.backend.env || {},
+        logFile: rawTarget.backend.logFile || 'server.log',
+        readyTimeoutMs: Number(rawTarget.backend.readyTimeoutMs) || 30_000,
       }
     : null;
 
-  const rawFrontend = target.frontend || { mode: 'proxy', url: 'http://127.0.0.1:3000' };
+  const rawFrontend = rawTarget.frontend || { mode: 'proxy', url: 'http://127.0.0.1:3000' };
   const frontend =
     rawFrontend.mode === 'static'
       ? {
@@ -91,6 +176,25 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
           logFile: rawFrontend.logFile || 'frontend.log',
           readyTimeoutMs: Number(rawFrontend.readyTimeoutMs) || 30_000,
         };
+
+  return { mode: 'local', backend, frontend };
+}
+
+function sanitizeName(name) {
+  return String(name || 'app')
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'app';
+}
+
+export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
+  const name = raw.name || path.basename(baseDir) || 'app';
+  const slug = sanitizeName(name);
+  const workDir = raw.workDir
+    ? path.resolve(baseDir, raw.workDir)
+    : process.env.AUTOQA_WORK_DIR || path.join(os.tmpdir(), `autoqa-${slug}`);
+
+  const target = normalizeTarget(raw.target || {}, baseDir);
 
   const proxy = {
     controlPort: Number(raw.proxy?.controlPort || process.env.AUTOQA_CONTROL_PORT || 8100),
@@ -136,7 +240,7 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     slug,
     baseDir,
     workDir,
-    target: { backend, frontend },
+    target,
     proxy,
     driver,
     slots: raw.slots ?? null,

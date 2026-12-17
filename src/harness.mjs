@@ -8,6 +8,10 @@
  * starts isolated per-slot Playwright browser drivers, and provides status,
  * live fault switching, log inspection, screenshot deduplication, and clean
  * teardown.
+ *
+ * Direct mode (`target: { url }`) skips the proxy. Each slot gets its own
+ * Playwright context pointed at that deployed URL, with auth from the slot's
+ * `storageState`. Fault presets are not applied in this mode.
  */
 
 import { execFileSync, execSync, spawn } from 'node:child_process';
@@ -16,7 +20,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { loadConfig, resolveSeedFn } from './config.mjs';
+import {
+  DIRECT_MODE_PRODUCTION_WARNING,
+  directModeAdvisory,
+  loadConfig,
+  materializeStorageState,
+  resolveSeedFn,
+} from './config.mjs';
 import { curateScreenshots } from './dedup.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
 
@@ -293,7 +303,17 @@ function releaseStartupProcesses(stateFile, groups) {
   if (stateFile) fs.rmSync(stateFile, { force: true });
 }
 
-async function startDrivers(slots, { runDir, driverBasePort, viewport, locale, colorScheme, controlUrl, autoAuditOnShot }) {
+async function startDrivers(slots, {
+  runDir,
+  driverBasePort,
+  viewport,
+  locale,
+  colorScheme,
+  controlUrl,
+  autoAuditOnShot,
+  originFor = (slot) => `http://127.0.0.1:${slot.port}`,
+  storageStateFor = () => '',
+}) {
   const drivers = [];
   for (const [i, slot] of slots.entries()) {
     const port = driverBasePort + i;
@@ -306,6 +326,8 @@ async function startDrivers(slots, { runDir, driverBasePort, viewport, locale, c
     const slotViewport = slot.viewport || viewport;
     const slotLocale = slot.locale || locale;
     const slotScheme = slot.colorScheme || colorScheme;
+    const origin = String(originFor(slot) || '').replace(/\/+$/, '');
+    const storageStatePath = storageStateFor(slot) || '';
 
     const logFd = fs.openSync(path.join(runDir, `driver-${slot.id}.log`), 'a');
     const driverArgs = [
@@ -314,7 +336,7 @@ async function startDrivers(slots, { runDir, driverBasePort, viewport, locale, c
       '--slot',
       slot.id,
       '--origin',
-      `http://127.0.0.1:${slot.port}`,
+      origin,
       '--port',
       String(port),
       '--token',
@@ -327,9 +349,9 @@ async function startDrivers(slots, { runDir, driverBasePort, viewport, locale, c
       slotLocale,
       '--color-scheme',
       slotScheme,
-      '--control-url',
-      controlUrl,
     ];
+    if (controlUrl) driverArgs.push('--control-url', controlUrl);
+    if (storageStatePath) driverArgs.push('--storage-state', storageStatePath);
     if (!autoAuditOnShot) driverArgs.push('--no-auto-audit');
 
     const child = spawn(process.execPath, driverArgs, {
@@ -345,7 +367,7 @@ async function startDrivers(slots, { runDir, driverBasePort, viewport, locale, c
       script,
       [
         '#!/bin/sh',
-        `# Drives the ${slot.id} browser (http://127.0.0.1:${slot.port}) and no other.`,
+        `# Drives the ${slot.id} browser (${origin}) and no other.`,
         `# Run with no arguments for command help. Screenshots go to ${shotsDir}.`,
         `exec ${shellQuote(process.execPath)} ${shellQuote(DRIVER_PATH)} send --port ${port} --token ${token} -- "$@"`,
         '',
@@ -392,7 +414,11 @@ export async function cmdInit(args = []) {
       content: `export default {
   name: ${JSON.stringify(appName)},
   target: {
-    // Attach to an already-running backend, or add \`cmd\` to have AutoQA start it:
+    // Deployed site (direct mode, no proxy). Replace the backend/frontend block with:
+    //   target: { url: 'https://staging.example.com' }
+    // Each slot gets its own Playwright context. Auth is storageState: './.autoqa/auth/<slot>.json'.
+    // ${DIRECT_MODE_PRODUCTION_WARNING}
+    // Local mode below attaches to an already-running backend, or add \`cmd\` to have AutoQA start it:
     backend: {
       url: 'http://127.0.0.1:8080',
       health: '/healthz',
@@ -516,6 +542,173 @@ Design Review agents filter them out instead of filing false positives.
   for (const p of skipped) console.log(`  skipped (exists): ${p}`);
 }
 
+function beginRun(config, args) {
+  fs.mkdirSync(config.workDir, { recursive: true });
+  const stateFile = path.join(config.workDir, 'state.json');
+  if (stopRunning(stateFile)) {
+    console.log('[autoqa] stopped previous running instance');
+  }
+
+  const runId = new Date().toISOString().replace(/[:.]/g, '-');
+  const runDir = path.resolve(getArg(args, '--run-dir', path.join(config.workDir, `run-${runId}`)));
+  fs.mkdirSync(runDir, { recursive: true });
+  const currentLink = path.join(config.workDir, 'current');
+  fs.rmSync(currentLink, { force: true });
+  fs.symlinkSync(runDir, currentLink);
+  return { stateFile, runId, runDir };
+}
+
+async function startDirect(config, args, slots) {
+  const targetUrl = config.target.url;
+  for (const line of directModeAdvisory(targetUrl)) {
+    console.log(`[autoqa] warning: ${line}`);
+  }
+  if (args.includes('--fault-preset')) {
+    console.log('[autoqa] warning: --fault-preset is ignored in direct mode (there is no proxy).');
+  }
+
+  const viewport = getArg(args, '--viewport', config.driver.viewport);
+  const locale = getArg(args, '--locale', config.driver.locale);
+  const colorScheme = getArg(args, '--color-scheme', config.driver.colorScheme);
+  const withBrowsers = !hasFlag(args, '--no-browsers');
+  const skipSeed = hasFlag(args, '--skip-seed');
+
+  const { stateFile, runId, runDir } = beginRun(config, args);
+  const manifestPath = path.join(runDir, 'manifest.json');
+
+  console.log(`[autoqa] direct mode target: ${targetUrl}`);
+  const ready = await waitForHttp(targetUrl, config.target.readyTimeoutMs, true);
+  if (!ready) {
+    throw new Error(
+      `Deployed target not reachable at ${targetUrl}. Direct mode does not start a server; the URL must already be up.`,
+    );
+  }
+
+  if (!slots.length) {
+    throw new Error('Direct mode needs at least one slot.');
+  }
+  for (const slot of slots) {
+    if (!slot?.id) throw new Error('Each slot needs an id.');
+  }
+  const faultSlots = slots.filter((s) => s.faultInjected);
+  if (faultSlots.length) {
+    console.log(
+      `[autoqa] warning: fault injection does not run in direct mode. These slots open ${targetUrl} with no faults: ${faultSlots
+        .map((s) => s.id)
+        .join(', ')}`,
+    );
+  }
+
+  const storageStatePaths = new Map();
+  for (const slot of slots) {
+    const dest = path.join(runDir, 'slots', slot.id, 'storage-state.json');
+    const resolved = materializeStorageState(slot, config.baseDir, dest);
+    if (resolved) storageStatePaths.set(slot.id, resolved);
+  }
+
+  let seedSummary = null;
+  const seedFn = await resolveSeedFn(config);
+  if (seedFn && !skipSeed) {
+    console.log(
+      `[autoqa] warning: running the seed hook against ${targetUrl}. ${DIRECT_MODE_PRODUCTION_WARNING}`,
+    );
+    console.log('[autoqa] running seed hook...');
+    seedSummary = await seedFn(slots, {
+      config,
+      backendUrl: targetUrl,
+      targetUrl,
+      runDir,
+      runId,
+      mode: 'direct',
+    });
+  }
+
+  const state = {
+    name: config.name,
+    mode: 'direct',
+    startedAt: new Date().toISOString(),
+    workDir: config.workDir,
+    runDir,
+    runId,
+    backendPid: null,
+    frontendPid: null,
+    proxyPid: null,
+    backendUrl: '',
+    targetUrl,
+    frontend: null,
+    controlUrl: null,
+    faultPreset: null,
+    faultsActive: false,
+    viewport,
+    locale,
+    colorScheme,
+    withBrowsers,
+    serverLogPath: null,
+    frontendLogPath: null,
+    proxyLogPath: null,
+    faultsLogPath: null,
+    manifestPath,
+    drivers: [],
+  };
+  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
+
+  if (withBrowsers) {
+    console.log(
+      `[autoqa] starting ${slots.length} isolated browser context(s) (${viewport}, ${locale}, ${colorScheme})...`,
+    );
+    try {
+      state.drivers = await startDrivers(slots, {
+        runDir,
+        driverBasePort: config.proxy.driverBasePort,
+        viewport,
+        locale,
+        colorScheme,
+        controlUrl: '',
+        autoAuditOnShot: config.driver.autoAuditOnShot,
+        originFor: () => targetUrl,
+        storageStateFor: (slot) => storageStatePaths.get(slot.id) || '',
+      });
+    } finally {
+      fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
+    }
+  }
+
+  const manifest = {
+    ...state,
+    docs: config.docs,
+    seedSummary,
+    slots: slots.map((s) => ({
+      id: s.id,
+      url: targetUrl,
+      email: s.email || '',
+      role: s.role || '',
+      seeded: Boolean(s.seeded),
+      faultInjected: Boolean(s.faultInjected),
+      faultsActive: false,
+      hasStorageState: storageStatePaths.has(s.id),
+      journey: s.journey || '',
+      driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
+      shotsDir: state.drivers.find((d) => d.id === s.id)?.shotsDir ?? null,
+      viewport: state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport,
+    })),
+  };
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+  console.log(`\n[autoqa] environment ready (${config.name}) [direct]`);
+  console.log(`  Run dir:  ${runDir}`);
+  console.log(`  Target:   ${targetUrl}`);
+  console.log('  Proxy:    none (separate Playwright context per slot; fault injection is off)');
+  console.log(`  Manifest: ${manifestPath}`);
+  console.log('\n  Isolated slots:');
+  for (const s of manifest.slots) {
+    const auth = s.hasStorageState ? 'storageState' : 'anonymous';
+    console.log(`    ${s.id.padEnd(16)} ${s.url}  [${auth}]`);
+    if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
+  }
+  console.log('');
+  console.log(`[autoqa] warning: ${DIRECT_MODE_PRODUCTION_WARNING}`);
+}
+
 export async function cmdStart(args = [], hooks = {}) {
   const configPathArg = getArg(args, '--config', '');
   const withBrowsers = !hasFlag(args, '--no-browsers');
@@ -550,6 +743,11 @@ export async function cmdStart(args = [], hooks = {}) {
   const slots = report.slots;
   const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'autoqa.config.mjs');
 
+  if (config.target.mode === 'direct') {
+    await startDirect(config, args, slots);
+    return;
+  }
+
   const faultPreset = getArg(args, '--fault-preset', 'flaky');
   const viewport = getArg(args, '--viewport', config.driver.viewport);
   const locale = getArg(args, '--locale', config.driver.locale);
@@ -557,15 +755,7 @@ export async function cmdStart(args = [], hooks = {}) {
   const skipSeed = hasFlag(args, '--skip-seed');
   const rebuild = hasFlag(args, '--rebuild');
 
-  fs.mkdirSync(config.workDir, { recursive: true });
-  const stateFile = path.join(config.workDir, 'state.json');
-
-  const runId = new Date().toISOString().replace(/[:.]/g, '-');
-  const runDir = path.resolve(getArg(args, '--run-dir', path.join(config.workDir, `run-${runId}`)));
-  fs.mkdirSync(runDir, { recursive: true });
-  const currentLink = path.join(config.workDir, 'current');
-  fs.rmSync(currentLink, { force: true });
-  fs.symlinkSync(runDir, currentLink);
+  const { stateFile, runId, runDir } = beginRun(config, args);
 
   const serverLogPath = path.join(runDir, config.target.backend?.logFile || 'server.log');
   const frontendLogPath = path.join(runDir, config.target.frontend?.logFile || 'frontend.log');
@@ -793,6 +983,34 @@ export async function cmdStatus(args = []) {
     process.exit(1);
   }
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  if (state.mode === 'direct') {
+    const browsers = (state.drivers ?? []).map((d) => ({
+      slot: d.id,
+      alive: isGroupAlive(d.pid, d.groupPids),
+      script: d.script,
+      viewport: d.viewport,
+    }));
+    const running = state.withBrowsers === true && browsers.length > 0 && browsers.every((b) => b.alive);
+    console.log(
+      JSON.stringify(
+        {
+          running,
+          mode: 'direct',
+          targetUrl: state.targetUrl,
+          proxyAlive: false,
+          faultsActive: false,
+          browsers,
+          runDir: state.runDir,
+          manifestPath: state.manifestPath,
+          liveStatus: null,
+        },
+        null,
+        2,
+      ),
+    );
+    if (!running) process.exit(1);
+    return;
+  }
   const proxyAlive = isGroupAlive(state.proxyPid, state.proxyGroupPids);
   const backendAlive = state.backendPid ? isGroupAlive(state.backendPid, state.backendGroupPids) : true;
   const frontendAlive = state.frontendPid ? isGroupAlive(state.frontendPid, state.frontendGroupPids) : true;
@@ -830,19 +1048,36 @@ export async function cmdStatus(args = []) {
 }
 
 export async function cmdFaults(args = []) {
-  const configPathArg = getArg(args, '--config', '');
   let controlUrl = process.env.AUTOQA_CONTROL_URL || '';
-  if (!controlUrl) {
-    try {
-      const { config, stateFile } = await resolveStateFile(args);
-      if (fs.existsSync(stateFile)) {
-        controlUrl = JSON.parse(fs.readFileSync(stateFile, 'utf8')).controlUrl;
-      } else {
-        controlUrl = `http://127.0.0.1:${config.proxy.controlPort}`;
-      }
-    } catch {
+  let loaded = null;
+  try {
+    loaded = await resolveStateFile(args);
+  } catch {
+    if (!controlUrl) {
       controlUrl = `http://127.0.0.1:${process.env.AUTOQA_CONTROL_PORT || 8100}`;
     }
+  }
+  if (loaded) {
+    const { config, stateFile } = loaded;
+    let state = null;
+    if (fs.existsSync(stateFile)) {
+      try {
+        state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      } catch {
+        state = null;
+      }
+    }
+    if (config.target.mode === 'direct' || state?.mode === 'direct') {
+      throw new Error(
+        'Fault injection is not available in direct mode (there is no proxy). Slots open the deployed URL in separate Playwright contexts; presets and fail-next are not applied.',
+      );
+    }
+    if (!controlUrl) {
+      controlUrl = state?.controlUrl || `http://127.0.0.1:${config.proxy.controlPort}`;
+    }
+  }
+  if (!controlUrl) {
+    controlUrl = `http://127.0.0.1:${process.env.AUTOQA_CONTROL_PORT || 8100}`;
   }
 
   // Filter out --config <val> from positional fault args.
@@ -905,8 +1140,16 @@ export async function cmdFaults(args = []) {
 
 export async function cmdLogs(args = []) {
   const { config, stateFile } = await resolveStateFile(args);
-  const runDir = fs.existsSync(stateFile)
-    ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).runDir
+  let state = null;
+  if (fs.existsSync(stateFile)) {
+    try {
+      state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+    } catch {
+      state = null;
+    }
+  }
+  const runDir = state?.runDir
+    ? state.runDir
     : fs.existsSync(path.join(config.workDir, 'current'))
       ? fs.realpathSync(path.join(config.workDir, 'current'))
       : '';
@@ -914,6 +1157,22 @@ export async function cmdLogs(args = []) {
     throw new Error('No run directory found');
   }
   const tail = Number(getArg(args, '--tail', '80'));
+  if (state?.mode === 'direct' || (!state && config.target.mode === 'direct')) {
+    const targetUrl = state?.targetUrl || config.target.url;
+    console.log(`[autoqa] direct mode has no backend log and no fault proxy log. Target: ${targetUrl}`);
+    const driverLogs = fs.readdirSync(runDir).filter((name) => name.startsWith('driver-') && name.endsWith('.log'));
+    if (!driverLogs.length) {
+      console.log('No per-slot driver logs in this run.');
+      return;
+    }
+    for (const name of driverLogs) {
+      const file = path.join(runDir, name);
+      const lines = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean);
+      console.log(`\n=== ${file} (last ${Math.min(tail, lines.length)} lines) ===`);
+      console.log(lines.slice(-tail).join('\n'));
+    }
+    return;
+  }
   const errorsOnly = hasFlag(args, '--errors');
   const serverLog = path.join(runDir, config.target.backend?.logFile || 'server.log');
   if (fs.existsSync(serverLog)) {

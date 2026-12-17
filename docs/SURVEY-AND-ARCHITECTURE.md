@@ -105,7 +105,7 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
 |---|---|---|
 | **Browser Driver + Layout Auditor** | `src/driver.mjs` — 100% app-agnostic | Viewport / locale / theme matrix in `autoqa.config.mjs` |
 | **Multi-Origin Proxy + Fault Engine** | `src/proxy.mjs` — route prefixes, auth paths, write methods, error envelope, bootstrapStorage all configurable | `apiPrefixes`, `authPaths`, `writeMethods`, `bootstrapStorage` |
-| **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `bin/autoqa.mjs` (`init`, `doctor`, `start`, `status`, `faults`, `logs`, `dedup`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path) |
+| **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `src/doctor.mjs` + `bin/autoqa.mjs` (`init`, `doctor`, `start`, `status`, `faults`, `logs`, `dedup`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path), or a deployed `target.url` (direct mode) |
 | **Screenshot Dedup & Report Pipeline** | `src/dedup.mjs` — exact + perceptual dedup, `INDEX.md`, sidecar telemetry | `by-design.md` (intentional behaviors & exclusions), brand rubric |
 | **Personas, Seeding & AI Mocking** | Pluggable interfaces (`slots`, optional `seed(ctx)` hook) | `personas.mjs`, `seed.mjs`, `journeys.md`, optional recorded fixtures |
 | **Agent Skills (QA + Design Review)** | Ships **two** portable skills: `skills/autoqa-cuj` & `skills/autoqa-design-review` | Project-specific brand voice, safety rules & journey charters |
@@ -191,6 +191,27 @@ export default {
   },
 };
 ```
+
+### Direct mode (deployed target)
+
+To drive a site that is already deployed, set `target.url` and leave out
+`backend` / `frontend`. AutoQA does not start a proxy. Each slot gets its own
+Playwright browser context, and sign-in comes from that slot's `storageState`:
+
+```js
+export default {
+  name: 'my-app',
+  target: { url: 'https://staging.example.com' },
+  slots: [
+    { id: 'user-a', storageState: './.autoqa/auth/user-a.json' },
+    { id: 'user-b', storageState: './.autoqa/auth/user-b.json' },
+  ],
+};
+```
+
+**Do not run writes against production.** Direct mode has no fault-injection
+proxy. Form submits, deletes, and seed hooks change data on `target.url`.
+Prefer a staging URL and read-only journeys.
 
 ### Optional Future Enhancement: Thin MCP Server (`autoqa-mcp`)
 Wrapping the same driver HTTP API (or a workspace-readable Unix domain socket) in an optional MCP server allows agents to call `autoqa_inspect`, `autoqa_click`, `autoqa_batch`, `autoqa_shot`, and `autoqa_faults` natively without shell quoting or sandbox-bypass prompts.
