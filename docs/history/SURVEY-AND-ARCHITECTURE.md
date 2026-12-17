@@ -73,7 +73,7 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
      - **Offscreen newly-mounted alerts/toasts**: `[role="alert"|"status"]` mounting with `rect.bottom < 0` or `rect.top > viewportHeight`.
      - **Chaos invariants**: blank/white screen, React error boundary text, raw JSON/`500`/`TypeError`/`NaN`/`undefined` in visible text, stuck spinner `> 10s`, broken `<img>`.
 
-### B. Capture Engine for Design Review & Visual QA (`src/dedup.mjs`, `src/graph.mjs` & `src/driver.mjs`)
+### B. Capture Engine for Design Review & Visual QA (`src/dedup.mjs`, `src/graph.mjs`, `src/design-review.mjs` & `src/driver.mjs`)
 1. **Dual Capture (`viewport` + ScrollView-Aware `full-scroll` stitch)**:
    - Detect the active inner scrollable container (`overflow-y: auto|scroll` where `scrollHeight > clientHeight`) and record scroll container geometry (and support full-scroll capture when requested).
 2. **Per-Shot Sidecar Metadata (`<name>.meta.json`)**:
@@ -82,7 +82,11 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
    - Compute a fast byte + perceptual image fingerprint on every shot; collapse >98%-similar frames while keeping the action log intact, and auto-emit a curated, route-grouped `design-review-shots/` bundle + `INDEX.md`.
 4. **Navigation Graph (`autoqa graph` → `nav-graph.json`)**:
    - Nodes are unique screens after dedup. Edges are labelled with the transition action and how often it was captured. Entry points and dead ends are flagged, and `connected` is true when the unique screens form one component.
-5. **Mid-Flight & Responsive Design Stress Matrix**:
+5. **Graph design review (`autoqa design-review` → `design-findings.json` + `design-assessment.md`)**:
+   - Reviews each node and each edge. Lenses are surprise, consistency, and ergonomics.
+   - `tier` is `tactical` (a local change) or `radical` (a flow or information-architecture change, with rationale and risk). Every finding has `direction`.
+   - Radical items go through the solution advocate. A taste-only dispute defaults to `defer-human`. The assessment is one page.
+6. **Mid-Flight & Responsive Design Stress Matrix**:
    - Optional mid-flight capture during writes to inspect loading spinners/skeletons.
    - Multi-viewport/a11y matrix: `iphone-se` (`375×667`), `iphone-15` (`390×844`), `pixel-8` (`412×915`), `desktop-1440` (`1440×900`), dark/light `colorScheme`, custom `locale`, and soft-keyboard inset simulation.
 
@@ -110,7 +114,7 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
 | **Browser Driver + Layout Auditor** | `src/driver.mjs` — 100% app-agnostic | Viewport / locale / theme matrix in `autoqa.config.mjs` |
 | **Multi-Origin Proxy + Fault Engine** | `src/proxy.mjs` — route prefixes, auth paths, write methods, error envelope, bootstrapStorage all configurable | `apiPrefixes`, `authPaths`, `writeMethods`, `bootstrapStorage` |
 | **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `src/doctor.mjs` + `bin/autoqa.mjs` (`init`, `doctor`, `start`, `status`, `faults`, `logs`, `dedup`, `graph`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path), or a deployed `target.url` (direct mode) |
-| **Screenshot Dedup & Report Pipeline** | `src/dedup.mjs` + `src/graph.mjs` — perceptual dedup, `INDEX.md`, `nav-graph.json`, sidecar telemetry | `by-design.md` (intentional behaviors & exclusions), brand rubric |
+| **Screenshot Dedup & Report Pipeline** | `src/dedup.mjs` + `src/graph.mjs` + `src/design-review.mjs` — perceptual dedup, `INDEX.md`, `nav-graph.json`, `design-findings.json`, sidecar telemetry | `by-design.md` (intentional behaviors & exclusions), brand rubric |
 | **Personas, Seeding & AI Mocking** | Pluggable interfaces (`slots`, optional `seed(ctx)` hook) | `personas.mjs`, `seed.mjs`, `journeys.md`, optional recorded fixtures |
 | **Agent Skills (QA + Design Review)** | Ships **two** portable skills: `skills/autoqa-cuj` & `skills/autoqa-design-review` | Project-specific brand voice, safety rules & journey charters |
 

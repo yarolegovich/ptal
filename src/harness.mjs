@@ -30,9 +30,15 @@ import {
   resolveSeedFn,
 } from './config.mjs';
 import { curateScreenshots } from './dedup.mjs';
+import {
+  DESIGN_FINDINGS_FILENAME,
+  assertDesignFindings,
+  readDesignJson,
+  writeDesignReview,
+} from './design-review.mjs';
 import { BRAND_RUBRIC_TEMPLATE } from './discover.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
-import { buildNavGraph } from './graph.mjs';
+import { NAV_GRAPH_FILENAME, buildNavGraph } from './graph.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DRIVER_PATH = path.join(__dirname, 'driver.mjs');
@@ -1490,6 +1496,39 @@ export async function cmdGraph(args = []) {
   console.log(`  Entries:    ${graph.entryPoints.join(', ') || '(none)'}`);
   console.log(`  Dead ends:  ${graph.deadEnds.join(', ') || '(none)'}`);
   console.log(`  Graph:      ${graph.graphPath}`);
+}
+
+export async function cmdDesignReview(args = []) {
+  const { runDir, threshold } = await resolveRunDir(args);
+  const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
+  const graphPath = path.join(outDir, NAV_GRAPH_FILENAME);
+  if (hasFlag(args, '--check')) {
+    const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
+    if (!fs.existsSync(findingsPath)) throw new Error(`design findings not found: ${findingsPath}`);
+    if (!fs.existsSync(graphPath)) {
+      throw new Error(`navigation graph not found: ${graphPath}. Run autoqa graph first.`);
+    }
+    const doc = readDesignJson(findingsPath, 'design findings');
+    const graph = readDesignJson(graphPath, 'navigation graph');
+    graph.outputDir = outDir;
+    assertDesignFindings(doc, graph);
+    const count = Array.isArray(doc.findings) ? doc.findings.length : 0;
+    console.log(`[autoqa] design findings ok (${count} items)`);
+    return;
+  }
+
+  const graph = fs.existsSync(graphPath)
+    ? readDesignJson(graphPath, 'navigation graph')
+    : buildNavGraph({ inputDir: runDir, outputDir: outDir, threshold });
+  graph.outputDir = outDir;
+  const written = writeDesignReview(graph, { outputDir: outDir });
+  const tactical = written.doc.findings.filter((finding) => finding.tier === 'tactical').length;
+  const radical = written.doc.findings.filter((finding) => finding.tier === 'radical').length;
+  console.log('[autoqa] design review written');
+  console.log(`  Tactical:    ${tactical}`);
+  console.log(`  Radical:     ${radical}`);
+  console.log(`  Findings:    ${written.findingsPath}`);
+  console.log(`  Assessment:  ${written.assessmentPath}`);
 }
 
 export async function cmdStop(args = []) {

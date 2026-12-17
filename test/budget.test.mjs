@@ -123,13 +123,14 @@ test('severity threshold keeps P0–P2 by default and lets radical findings thro
     { id: 'p3', severity: 'P3' },
     { id: 'rad', severity: 'P3', radical: true },
     { id: 'lens', lens: 'radical' },
+    { id: 'tier', tier: 'radical', severity: 'P3' },
     { id: 'blank' },
     { id: 'weird', severity: 'nope' },
     { id: 'prio', priority: 'P1' },
   ];
 
   const deepPlan = planAdvocateCalls(findings, deep);
-  assert.deepEqual(deepPlan.calls.map((finding) => finding.id), ['p0', 'p2', 'rad', 'lens', 'prio']);
+  assert.deepEqual(deepPlan.calls.map((finding) => finding.id), ['p0', 'p2', 'rad', 'lens', 'tier', 'prio']);
   assert.deepEqual(
     deepPlan.skipped.map((item) => item.reason),
     ['below-severity', 'below-severity', 'unknown-severity'],

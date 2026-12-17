@@ -1,112 +1,172 @@
 ---
 name: autoqa-design-review
 description: >-
-  Conducts a Principal Mobile/Web Product Design Review over deduplicated
-  AutoQA screenshots, paired sidecar DOM audit telemetry, and the target app's
-  brand/product guidelines. Produces prioritized, concrete Before -> After
-  redesign recommendations across six design dimensions.
+  Capture-phase design review for /autoqa design. Reviews each screen and each
+  navigation-graph edge for surprise, consistency, and ergonomics. Writes
+  design-findings.json (tier tactical or radical, each with direction) and a
+  one-page assessment. Not the router entry point.
 ---
 
 # AutoQA Principal Design Reviewer
 
 This skill is the **capture** phase of the [autoqa](../autoqa/SKILL.md) router
-(`/autoqa design`). It is not the entry point. Return Before → After specs as
-candidate findings. Do not update `.autoqa/decisions.jsonl`. The solution
-advocate and the judge are separate subagents dispatched by the parent skill.
+(`/autoqa design`). It is not the entry point. Return `design-findings.json`
+and a one-page assessment as candidate findings. Do not update
+`.autoqa/decisions.jsonl`. The solution advocate and the judge are separate subagents
+dispatched by the parent skill.
 
-Act as a **Principal Product Designer** auditing a real running app from a
-curated, deduplicated AutoQA capture bundle (`design-review-shots/`). Combine
-direct visual inspection of every unique screen with the machine-generated DOM
-geometry telemetry in each shot's `.meta.json` sidecar so zero subtle layout,
-typography, or ergonomic issues slip past.
+Review **per screen and per flow**. A screen is a node in
+`nav-graph.json`. A flow is an edge: the transition action that links two
+screens, with how often it was captured.
 
 ## Inputs to Read First
 
-1. `<runDir>/design-review-shots/INDEX.md` — route-grouped table of unique
-   captures, viewport/theme metadata, active fault presets, and DOM audit
-   warning rollups.
-2. Every unique PNG in `<runDir>/design-review-shots/` plus its paired
-   `*.meta.json` sidecar (inspect `layoutAudit`, `scroll`, `viewport`,
-   `activeFaultPreset`, `pendingFailNextRules`, `lastAction`, `prevShot`,
-   and `transition`).
-   Normal slots record `null` for both fault fields. Chaos slots record the
-   live preset and any pending `fail-next` rules.
-3. `<runDir>/design-review-shots/nav-graph.json` — unique-screen nodes, edges
-   labelled with the transition action and its frequency, entry points, and
-   dead ends.
-4. Target repo's `.autoqa/by-design.md` (to avoid flagging deliberate product
-   decisions) and `.autoqa/brand-rubric.md` (if present, for brand voice,
-   palette, and typography standards).
+1. `<runDir>/design-review-shots/INDEX.md` — route-grouped unique captures,
+   viewport, theme, fault preset, and DOM audit warnings.
+2. Every unique PNG plus its `*.meta.json` (`layoutAudit`, `scroll`,
+   `viewport`, `activeFaultPreset`, `pendingFailNextRules`, `lastAction`,
+   `prevShot`, `transition`). Normal slots record `null` for both fault
+   fields. Chaos slots record the live preset and any pending `fail-next` rules.
+3. `<runDir>/design-review-shots/nav-graph.json` — nodes, edges, entry points,
+   and dead ends.
+4. `.autoqa/by-design.md` when it exists, and `.autoqa/brand-rubric.md` when
+   it exists.
 
-If `design-review-shots/` or `nav-graph.json` has not been generated yet for a run directory, run:
+If those files are missing:
 
 ```bash
 npx autoqa dedup --run-dir <runDir>
 npx autoqa graph --run-dir <runDir>
+npx autoqa design-review --run-dir <runDir>
 ```
 
-## The 6 Evaluation Dimensions
+`autoqa design-review` writes a structural pass:
 
-Evaluate every unique screen and cross-screen flow against these six pillars:
+- `design-review-shots/design-findings.json`
+- `design-review-shots/design-assessment.md`
 
-### 1. Visual Hierarchy & Scannability
-- Can a user identify the primary purpose and single primary CTA within 2 seconds?
-- Are competing CTAs fighting for attention (e.g. two high-emphasis filled buttons on one card)?
-- Do headings, metadata, and body copy have clear scale/weight/contrast separation?
+Re-running `autoqa graph` first keeps node ids aligned with the latest dedup.
+The structural pass is the start, not the whole review. Walk every node and
+every edge yourself and add findings in the same schema. Do not drop a
+structural finding unless `by-design.md` excludes it. When you drop one, say
+so in one line of the assessment.
 
-### 2. Typography, Copy Rhythm & Wrapping/Truncation
-- Check `layoutAudit` for `mid-word-wrap` (e.g. badges/pills splitting single words across lines) and `horizontal-overflow` (clipped placeholders or labels).
-- Check for awkward orphan words, broken dates/numbers (`2026-12-\n12`), inconsistent casing (`ALL CAPS` vs Sentence case), and walls of text lacking rhythm.
-- Check whether copy matches the app's voice and avoids jargon or raw technical codes.
+This pass records the proposed change in `proposal`. It does not capture a
+paired after screenshot and it does not render an HTML report.
 
-### 3. Layout, Spacing, Safe Areas & Ergonomics
-- Check `layoutAudit` for `small-tap-target` (`< 44×44px` on mobile touch screens) and `fixed-bar-occlusion` (controls or forms trapped beneath fixed headers or bottom tab bars).
-- Check `scroll` sidecar metrics (`scrollable`, `scrollHeight`, `atBottom`) to distinguish intentional scrolling from accidental clipping.
-- Verify consistent padding rhythm, card alignment, safe-area breathing room, and thumb-zone reachability on mobile viewports (`iphone-se`, `iphone-15`, `pixel-8`).
+## Lenses
 
-### 4. Component Consistency, States & Affordances
-- Are interactive elements unmistakably tappable/clickable (contrast, borders, hit areas) and static text clearly non-interactive?
-- Inspect empty states, loading states, disabled buttons, error banners, and offline states (cross-check `activeFaultPreset` and `pendingFailNextRules` in `.meta.json`).
-- Check `layoutAudit` for `offscreen-alert` (toasts or validation banners mounting outside the visible viewport).
+Judge every screen and every edge under these lenses:
 
-### 5. Information Architecture, Navigation & Flow Continuity
-- Do transitions across routes feel cohesive (consistent back affordances, persistent active-tab indicator, predictable header titles)?
-- Are destructive actions properly separated and confirmed without hiding primary positive flows?
-- Are multi-step flows transparent about progress and recovery?
+1. **Surprise** (`surprise`) — the next screen breaks what the action or the
+   route led the person to expect. Same route captured as two nodes, a
+   refresh that opens a different destination, a label that does not match
+   where it lands.
+2. **Consistency** (`consistency`) — components, patterns, and copy do not
+   match across the graph. Sibling branches that do not share a return, a
+   screen with no path from the rest of the product, the same control styled
+   or named differently on neighboring screens.
+3. **Ergonomics** (`ergonomics`) — reach, hit area, occlusion, and whether the
+   person can leave the screen they just opened.
 
-### 6. Accessibility, Contrast & Responsive Resilience
-- Flag low-contrast text, color-only status indicators, clipped labels at smaller viewports (`iphone-se` 375px), or over-stretched single-column content on desktop (`desktop-1440`).
-- Verify dark/light color-scheme parity when both themes are captured.
+Also walk the six inspection dimensions. Put the matching id in `dimension`
+when one of them is the main evidence. `dimension` may be null.
 
-## Output Format: Concrete Before → After Redesign Report
+| `dimension` | What to check |
+|---|---|
+| `hierarchy` | Primary purpose and one primary action readable in about two seconds. Competing filled buttons. Type scale. |
+| `typography` | `mid-word-wrap`, clipped labels, broken dates or numbers, walls of text, copy that is not the product's voice. |
+| `layout` | `small-tap-target` (under 44×44px on touch), `fixed-bar-occlusion`, scroll clipping, padding rhythm, thumb reach on `iphone-se`, `iphone-15`, and `pixel-8`. |
+| `affordance` | What is tappable versus static. Empty, loading, disabled, error, and offline states. `offscreen-alert`. |
+| `flow` | Back affordances, the active tab, destructive actions, progress, and whether an edge continues or dies. |
+| `accessibility` | Contrast, color-only status, clipping at 375px, stretch on `desktop-1440`, dark and light parity. |
 
-Produce a structured Markdown report organized into:
+## Tiers
 
-1. **Executive Design Health Scorecard** — score (`1–5`) and 1-line verdict for
-   each of the 6 dimensions, plus top 3 highest-leverage design upgrades.
-2. **Automated Telemetry Summary** — rollup of corroborated DOM audit warnings
-   (`mid-word-wrap`, `fixed-bar-occlusion`, `small-tap-target`,
-   `horizontal-overflow`, `offscreen-alert`) vs false positives.
-3. **Prioritized Redesign Specs (`High Impact` → `Medium Impact` → `Polish`)**:
-   Every recommendation MUST use a concrete **Before → After** format so an
-   engineer can implement it without guesswork:
+`tier` is `tactical` or `radical`.
 
-   ```markdown
-   ### [High Impact] Prevent bottom tab bar from occluding Save CTA on Add Item form
-   - **Dimension**: Layout, Spacing, Safe Areas & Ergonomics
-   - **Screens**: `014_user-primary_add-item.png` (`route: /items/new`, `iphone-15`)
-   - **Telemetry**: `fixed-bar-occlusion` — button `"Save"` overlaps bottom bar by 28px; `scroll.scrollable: true`
-   - **Before (Current)**: Form container ends with `padding-bottom: 16px`, leaving the primary Submit button partially buried behind the 72px fixed bottom tab bar.
-   - **After (Proposed)**: Add `padding-bottom: calc(88px + env(safe-area-inset-bottom))` to the scroll container (or dock the primary CTA in a sticky footer bar above the tab bar) so the full 48px button sits cleanly with 16px breathing room.
-   - **Expected User Impact**: Eliminates mis-taps on the bottom nav when submitting forms on 375–390px viewports.
-   ```
+- **Tactical** — a local change on the screen you are looking at: control,
+  spacing, copy, target size, or a back button on that screen. `changeKind`
+  is `local`. `rationale` and `risk` may be null.
+- **Radical** — a flow or information-architecture change. `changeKind` is
+  `flow` or `ia`. Say what should change in `proposal`, why in `rationale`,
+  and what could go wrong in `risk`. A radical item is not a restyle of one
+  control.
 
-4. **Systemic Design Tokens / Component Fixes** — group recurring issues across
-   3+ screens into one shared component or token change (e.g. `Badge` gets
-   `white-space: nowrap; flex-shrink: 0;`, icon buttons enforce `min-width: 44px; min-height: 44px;`).
-5. **Excluded (By Design)** — briefly note any intentional choices skipped per
-   `.autoqa/by-design.md`.
+## Direction, advocate, taste
 
-Hand this report back to the `autoqa` orchestrator as candidate findings.
-The parent skill writes `report.md` and `report.html` only after ledger-match,
-the advocate, and the judge have run.
+Every finding has `direction`: a kebab-case name for which way the product
+would move (`add-exit`, `enlarge-target`, `keep-state-on-existing-screen`,
+`increase-separation`). Later rounds use it to see an opposite proposal.
+
+Every radical item goes through the solution advocate. Set `advocate` to
+`required`. Tactical items use `optional` unless the harm is severe enough
+that you want the advocate anyway (`required` is allowed).
+
+Set `tasteOnly` to true only when the disagreement is preference (look, tone,
+density, where a control sits) and neither side has harm evidence: nobody is
+stuck, misreading a state, or hitting an inconsistent pattern. Those findings
+default to `defaultVerdict` `defer-human`. Leave `tasteOnly` false, and
+`defaultVerdict` null, when a person can get stuck, miss a state, or meet an
+inconsistent pattern. Do not adjudicate in this skill.
+
+## Output
+
+1. **Assessment** — `design-assessment.md`, one page (500 words or fewer).
+   Counts of tactical and radical items, the three lenses, and the highest
+   leverage lines. Not a second copy of the JSON.
+2. **Findings** — `design-findings.json`. Link each finding to `nodes`,
+   `edges`, or both. Use the ids from `nav-graph.json`.
+
+```json
+{
+  "id": "DF-0001",
+  "tier": "tactical",
+  "lens": "ergonomics",
+  "dimension": "layout",
+  "changeKind": "local",
+  "direction": "enlarge-target",
+  "title": "Enlarge Pay on /cart",
+  "nodes": ["014_user-primary_cart"],
+  "edges": [],
+  "proposal": "Make the Pay control at least 44 by 44 pixels on /cart.",
+  "rationale": null,
+  "risk": null,
+  "tasteOnly": false,
+  "advocate": "optional",
+  "defaultVerdict": null
+}
+```
+
+```json
+{
+  "id": "DF-0002",
+  "tier": "radical",
+  "lens": "consistency",
+  "dimension": "flow",
+  "changeKind": "ia",
+  "direction": "relocate-destructive-action",
+  "title": "Move account deletion out of settings",
+  "nodes": ["014_user-primary_settings"],
+  "edges": [],
+  "proposal": "Move account deletion out of the settings information architecture and into its own confirmation flow.",
+  "rationale": "The disagreement is whether deletion belongs on the settings screen. The capture shows no mis-tap, no mismatched destination, and no broken pattern.",
+  "risk": "A separate flow adds a step someone who already found the control would have to learn.",
+  "tasteOnly": true,
+  "advocate": "required",
+  "defaultVerdict": "defer-human"
+}
+```
+
+`npx autoqa design-review --check --run-dir <runDir>` rejects a file that
+breaks these rules. Fix the file. Do not hand back invalid JSON.
+
+Hand both files to the `autoqa` orchestrator. During the findings phase, record
+each item with `npx autoqa finding add` as a `category` `design` candidate
+that matches the findings schema. Copy `direction` into `fingerprint.direction`
+and this lens into `fingerprint.lens`. Leave `status` `candidate` and
+`advocate` null. Keep `tier`, `nodes`, `edges`, and `defaultVerdict` on
+`design-findings.json`; they are not findings.jsonl fields. A radical item
+still goes through the solution advocate. The judge records `defer-human`
+when `defaultVerdict` says the dispute is only about taste. `report.md` and
+`report.html` come after that.

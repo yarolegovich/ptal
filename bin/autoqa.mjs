@@ -11,6 +11,7 @@ import { cmdFinding } from '../src/findings.mjs';
 import {
   cmdDedup,
   cmdFaults,
+  cmdDesignReview,
   cmdGraph,
   cmdInit,
   cmdLogs,
@@ -77,6 +78,12 @@ Commands:
       Build nav-graph.json from unique screens (after dedup). Edges are labelled
       with the transition action and its frequency. Entry points and dead ends are flagged.
 
+  design-review [--run-dir <path>] [--out <dir>] [--threshold 0.98] [--check] [--file <path>]
+      Review each screen and each graph edge. Writes design-findings.json
+      (tier tactical or radical, each with direction) and a one-page design-assessment.md.
+      Radical items go through the solution advocate. Taste-only disputes default to defer-human.
+      --check validates an existing design-findings.json against nav-graph.json.
+
   finding add [--run-dir <dir>] [--slot <id>] [--json <object>]
       Append one candidate to <runDir>/findings.jsonl. Pass --json '<object>' or pipe
       the object on stdin. Invalid findings are rejected and not written. Free prose
@@ -138,6 +145,9 @@ try {
       break;
     case 'graph':
       await cmdGraph(rest);
+      break;
+    case 'design-review':
+      await cmdDesignReview(rest);
       break;
     case 'finding':
       await cmdFinding(rest);

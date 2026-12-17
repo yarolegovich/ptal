@@ -30,7 +30,10 @@ The advocate and the judge must be separate subagents.
   subagent per slot. Testers return evidence. They do not match the ledger,
   advocate, or adjudicate.
 - `design` capture phase: follow [autoqa-design-review](../autoqa-design-review/SKILL.md).
-  The design reviewer returns candidate specs and does not write the ledger.
+  The design reviewer returns `design-findings.json` (each item is `tactical` or
+  `radical`, with `direction`) and a one-page assessment. It does not write the
+  ledger. Every radical item goes through the solution advocate. A taste-only
+  dispute defaults to `defer-human`.
 
 ## Artifact contract
 
@@ -134,10 +137,14 @@ Start the harness with the same `--run-dir` when it is not already up, then:
 
 ```bash
 npx autoqa dedup --run-dir <runDir>
+npx autoqa graph --run-dir <runDir>
+npx autoqa design-review --run-dir <runDir>
 ```
 
-Follow the autoqa-design-review sub-skill. Bring the Before → After specs back
-as candidates. Mark `complete`.
+Follow the autoqa-design-review sub-skill. It reviews every screen and every
+graph edge and writes `design-review-shots/design-findings.json` plus
+`design-assessment.md` (one page). Bring those candidates back. Do not write
+the ledger here. Mark `complete`.
 
 ### findings
 
@@ -157,7 +164,17 @@ objects are rejected and not written. Free prose is rejected. Keep candidates
 you doubt. `status` stays `candidate` here (`decision_ref` and `advocate` stay
 null). qa categories are `correctness`, `network`, `ux`, and `clarity`; design
 candidates use `design`. Later phases set `decision_ref`, `advocate`, and the
-other statuses. Mark `in-progress` before creating the file, then `complete`.
+other statuses.
+
+On a design pass, start from `<runDir>/design-review-shots/design-findings.json`.
+Record one candidate per design finding. Copy `direction` into
+`fingerprint.direction` and the design lens into `fingerprint.lens`. Use a
+linked node's route as `fingerprint.screen` and the design `proposal` as
+`suggested_fix`. Do not copy the design object unchanged: `tier`, `nodes`,
+`edges`, and `defaultVerdict` are not findings.jsonl fields. Do not drop a
+radical item. A radical item still goes through the solution advocate. A
+taste-only dispute (`defaultVerdict` `defer-human`) is for the judge, not the
+candidate status. Mark `in-progress` before creating the file, then `complete`.
 
 ### timeline
 
@@ -195,7 +212,10 @@ tester, not the design reviewer, and not the judge.
 
 Show it the finding and the evidence, not the reviewer's private notes. It
 argues for the current behavior with checkable evidence, or it concedes. One
-pass. It does not file new findings. If
+pass. It does not file new findings. On a design pass, every finding with
+`advocate` `required` is in this set, including every radical item. A
+`defaultVerdict` of `defer-human` means the dispute is taste-only. Leave the
+verdict to the judge. If
 [references/advocate.md](./references/advocate.md) exists, the advocate follows
 that file. Record the position, argument, and evidence on the finding. If
 nothing remained open, mark `complete` without dispatching. Otherwise mark
@@ -214,7 +234,9 @@ file if it is absent). Never rewrite earlier lines. The line shape is in
 Each verdict is `accept`, `accept-modified`, `reject`, `defer-human`, or
 `needs-evidence`. At most one reviewer rebuttal and at most one
 `needs-evidence` retest, then a final verdict that is not `needs-evidence`.
-Do not overturn a human ledger line. If
+On a design pass, a taste-only finding (`defaultVerdict` `defer-human`) keeps
+that default. Record it on the ledger line. Do not overturn a human ledger
+line. If
 [references/adjudicate.md](./references/adjudicate.md) exists, the judge
 follows that file. Mark `complete`. An existing ledger from an older run is
 not completion.

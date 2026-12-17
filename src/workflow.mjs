@@ -116,7 +116,7 @@ export const PHASES = [
   {
     id: 'capture',
     title: 'Capture screens for design review',
-    summary: 'Review deduplicated screens via the autoqa-design-review sub-skill.',
+    summary: 'Review each screen and each graph edge via the autoqa-design-review sub-skill.',
     role: 'design-reviewer',
     skill: 'autoqa-design-review',
     separateSubagent: false,
@@ -267,7 +267,7 @@ Usage:
 
 Modes:
   qa      /autoqa qa. Exercises journeys through the autoqa-cuj sub-skill.
-  design  /autoqa design. Reviews screens through the autoqa-design-review sub-skill.
+  design  /autoqa design. Reviews each screen and each graph edge through the autoqa-design-review sub-skill.
 
 Run-folder chain:
   app-model.md → scenarios.md → findings.jsonl → timeline.jsonl → report.md → report.html

@@ -82,6 +82,18 @@ One line:
 for a person. `fingerprint.direction` records which way the change would move
 the product, so a later round can see an opposite proposal.
 
+A design pass also writes `design-review-shots/design-findings.json` and a
+one-page `design-review-shots/design-assessment.md` during capture. Those files
+are not extra links in the ordered chain above. Each design finding has `tier`
+(`tactical` or `radical`) and `direction`. A radical item proposes a flow or
+information-architecture change and goes through the solution advocate. When
+the dispute is only about taste, `defaultVerdict` is `defer-human`. Map each
+design finding onto a `findings.jsonl` candidate (`category` `design`,
+`fingerprint.direction` copied from `direction`). Do not paste the design
+object in unchanged: `tier`, `nodes`, `edges`, and `defaultVerdict` are not
+findings.jsonl fields, and the candidate's `advocate` stays null until the
+advocate runs.
+
 ## Roles
 
 | Role | Subagent | Writes candidates? |
