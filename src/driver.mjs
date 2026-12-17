@@ -12,15 +12,17 @@
  *   node src/driver.mjs send --port <n> --token <t> -- <command> [args]
  *
  * Commands:
- *   open <path>                        navigate to a path on the slot's origin
+ *   open <path>                        navigate; silently refreshes @N refs for the new layer
  *   inspect [--json]                   list visible active-layer interactive elements (@1, @2, ...)
  *   text [maxChars]                    visible active-layer text of the page
  *   click <@ref|text> [--exact] [--role <r>] [--nth n]
  *   click --testid <id> | --css <sel>
+ *   double-click <@ref|text> [--gap-ms n]
+ *   click-then <@ref|text> [--after-ms n] <@ref|text>
  *   fill <@ref|label|ph> <value>       or  fill --testid <id> <value> | fill --css <sel> <value>
  *   press <key>                        e.g. press Enter
  *   scroll [dy]                        scroll active scroll container or page (default 600)
- *   back | reload
+ *   back | reload                      navigate and silently refresh @N refs
  *   wait <ms> | wait --text <text> | wait --gone <text> | wait --idle
  *   shot <name> [--full]               save <name>.png + <name>.meta.json sidecar with layout audit.
  *                                      activeFaultPreset and pendingFailNextRules are set only
@@ -30,6 +32,10 @@
  *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
  *   eval <js>                          evaluate an expression in the page
  *   where                              current URL and title
+ *   batch [json] [--json]              run commands in one round trip (JSON argv, or stdin JSON/lines)
+ *
+ * @N refs refresh after open/back/reload and any click that changes the URL.
+ * A stale @N prints the current inspect list instead of only an error.
  */
 
 import crypto from 'node:crypto';
@@ -166,6 +172,173 @@ export function formatInspectLine(item) {
     ? `(${Math.round(item.rect.x)},${Math.round(item.rect.y)} ${Math.round(item.rect.width)}x${Math.round(item.rect.height)})`
     : '';
   return `${ref} ${role} ${parts.join(' ').padEnd(36)} [${states.join(',')}] ${rect}`.trimEnd();
+}
+
+/** Text form of an inspect result (`--json` or the `@N` line list). */
+export function formatInspectResult(items, { json = false } = {}) {
+  if (json) return JSON.stringify(items ?? [], null, 2);
+  if (!items || !items.length) return '(no visible interactive elements in active layer)';
+  return items.map(formatInspectLine).join('\n');
+}
+
+/** Error text for a `@N` that does not resolve on the layer just inspected. */
+export function formatStaleRefMessage(refNum, items) {
+  return `ref @${refNum} is stale. Current elements:\n${formatInspectResult(items)}`;
+}
+
+/**
+ * Splits one batch line into argv, honoring single and double quotes.
+ * Inside double quotes, a backslash escapes the next character.
+ */
+export function splitCommandLine(line) {
+  const out = [];
+  let cur = '';
+  let quote = null;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (quote) {
+      if (c === '\\' && quote === '"') {
+        if (i + 1 < line.length) cur += line[++i];
+        continue;
+      }
+      if (c === quote) quote = null;
+      else cur += c;
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      quote = c;
+      continue;
+    }
+    if (/\s/.test(c)) {
+      if (cur) {
+        out.push(cur);
+        cur = '';
+      }
+      continue;
+    }
+    cur += c;
+  }
+  if (quote) throw new Error(`unclosed quote in batch line: ${line}`);
+  if (cur) out.push(cur);
+  return out;
+}
+
+function formatArgv(argv) {
+  return argv
+    .map((word) => (/[\s"']/.test(String(word)) ? JSON.stringify(String(word)) : String(word)))
+    .join(' ');
+}
+
+function normalizeBatchStep(step, index) {
+  const n = index + 1;
+  if (typeof step === 'string') {
+    const argv = splitCommandLine(step);
+    if (!argv.length) throw new Error(`batch step ${n} is empty`);
+    return argv;
+  }
+  if (Array.isArray(step)) {
+    if (!step.length) throw new Error(`batch step ${n} is empty`);
+    for (const part of step) {
+      const kind = typeof part;
+      if (kind !== 'string' && kind !== 'number' && kind !== 'boolean') {
+        throw new Error(`batch step ${n} must be an argv array of strings`);
+      }
+    }
+    return step.map((part) => String(part));
+  }
+  if (step && typeof step === 'object') {
+    if (Array.isArray(step.argv)) return normalizeBatchStep(step.argv, index);
+    const action = step.action ?? step.cmd ?? step.command;
+    const args = step.args ?? step.words ?? [];
+    if (typeof action !== 'string' || !action.trim()) {
+      throw new Error(`batch step ${n} is missing a command`);
+    }
+    if (!Array.isArray(args)) throw new Error(`batch step ${n} args must be an array`);
+    return [action, ...args.map((part) => String(part))];
+  }
+  throw new Error(`batch step ${n} is invalid`);
+}
+
+/**
+ * Parses a `batch` payload: a JSON array (argv arrays, command strings, or
+ * `{cmd,args}` / `{argv}` objects), a `{steps|commands}` wrapper, or
+ * newline-delimited commands (`#` comments and blank lines are skipped).
+ */
+export function parseBatchSteps(source) {
+  const text = String(source ?? '').replace(/^\uFEFF/, '').trim();
+  if (!text) throw new Error('batch requires JSON or stdin commands');
+  if (text.startsWith('[') || text.startsWith('{')) {
+    let data;
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      throw new Error(`batch JSON parse error: ${err.message}`);
+    }
+    const steps = Array.isArray(data) ? data : data?.steps ?? data?.commands;
+    if (!Array.isArray(steps)) {
+      throw new Error('batch JSON must be an array of commands (or {"steps":[...]})');
+    }
+    if (!steps.length) throw new Error('batch has no steps');
+    return steps.map(normalizeBatchStep);
+  }
+  const steps = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const argv = splitCommandLine(trimmed);
+    if (argv.length) steps.push(argv);
+  }
+  if (!steps.length) throw new Error('batch has no steps');
+  return steps;
+}
+
+/** Resolves a `batch` command's payload source and whether the report is JSON. */
+export function resolveBatchInput({ words = [], flags = {}, stdin = '' } = {}) {
+  let jsonOut = false;
+  let source = '';
+  const jsonFlag = flags.json;
+  if (jsonFlag === true) jsonOut = true;
+  else if (typeof jsonFlag === 'string') {
+    jsonOut = true;
+    source = jsonFlag;
+  }
+  if (!String(source).trim() && words.length) source = words.join(' ');
+  if (!String(source).trim() && stdin && String(stdin).trim()) source = String(stdin);
+  if (!String(source).trim()) {
+    throw new Error(
+      'batch needs a JSON command list or stdin (JSON or one command per line). Example: batch \'[["open","/"],["fill","@1","hi"],["click","@2"]]\'',
+    );
+  }
+  return { steps: parseBatchSteps(source), jsonOut };
+}
+
+/** True when `send` should read stdin and forward it as the batch payload. */
+export function commandReadsStdin(argv) {
+  const cmd = parseCommand(argv);
+  if (cmd.action !== 'batch') return false;
+  if (typeof cmd.flags.json === 'string' && cmd.flags.json.trim()) return false;
+  return cmd.words.length === 0;
+}
+
+/** Renders a batch run. `planned` counts steps that were skipped after a failure. */
+export function formatBatchReport(entries, elapsedMs, { json = false, planned } = {}) {
+  const total = planned ?? entries.length;
+  const okCount = entries.filter((entry) => entry.ok).length;
+  if (json) {
+    return JSON.stringify(
+      { ok: total > 0 && okCount === total, elapsedMs, steps: entries },
+      null,
+      2,
+    );
+  }
+  const lines = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    lines.push(`[${i + 1}] ${formatArgv(entry.command)}`);
+    lines.push(entry.ok ? String(entry.result ?? '') : `error: ${entry.error}`);
+  }
+  lines.push(`batch: ${okCount}/${total} steps in ${elapsedMs}ms`);
+  return lines.join('\n');
 }
 
 /** Bounded ring buffer of recent network requests with X-AutoQA-Fault attribution. */
@@ -700,10 +873,17 @@ export async function fetchScreenshotFaultMetadata(controlUrl, slotId) {
   }
 }
 
-async function serve(args) {
+/**
+ * Starts the slot driver HTTP server.
+ * Pass `options.page` to inject a Playwright-like page (used by tests); otherwise
+ * a headless Chromium is launched. Does not install process signal handlers.
+ * Returns `{ port, token, close }`. `--port 0` binds an ephemeral port.
+ */
+export async function startDriverServer(args, options = {}) {
   const slot = argValue(args, '--slot');
   const origin = argValue(args, '--origin').replace(/\/+$/, '');
-  const port = Number(argValue(args, '--port'));
+  const portArg = argValue(args, '--port', '');
+  const port = portArg === '' ? NaN : Number(portArg);
   const token = argValue(args, '--token');
   const shotsDir = path.resolve(argValue(args, '--shots', `shots/${slot}`));
   const viewportSpec = argValue(args, '--viewport', 'iphone-15');
@@ -712,23 +892,29 @@ async function serve(args) {
   const controlUrl = argValue(args, '--control-url', '');
   const autoAuditOnShot = !args.includes('--no-auto-audit');
 
-  if (!slot || !origin || !port || !token) {
+  if (!slot || !origin || !Number.isInteger(port) || port < 0 || port > 65535 || !token) {
     throw new Error('serve needs --slot, --origin, --port and --token');
   }
   const viewport = resolveViewport(viewportSpec);
   fs.mkdirSync(shotsDir, { recursive: true });
 
-  const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({
-    viewport: { width: viewport.width, height: viewport.height },
-    deviceScaleFactor: viewport.deviceScaleFactor,
-    isMobile: viewport.isMobile,
-    hasTouch: viewport.hasTouch,
-    locale,
-    colorScheme,
-  });
-  const page = await context.newPage();
+  let browser = null;
+  let page;
+  if (options.page) {
+    page = options.page;
+  } else {
+    const { chromium } = await import('playwright');
+    browser = await chromium.launch({ headless: true });
+    const context = await browser.newContext({
+      viewport: { width: viewport.width, height: viewport.height },
+      deviceScaleFactor: viewport.deviceScaleFactor,
+      isMobile: viewport.isMobile,
+      hasTouch: viewport.hasTouch,
+      locale,
+      colorScheme,
+    });
+    page = await context.newPage();
+  }
   page.setDefaultTimeout(ACTION_TIMEOUT_MS);
 
   const errorLog = createErrorLog();
@@ -795,6 +981,57 @@ async function serve(args) {
     return null;
   };
 
+  function readDelay(flags, key, fallback) {
+    const raw = flags[key];
+    if (raw === undefined || raw === true) return fallback;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) {
+      throw new Error(`--${key} must be a non-negative number of milliseconds`);
+    }
+    if (n > MAX_WAIT_MS) {
+      throw new Error(`--${key} cannot exceed ${MAX_WAIT_MS}ms`);
+    }
+    return n;
+  }
+
+  async function refreshRefs() {
+    return page.evaluate(browserInspectActiveLayer);
+  }
+
+  async function refreshIfUrlChanged(urlBefore) {
+    let now = urlBefore;
+    try {
+      now = page.url();
+    } catch {
+      return;
+    }
+    if (now !== urlBefore) await refreshRefs();
+  }
+
+  function throwStaleRef(refNum, items) {
+    const err = new Error(formatStaleRefMessage(refNum, items));
+    err.expose = true;
+    err.code = 'STALE_REF';
+    err.inspect = formatInspectResult(items);
+    throw err;
+  }
+
+  /** Uses an existing `@N` stamp. On a miss, re-inspects and reports the new list. */
+  async function locatorForRef(refNum) {
+    const selector = `[data-autoqa-ref="${refNum}"]`;
+    const existing = page.locator(selector).first();
+    if ((await existing.count()) > 0) return existing;
+    const items = await refreshRefs();
+    throwStaleRef(refNum, items);
+  }
+
+  async function assertEnabled(target, label) {
+    const isDisabled = await target
+      .evaluate((el) => Boolean(el.disabled) || el.getAttribute('aria-disabled') === 'true')
+      .catch(() => false);
+    if (isDisabled) throw new Error(`target is disabled (${label})`);
+  }
+
   async function resolveClickTarget(cmd) {
     const { words, flags } = cmd;
     if (flags.testid) return await pick(page.getByTestId(String(flags.testid)), flags);
@@ -804,13 +1041,7 @@ async function serve(args) {
     if (!token) throw new Error('specify what to click: @ref, text, --testid, or --css');
 
     const refNum = parseRefToken(token);
-    if (refNum !== null) {
-      const refLoc = page.locator(`[data-autoqa-ref="${refNum}"]`).first();
-      if ((await refLoc.count()) === 0) {
-        throw new Error(`ref @${refNum} not found; run "inspect" first to refresh refs`);
-      }
-      return refLoc;
-    }
+    if (refNum !== null) return await locatorForRef(refNum);
 
     const exact = Boolean(flags.exact);
     if (flags.role) {
@@ -842,14 +1073,13 @@ async function serve(args) {
       if (/^[a-z]+:/i.test(p)) throw new Error(`open takes a path on ${origin}, not a full URL`);
       await page.goto(`${origin}${p.startsWith('/') ? p : `/${p}`}`, { waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
+      await refreshRefs();
       return page.url();
     },
 
     async inspect({ flags }) {
-      const items = await page.evaluate(browserInspectActiveLayer);
-      if (flags.json) return JSON.stringify(items, null, 2);
-      if (!items.length) return '(no visible interactive elements in active layer)';
-      return items.map(formatInspectLine).join('\n');
+      const items = await refreshRefs();
+      return formatInspectResult(items, { json: Boolean(flags.json) });
     },
 
     async text({ words }) {
@@ -864,15 +1094,55 @@ async function serve(args) {
         throw new Error(`nothing visible to click for ${JSON.stringify(cmd.words[0] ?? cmd.flags)}`);
       }
       // Fail fast on disabled controls instead of hanging 10s.
-      const isDisabled = await target
-        .evaluate((el) => Boolean(el.disabled) || el.getAttribute('aria-disabled') === 'true')
-        .catch(() => false);
-      if (isDisabled) {
-        throw new Error(`target is disabled (${cmd.words[0] ?? JSON.stringify(cmd.flags)})`);
-      }
+      const label = cmd.words[0] ?? JSON.stringify(cmd.flags);
+      await assertEnabled(target, label);
+      const before = page.url();
       await target.click();
       await page.waitForTimeout(250);
+      await refreshIfUrlChanged(before);
       return 'clicked';
+    },
+
+    async 'double-click'(cmd) {
+      const target = await resolveClickTarget(cmd);
+      if (!target) {
+        throw new Error(`nothing visible to double-click for ${JSON.stringify(cmd.words[0] ?? cmd.flags)}`);
+      }
+      const gap = readDelay(cmd.flags, 'gap-ms', 50);
+      const label = cmd.words[0] ?? JSON.stringify(cmd.flags);
+      await assertEnabled(target, label);
+      const before = page.url();
+      await target.click();
+      await page.waitForTimeout(gap);
+      await target.click();
+      await refreshIfUrlChanged(before);
+      return `double-clicked (${gap}ms gap)`;
+    },
+
+    async 'click-then'(cmd) {
+      const firstWord = cmd.words[0];
+      const secondWord = cmd.words[1];
+      if (!firstWord || !secondWord) {
+        throw new Error('click-then needs two targets: click-then <@ref|text> --after-ms <ms> <@ref|text>');
+      }
+      const after = readDelay(cmd.flags, 'after-ms', 150);
+      const flags = { ...cmd.flags };
+      delete flags['after-ms'];
+      delete flags['gap-ms'];
+      delete flags.testid;
+      delete flags.css;
+      const first = await resolveClickTarget({ words: [firstWord], flags });
+      const second = await resolveClickTarget({ words: [secondWord], flags });
+      if (!first) throw new Error(`nothing visible to click for ${JSON.stringify(firstWord)}`);
+      if (!second) throw new Error(`nothing visible to click for ${JSON.stringify(secondWord)}`);
+      await assertEnabled(first, firstWord);
+      await assertEnabled(second, secondWord);
+      const before = page.url();
+      await first.click();
+      await page.waitForTimeout(after);
+      await second.click();
+      await refreshIfUrlChanged(before);
+      return `clicked ${firstWord} then ${secondWord} after ${after}ms`;
     },
 
     async fill({ words, flags }) {
@@ -887,11 +1157,7 @@ async function serve(args) {
         const refNum = parseRefToken(first);
         if (refNum !== null) {
           value = v;
-          const refLoc = page.locator(`[data-autoqa-ref="${refNum}"]`).first();
-          if ((await refLoc.count()) === 0) {
-            throw new Error(`ref @${refNum} not found; run "inspect" first to refresh refs`);
-          }
-          target = refLoc;
+          target = await locatorForRef(refNum);
         } else {
           value = v;
           const field = page.getByLabel(first).or(page.getByPlaceholder(first));
@@ -908,7 +1174,9 @@ async function serve(args) {
     },
 
     async press({ words }) {
+      const before = page.url();
       await page.keyboard.press(words[0] || 'Enter');
+      await refreshIfUrlChanged(before);
       return 'pressed';
     },
 
@@ -942,11 +1210,13 @@ async function serve(args) {
 
     async back() {
       await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
+      await refreshRefs();
       return page.url();
     },
 
     async reload() {
       await page.reload({ waitUntil: 'domcontentloaded' });
+      await refreshRefs();
       return page.url();
     },
 
@@ -1044,12 +1314,64 @@ async function serve(args) {
     async where() {
       return `${page.url()}\n${await page.title()}`;
     },
+
+    async batch(cmd) {
+      const { steps, jsonOut } = resolveBatchInput(cmd);
+      const started = Date.now();
+      const entries = [];
+      for (const argv of steps) {
+        const step = parseCommand(argv);
+        if (step.action === 'batch') {
+          entries.push({ ok: false, command: argv, error: 'batch cannot contain nested batch' });
+          break;
+        }
+        const stepFn = commands[step.action];
+        if (!stepFn) {
+          entries.push({ ok: false, command: argv, error: `unknown command "${step.action}"` });
+          break;
+        }
+        try {
+          const result = await stepFn(step);
+          entries.push({ ok: true, command: argv, result });
+          if (step.action !== 'shot' && step.action !== 'errors' && step.action !== 'netlog') {
+            lastAction = {
+              action: step.action,
+              args: argv.slice(1),
+              ts: new Date().toISOString(),
+              ok: true,
+            };
+          }
+          console.log(`[${new Date().toISOString()}] batch:${step.action} ok`);
+        } catch (err) {
+          const message = String(err?.message || err);
+          entries.push({ ok: false, command: argv, error: message });
+          lastAction = {
+            action: step.action,
+            args: argv.slice(1),
+            ts: new Date().toISOString(),
+            ok: false,
+          };
+          console.log(`[${new Date().toISOString()}] batch:${step.action} failed: ${message.split('\n')[0]}`);
+          break;
+        }
+      }
+      const elapsedMs = Date.now() - started;
+      const report = formatBatchReport(entries, elapsedMs, { json: jsonOut, planned: steps.length });
+      if (entries.some((entry) => !entry.ok) || entries.length !== steps.length) {
+        const err = new Error(report);
+        err.expose = true;
+        err.code = 'BATCH_FAILED';
+        throw err;
+      }
+      return report;
+    },
   };
 
   let queue = Promise.resolve();
   const server = http.createServer((req, res) => {
     const reply = (status, body) => {
-      res.writeHead(status, { 'Content-Type': 'application/json' });
+      if (res.writableEnded) return;
+      res.writeHead(status, { 'Content-Type': 'application/json', Connection: 'close' });
       res.end(JSON.stringify(body));
     };
     if (req.method === 'GET' && req.url === '/health') return reply(200, { ok: true, slot, viewport });
@@ -1058,17 +1380,26 @@ async function serve(args) {
       return reply(403, { ok: false, error: 'invalid slot token' });
     }
     let raw = '';
+    let tooBig = false;
     req.on('data', (c) => {
+      if (tooBig) return;
       raw += c;
-      if (raw.length > 64_000) req.destroy();
+      // Batch payloads are one request; allow more than a single short command.
+      if (raw.length > 1_000_000) {
+        tooBig = true;
+        reply(413, { ok: false, error: 'command body too large' });
+        req.destroy();
+      }
     });
     req.on('end', () => {
+      if (tooBig) return;
       queue = queue.then(async () => {
         let parsed;
         let cmd;
         try {
           parsed = JSON.parse(raw);
           cmd = parseCommand(parsed.argv ?? []);
+          cmd.stdin = typeof parsed.stdin === 'string' ? parsed.stdin : '';
         } catch {
           return reply(400, { ok: false, error: 'bad request' });
         }
@@ -1076,33 +1407,93 @@ async function serve(args) {
         if (!fn) return reply(400, { ok: false, error: `unknown command "${cmd.action}"` });
         try {
           const result = await fn(cmd);
-          if (cmd.action !== 'shot' && cmd.action !== 'errors' && cmd.action !== 'netlog') {
+          if (
+            cmd.action !== 'shot' &&
+            cmd.action !== 'errors' &&
+            cmd.action !== 'netlog' &&
+            cmd.action !== 'batch'
+          ) {
             lastAction = { action: cmd.action, args: parsed.argv?.slice(1) ?? [], ts: new Date().toISOString(), ok: true };
           }
           console.log(`[${new Date().toISOString()}] ${cmd.action} ok`);
           reply(200, { ok: true, result, url: page.url() });
         } catch (err) {
-          lastAction = { action: cmd.action, args: parsed.argv?.slice(1) ?? [], ts: new Date().toISOString(), ok: false };
-          console.log(`[${new Date().toISOString()}] ${cmd.action} failed: ${err.message}`);
-          reply(200, { ok: false, error: err.message.split('\n')[0], url: page.url() });
+          if (cmd.action !== 'batch') {
+            lastAction = { action: cmd.action, args: parsed.argv?.slice(1) ?? [], ts: new Date().toISOString(), ok: false };
+          }
+          const rawMessage = String(err?.message || err);
+          console.log(`[${new Date().toISOString()}] ${cmd.action} failed: ${rawMessage.split('\n')[0]}`);
+          const errorText = err?.expose ? rawMessage : rawMessage.split('\n')[0];
+          const body = { ok: false, error: errorText, url: page.url() };
+          if (err?.inspect) body.inspect = err.inspect;
+          reply(200, body);
         }
+      }).catch((err) => {
+        console.error(`[driver] ${String(err?.message || err).split('\n')[0]}`);
       });
     });
   });
 
-  server.listen(port, '127.0.0.1', () => {
-    console.log(
-      `autoqa driver ${slot} on :${port} -> ${origin} (${viewport.name}, ${locale}, ${colorScheme})`,
-    );
+  server.on('clientError', (_err, socket) => {
+    socket.destroy();
   });
 
+  await new Promise((resolve, reject) => {
+    const onError = (err) => reject(err);
+    server.once('error', onError);
+    server.listen(port, '127.0.0.1', () => {
+      server.off('error', onError);
+      resolve();
+    });
+  });
+  server.on('error', (err) => {
+    console.error(`[driver] ${err.message}`);
+  });
+  const boundPort = server.address().port;
+  console.log(
+    `autoqa driver ${slot} on :${boundPort} -> ${origin} (${viewport.name}, ${locale}, ${colorScheme})`,
+  );
+
+  return {
+    port: boundPort,
+    token,
+    close: async () => {
+      server.closeAllConnections?.();
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, 500);
+        server.close(() => {
+          clearTimeout(timer);
+          resolve();
+        });
+      });
+      if (browser) await browser.close().catch(() => undefined);
+    },
+  };
+}
+
+async function serve(args) {
+  const handle = await startDriverServer(args);
+  let shuttingDown = false;
   const shutdown = async () => {
-    server.close();
-    await browser.close().catch(() => undefined);
+    if (shuttingDown) return;
+    shuttingDown = true;
+    await handle.close();
     process.exit(0);
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+}
+
+async function readStdin() {
+  if (process.stdin.isTTY) return '';
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of process.stdin) {
+    total += chunk.length;
+    if (total > 1_000_000) throw new Error('batch stdin exceeds 1MB');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 async function send(args) {
@@ -1115,10 +1506,12 @@ async function send(args) {
     console.log(header ? header[0].replace(/^ \* ?/gm, '').replace(/\*\/$/, '').trim() : 'autoqa driver');
     return;
   }
+  const payload = { argv };
+  if (commandReadsStdin(argv)) payload.stdin = await readStdin();
   const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': token },
-    body: JSON.stringify({ argv }),
+    body: JSON.stringify(payload),
   }).catch((err) => {
     throw new Error(`the browser for this slot isn't running (${err.cause?.code ?? err.message})`);
   });

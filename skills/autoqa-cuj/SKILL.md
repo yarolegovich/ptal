@@ -66,7 +66,13 @@ For **every** subagent brief:
 3. **Require survey-hardened driver primitives**:
    - Use `inspect` first to discover visible active-layer interactive controls
      (`@1`, `@2`, …) and check `disabled`/`selected` states, then `click @N` or
-     `fill @N "<value>"`.
+     `fill @N "<value>"`. `@N` refs refresh on their own after `open`, `back`,
+     `reload`, and clicks that navigate, so `open /` then `fill @1 "..."` works
+     without another `inspect`. A stale ref prints the current list.
+   - Prefer `batch` for multi-step chains (JSON argv list, or stdin as JSON or
+     one command per line) so five steps stay one round trip.
+   - For chaos races, use `double-click @N --gap-ms 50` and
+     `click-then @N --after-ms 150 @M` instead of timing clicks with `eval`.
    - Use `shot <step-name>` on every meaningful state transition — each shot
      automatically writes `<step-name>.meta.json` with route, scroll metrics,
      recent network calls, and passive DOM layout audit warnings.
