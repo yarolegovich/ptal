@@ -27,6 +27,7 @@
  *   shot <name> [--full]               save <name>.png + <name>.meta.json sidecar with layout audit.
  *                                      activeFaultPreset and pendingFailNextRules are set only
  *                                      for fault-injected slots; both are null on normal slots.
+ *                                      alerts and visibleText are recorded for screenshot dedup.
  *   audit                              run DOM layout & chaos invariants audit on current view
  *   netlog [limit] [--errors] [--json] inspect recent HTTP requests (includes X-AutoQA-Fault flag)
  *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
@@ -795,7 +796,39 @@ export function browserAuditLayout(isMobileViewport) {
   return { warnings: unique, scroll: bestScroll };
 }
 
-function browserActiveLayerText() {
+/** Visible alert and status banners. Hidden nodes are omitted; text is trimmed. */
+export function browserVisibleAlerts() {
+  function isHidden(el) {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      if (cur.hasAttribute('hidden') || cur.hasAttribute('inert')) return true;
+      if (cur.getAttribute('aria-hidden') === 'true') return true;
+      const st = window.getComputedStyle(cur);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  const alerts = [];
+  const seen = new Set();
+  for (const el of document.querySelectorAll('[role="alert"], [role="status"]')) {
+    if (isHidden(el)) continue;
+    const role = el.getAttribute('role') || 'alert';
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!text) continue;
+    const key = `${role}\n${text}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    alerts.push({ role, text });
+    if (alerts.length >= 20) break;
+  }
+  return alerts;
+}
+
+export function browserActiveLayerText() {
   const vw = window.innerWidth;
   function isHidden(el) {
     let cur = el;
@@ -1257,6 +1290,8 @@ export async function startDriverServer(args, options = {}) {
         ? await page.evaluate(browserAuditLayout, viewport.isMobile).catch(() => ({ warnings: [], scroll: null }))
         : { warnings: [], scroll: null };
       const faultMeta = await fetchScreenshotFaultMetadata(controlUrl, slot);
+      const alerts = await page.evaluate(browserVisibleAlerts).catch(() => []);
+      const visibleText = await page.evaluate(browserActiveLayerText).catch(() => '');
       let route = '/';
       try {
         const u = new URL(page.url());
@@ -1281,6 +1316,8 @@ export async function startDriverServer(args, options = {}) {
         recentNetwork: netlog.recent(5),
         errorCount: errorLog.count(),
         layoutAudit: auditData.warnings,
+        alerts: Array.isArray(alerts) ? alerts : [],
+        visibleText: String(visibleText ?? '').slice(0, MAX_TEXT_CHARS),
       };
       fs.writeFileSync(metaFile, JSON.stringify(meta, null, 2) + '\n', 'utf8');
       const warnSuffix =

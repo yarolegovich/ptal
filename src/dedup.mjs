@@ -5,9 +5,11 @@
  * Scans a run directory (or shots folder) for PNG screenshots and optional
  * paired `<name>.meta.json` sidecars, computes both exact SHA-256 hashes and
  * pure-Node perceptual image fingerprints (16x16 grayscale difference hash
- * decoded directly from PNG IDAT chunks), groups captures by route/slot,
- * collapses near-duplicate frames, and writes a clean `design-review-shots/`
- * bundle + `INDEX.md` + `manifest.json`.
+ * plus a 16x16 regional luminance grid, decoded directly from PNG IDAT
+ * chunks). Near-duplicate frames collapse only when route, fault preset,
+ * alerts, audit warnings, and visible text also match. A localized change
+ * such as an error banner is kept even when the coarse hash matches.
+ * Writes a clean `design-review-shots/` bundle + `INDEX.md` + `manifest.json`.
  */
 
 import crypto from 'node:crypto';
@@ -16,6 +18,12 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 
 const PNG_SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+// Regional mean luminance. The 16x16 difference hash stays at 1.0 when a flat
+// error banner sits on a strong horizontal gradient; a region that shifts by
+// more than this many 0-255 luminance points is a different visual state.
+const REGION_GRID = 16;
+const REGION_DELTA_LIMIT = 24;
 
 function paeth(a, b, c) {
   const p = a + b - c;
@@ -103,15 +111,40 @@ export function parsePngRaw(buf) {
   return { width, height, bpp, colorType, pixels };
 }
 
+function meanLuminanceGrid(raw, cols, rows) {
+  const { width, height, bpp, pixels } = raw;
+  const grid = new Float64Array(cols * rows);
+  const counts = new Uint32Array(cols * rows);
+  for (let y = 0; y < height; y++) {
+    const gy = Math.min(rows - 1, Math.floor((y * rows) / height));
+    const rowOff = y * width * bpp;
+    for (let x = 0; x < width; x++) {
+      const gx = Math.min(cols - 1, Math.floor((x * cols) / width));
+      const idx = rowOff + x * bpp;
+      const r = pixels[idx];
+      const g = bpp >= 3 ? pixels[idx + 1] : r;
+      const b = bpp >= 3 ? pixels[idx + 2] : r;
+      const cell = gy * cols + gx;
+      grid[cell] += 0.299 * r + 0.587 * g + 0.114 * b;
+      counts[cell] += 1;
+    }
+  }
+  for (let i = 0; i < grid.length; i++) {
+    if (counts[i]) grid[i] /= counts[i];
+  }
+  return grid;
+}
+
 /**
- * Computes an exact SHA-256 hash and a 256-bit perceptual fingerprint (16x16
- * grayscale luminance grid compared against mean + horizontal neighbors).
+ * Computes an exact SHA-256 hash, a 256-bit perceptual fingerprint (16x16
+ * grayscale luminance grid compared against mean + horizontal neighbors), and
+ * a 16x16 mean-luminance region grid for localized changes.
  */
 export function computeImageFingerprint(buf) {
   const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
   const raw = parsePngRaw(buf);
   if (!raw) {
-    return { sha256, bits: null, width: 0, height: 0 };
+    return { sha256, bits: null, regions: null, width: 0, height: 0 };
   }
 
   const { width, height, bpp, pixels } = raw;
@@ -159,7 +192,8 @@ export function computeImageFingerprint(buf) {
       bits[bi++] = Math.abs(cur - next) > 1.5 ? (cur > next ? 1 : 0) : cur >= avg ? 1 : 0;
     }
   }
-  return { sha256, bits, width, height };
+  const regions = meanLuminanceGrid(raw, REGION_GRID, REGION_GRID);
+  return { sha256, bits, regions, width, height };
 }
 
 export function hammingSimilarity(bitsA, bitsB) {
@@ -169,6 +203,88 @@ export function hammingSimilarity(bitsA, bitsB) {
     if (bitsA[i] === bitsB[i]) same++;
   }
   return same / bitsA.length;
+}
+
+function maxRegionDelta(a, b) {
+  if (!a || !b || a.length !== b.length || a.length === 0) return Number.POSITIVE_INFINITY;
+  let max = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i] - b[i]);
+    if (d > max) max = d;
+  }
+  return max;
+}
+
+function canonicalSet(items) {
+  return [...new Set(items.filter(Boolean))].sort().join('\n');
+}
+
+function alertSetKey(meta) {
+  const raw = meta?.alerts;
+  if (!Array.isArray(raw)) return '';
+  const items = [];
+  for (const alert of raw) {
+    if (typeof alert === 'string') {
+      const text = alert.replace(/\s+/g, ' ').trim();
+      if (text) items.push(text);
+      continue;
+    }
+    if (!alert || typeof alert !== 'object') continue;
+    const text = String(alert.text ?? alert.message ?? '').replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    const role = String(alert.role ?? 'alert').trim() || 'alert';
+    items.push(`${role}:${text}`);
+  }
+  return canonicalSet(items);
+}
+
+function auditSetKey(meta) {
+  const raw = Array.isArray(meta?.layoutAudit) ? meta.layoutAudit : [];
+  const items = [];
+  for (const warning of raw) {
+    if (typeof warning === 'string') {
+      const text = warning.replace(/\s+/g, ' ').trim();
+      if (text) items.push(text);
+      continue;
+    }
+    if (!warning || typeof warning !== 'object') continue;
+    const parts = [warning.rule, warning.severity, warning.element, warning.message].map((part) =>
+      String(part ?? '').replace(/\s+/g, ' ').trim(),
+    );
+    if (parts.some(Boolean)) items.push(parts.join('|'));
+  }
+  return canonicalSet(items);
+}
+
+function visibleTextKey(meta) {
+  if (meta?.visibleText == null) return '';
+  const normalized = String(meta.visibleText).replace(/\s+/g, ' ').trim();
+  if (!normalized) return '';
+  return crypto.createHash('sha256').update(normalized).digest('hex');
+}
+
+function faultPresetKey(meta) {
+  if (meta?.activeFaultPreset == null || meta.activeFaultPreset === '') return '';
+  return String(meta.activeFaultPreset);
+}
+
+function sameDedupState(a, b) {
+  return (
+    a.route === b.route &&
+    a.faultKey === b.faultKey &&
+    a.alertsKey === b.alertsKey &&
+    a.auditKey === b.auditKey &&
+    a.textKey === b.textKey
+  );
+}
+
+function visualSimilarity(prev, fp, threshold) {
+  if (prev.sha256 === fp.sha256) return 1;
+  if (!prev.bits || !fp.bits) return 0;
+  const sim = hammingSimilarity(prev.bits, fp.bits);
+  if (sim < threshold) return 0;
+  if (maxRegionDelta(prev.regions, fp.regions) > REGION_DELTA_LIMIT) return 0;
+  return sim;
 }
 
 function walkPngs(dir, out = []) {
@@ -230,23 +346,26 @@ export function curateScreenshots({
     const meta = readSidecarMeta(filePath);
     const { slot, route } = inferSlotAndRoute(filePath, shotsSource, meta);
     const warnings = Array.isArray(meta?.layoutAudit) ? meta.layoutAudit : [];
+    const state = {
+      route,
+      faultKey: faultPresetKey(meta),
+      alertsKey: alertSetKey(meta),
+      auditKey: auditSetKey(meta),
+      textKey: visibleTextKey(meta),
+    };
 
-    // Check against previously kept screenshots in the same route (or exact SHA match globally).
+    // Same route, fault preset, alerts, audit warnings, and visible text, and
+    // either identical pixels or a near-duplicate with no region shift.
     let duplicateOf = null;
     let bestSimilarity = 0;
     for (const prev of kept) {
-      if (prev.sha256 === fp.sha256) {
+      if (!sameDedupState(prev, state)) continue;
+      const sim = visualSimilarity(prev, fp, threshold);
+      if (sim > bestSimilarity) {
+        bestSimilarity = sim;
         duplicateOf = prev.outName;
-        bestSimilarity = 1.0;
-        break;
       }
-      if (prev.route === route && prev.bits && fp.bits) {
-        const sim = hammingSimilarity(prev.bits, fp.bits);
-        if (sim >= threshold && sim > bestSimilarity) {
-          bestSimilarity = sim;
-          duplicateOf = prev.outName;
-        }
-      }
+      if (sim === 1) break;
     }
 
     if (duplicateOf) {
@@ -284,6 +403,11 @@ export function curateScreenshots({
       route,
       sha256: fp.sha256,
       bits: fp.bits,
+      regions: fp.regions,
+      faultKey: state.faultKey,
+      alertsKey: state.alertsKey,
+      auditKey: state.auditKey,
+      textKey: state.textKey,
       width: fp.width,
       height: fp.height,
       viewport: meta?.viewport?.name || (fp.width ? `${fp.width}x${fp.height}` : 'unknown'),
@@ -377,7 +501,7 @@ export function curateScreenshots({
     duplicateCount: duplicates.length,
     totalWarnings,
     routes: [...byRoute.keys()],
-    kept: kept.map(({ bits, ...rest }) => rest),
+    kept: kept.map(({ bits, regions, faultKey, alertsKey, auditKey, textKey, ...rest }) => rest),
     duplicates,
   };
   const manifestPath = path.join(absOut, 'manifest.json');
