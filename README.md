@@ -10,6 +10,28 @@ Every screenshot automatically captures a paired `.meta.json` sidecar with route
 
 ---
 
+## Install
+
+Requires **Node.js >= 22**. From a fresh project, three commands install the package, make the skills visible, and run preflight:
+
+```bash
+npm i -D github:yarolegovich/autoqa
+npx autoqa skills install
+npx autoqa doctor
+```
+
+`npm i -D github:yarolegovich/autoqa` installs this private git repository (the machine needs read access, via SSH or a GitHub credential helper). If that shorthand cannot authenticate, use `npm i -D git+ssh://git@github.com/yarolegovich/autoqa.git`. To consume a build published to a private registry instead:
+
+```bash
+npm i -D autoqa --registry https://your-private-registry.example
+```
+
+`npx autoqa skills install` copies `autoqa-cuj` and `autoqa-design-review` into `.claude/skills` and `.agents/skills` of the current project (pass `--dir` for another root). Limit the copy with `--target .claude/skills` or `--target .agents/skills`. Re-running it refreshes those two skills and leaves any other skills in place. The package root is also a Claude Code plugin (`.claude-plugin/plugin.json`). Claude Code loads skills from the default `skills/` directory, including from a checkout or from `node_modules/autoqa` via `--plugin-dir`.
+
+`npx autoqa doctor` runs the preflight check before `autoqa start`.
+
+---
+
 ## Quickstart
 
 Requires **Node.js >= 22**.

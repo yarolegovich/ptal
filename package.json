@@ -10,6 +10,12 @@
   "bin": {
     "autoqa": "./bin/autoqa.mjs"
   },
+  "files": [
+    "bin/",
+    "src/",
+    "skills/",
+    ".claude-plugin/"
+  ],
   "exports": {
     ".": "./src/harness.mjs",
     "./config": "./src/config.mjs",
