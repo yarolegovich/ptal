@@ -27,8 +27,9 @@ npx autoqa start
 
 # 4. Drive an isolated slot from any shell or agent
 /tmp/autoqa-<app>/current/slots/user-primary/drive open /
-/tmp/autoqa-<app>/current/slots/user-primary/drive inspect
-/tmp/autoqa-<app>/current/slots/user-primary/drive click @1
+/tmp/autoqa-<app>/current/slots/user-primary/drive fill @1 "ada@example.com"
+/tmp/autoqa-<app>/current/slots/user-primary/drive click @2
+/tmp/autoqa-<app>/current/slots/user-primary/drive batch '[["open","/"],["fill","@1","ada@example.com"],["click","@2"]]'
 /tmp/autoqa-<app>/current/slots/user-primary/drive shot 01-home
 
 # 5. Live-switch network faults on chaos slots (no browser restart)
@@ -61,7 +62,7 @@ flowchart LR
 ```
 
 - **Zero app-specific hardcoding**: `apiPrefixes`, `healthPaths`, `authPaths`, `writeMethods`, `errorEnvelope`, `bootstrapStorage`, and `frontend` (`static` or `proxy` to Vite/Next/Expo) are all configured in `autoqa.config.mjs`.
-- **Survey-hardened driver**: Built directly from usability feedback across 8 QA & visual-review agents — active-layer `inspect` (`@1`, `@2`, …), `click @N` / `fill @N`, interactive-first matching with fail-fast `disabled`, non-draining `errors --all`, `netlog` ring buffer with `X-AutoQA-Fault` attribution, and automatic DOM layout auditing on every `shot`.
+- **Survey-hardened driver**: Built directly from usability feedback across 8 QA & visual-review agents — active-layer `inspect` (`@1`, `@2`, …), `click @N` / `fill @N`, interactive-first matching with fail-fast `disabled`, non-draining `errors --all`, `netlog` ring buffer with `X-AutoQA-Fault` attribution, automatic DOM layout auditing on every `shot`, auto-refreshing `@N` refs after navigation, single-round-trip `batch`, and `double-click` / `click-then` race helpers.
 
 ---
 
@@ -83,11 +84,14 @@ flowchart LR
 
 | Command | Description |
 |---|---|
-| `open <path>` | Navigate to a path on the slot's isolated origin |
+| `open <path>` | Navigate to a path on the slot's isolated origin and silently refresh `@N` refs |
 | `inspect [--json]` | List visible active-layer interactive controls with `@1`, `@2`, … ref handles, roles, labels, placeholders, values, `disabled`/`selected`, and rects |
 | `text [maxChars]` | Extract visible active-layer text (filtering hidden SPA tabs/modals) |
 | `click <@ref\|text> [--exact] [--role <r>] [--nth n]` | Click by `@ref`, interactive role, text, `--testid`, or `--css` (fails fast on `disabled`) |
+| `double-click <@ref\|text> [--gap-ms n]` | Click twice, `n` milliseconds apart (default 50), for double-tap races |
+| `click-then <@ref\|text> [--after-ms n] <@ref\|text>` | Click the first target, wait `n` ms (default 150), then click the second |
 | `fill <@ref\|label\|ph> <value>` | Fill an input/textarea by `@ref`, label/placeholder, `--testid`, or `--css` |
+| `batch [json] [--json]` | Run many commands in one round trip. Pass a JSON list, or pipe JSON / one command per line on stdin |
 | `press <key>` / `scroll [dy]` / `back` / `reload` | Keyboard, nested-ScrollView-aware scrolling, and navigation |
 | `wait <ms> \| --text <t> \| --gone <t> \| --idle` | Bounded wait primitives |
 | `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings) |
@@ -95,6 +99,10 @@ flowchart LR
 | `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-AutoQA-Fault` attribution, and capped error preview |
 | `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |
 | `eval <js>` / `where` | Evaluate JS in page / print current URL and title |
+
+`open`, `back`, `reload`, and any click that changes the URL silently re-run `inspect`, so `open /` followed by `fill @1` targets the current layer. A stale `@N` returns that refreshed list together with the error.
+
+`batch` accepts a JSON array of argv lists (`[["open","/"],["fill","@1","hi"]]`), command strings, `{cmd,args}` objects, or stdin (the same JSON, or one command per line). Add `--json` to print the step report as JSON. `double-click @3 --gap-ms 50` and `click-then @3 --after-ms 150 @2` issue the two clicks inside one command so the gap stays under a CLI round trip.
 
 ### Viewport Presets
 

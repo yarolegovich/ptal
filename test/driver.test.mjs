@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
 import {
@@ -14,15 +16,23 @@ import {
 } from '../src/dedup.mjs';
 import {
   VIEWPORT_PRESETS,
+  commandReadsStdin,
   createErrorLog,
   createNetlogBuffer,
   fetchScreenshotFaultMetadata,
+  formatBatchReport,
   formatInspectLine,
+  formatStaleRefMessage,
+  parseBatchSteps,
   parseCommand,
   parseRefToken,
+  resolveBatchInput,
   resolveViewport,
   screenshotFaultMetadata,
+  startDriverServer,
 } from '../src/driver.mjs';
+
+const driverPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src/driver.mjs');
 
 // Minimal pure-Node valid RGBA PNG generator for deterministic dedup tests.
 function crc32(buf) {
@@ -311,4 +321,507 @@ test('curateScreenshots deduplicates identical/near-identical PNGs and generates
   } finally {
     fs.rmSync(runDir, { recursive: true, force: true });
   }
+});
+
+test('parseBatchSteps accepts JSON argv, command strings, objects, and stdin lines', () => {
+  assert.deepEqual(parseBatchSteps('[["open","/"],["fill","@1","hi"]]'), [
+    ['open', '/'],
+    ['fill', '@1', 'hi'],
+  ]);
+  assert.deepEqual(parseBatchSteps('["open /", "fill @1 \\"hello world\\""]'), [
+    ['open', '/'],
+    ['fill', '@1', 'hello world'],
+  ]);
+  assert.deepEqual(
+    parseBatchSteps(JSON.stringify({ steps: [{ cmd: 'press', args: ['Enter'] }] })),
+    [['press', 'Enter']],
+  );
+  assert.deepEqual(parseBatchSteps(JSON.stringify({ commands: [{ argv: ['click', '@2'] }] })), [
+    ['click', '@2'],
+  ]);
+  assert.deepEqual(parseBatchSteps('open /\r\nfill @1 "hello world"\r\n# comment\r\n\r\nwhere\r\n'), [
+    ['open', '/'],
+    ['fill', '@1', 'hello world'],
+    ['where'],
+  ]);
+
+  const rejoined = resolveBatchInput({
+    words: ['[["open",', '"/"]]'],
+    flags: {},
+    stdin: 'where\n',
+  });
+  assert.deepEqual(rejoined.steps, [['open', '/']]);
+  assert.equal(rejoined.jsonOut, false);
+
+  const fromFlag = resolveBatchInput({ words: [], flags: { json: '[["where"]]' }, stdin: '' });
+  assert.equal(fromFlag.jsonOut, true);
+  assert.deepEqual(fromFlag.steps, [['where']]);
+
+  const fromStdin = resolveBatchInput({ words: [], flags: {}, stdin: 'where\ninspect\n' });
+  assert.deepEqual(fromStdin.steps, [['where'], ['inspect']]);
+
+  assert.equal(commandReadsStdin(['batch']), true);
+  assert.equal(commandReadsStdin(['batch', '--json']), true);
+  assert.equal(commandReadsStdin(['batch', '[["where"]]']), false);
+  assert.equal(commandReadsStdin(['batch', '--json', '[["where"]]']), false);
+  assert.equal(commandReadsStdin(['open', '/']), false);
+
+  const clickThen = parseCommand(['click-then', '@3', '--after-ms', '150', '@2']);
+  assert.equal(clickThen.action, 'click-then');
+  assert.deepEqual(clickThen.words, ['@3', '@2']);
+  assert.equal(clickThen.flags['after-ms'], '150');
+  const doubleClick = parseCommand(['double-click', '@3', '--gap-ms', '50']);
+  assert.equal(doubleClick.action, 'double-click');
+  assert.equal(doubleClick.flags['gap-ms'], '50');
+
+  assert.throws(() => parseBatchSteps('fill @1 "oops'), /unclosed quote/);
+  assert.throws(() => parseBatchSteps('[{]'), /JSON parse error/);
+  assert.throws(() => parseBatchSteps('# nothing\n'), /no steps/);
+
+  const stale = formatStaleRefMessage(4, [
+    {
+      ref: 1,
+      role: 'button',
+      text: 'Save',
+      disabled: false,
+      rect: { x: 1, y: 2, width: 30, height: 44 },
+    },
+  ]);
+  assert.match(stale, /ref @4 is stale/);
+  assert.match(stale, /Current elements:/);
+  assert.match(stale, /@1\s+button/);
+  assert.match(stale, /"Save"/);
+
+  const report = formatBatchReport(
+    [
+      { ok: true, command: ['where'], result: 'http://127.0.0.1/\nHome' },
+      { ok: false, command: ['fill', '@9', 'x'], error: 'ref @9 is stale' },
+    ],
+    12,
+    { planned: 5 },
+  );
+  assert.match(report, /batch: 1\/5 steps in 12ms/);
+  const jsonReport = JSON.parse(
+    formatBatchReport([{ ok: true, command: ['where'], result: 'ok' }], 4, { json: true, planned: 1 }),
+  );
+  assert.equal(jsonReport.ok, true);
+  assert.equal(jsonReport.elapsedMs, 4);
+});
+
+function spawnDriver(args, stdinText) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [driverPath, ...args], {
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const out = [];
+    const err = [];
+    const timer = setTimeout(() => child.kill(), 4000);
+    child.stdout.on('data', (chunk) => out.push(chunk));
+    child.stderr.on('data', (chunk) => err.push(chunk));
+    child.on('error', (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({
+        code,
+        stdout: Buffer.concat(out).toString('utf8'),
+        stderr: Buffer.concat(err).toString('utf8'),
+      });
+    });
+    if (stdinText === undefined) child.stdin.end();
+    else child.stdin.end(stdinText);
+  });
+}
+
+test('driver help lists batch, double-click, click-then, and stale refs', async () => {
+  const result = await spawnDriver(['send']);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /double-click/);
+  assert.match(result.stdout, /click-then/);
+  assert.match(result.stdout, /\bbatch\b/);
+  assert.match(result.stdout, /stale @N/);
+});
+
+function createFixturePage() {
+  const origin = 'http://127.0.0.1:9';
+  const routes = {
+    '/': {
+      title: 'Login',
+      controls: [
+        { id: 'email', role: 'email', text: '', ariaLabel: 'Email', placeholder: 'you@example.com', value: '' },
+        { id: 'save', role: 'button', text: 'Save', value: '' },
+        { id: 'back', role: 'button', text: 'Back', value: '' },
+        { id: 'continue', role: 'button', text: 'Continue', value: '', navigatesTo: '/home' },
+        { id: 'nope', role: 'button', text: 'Nope', value: '', disabled: true },
+      ],
+    },
+    '/home': {
+      title: 'Home',
+      controls: [{ id: 'name', role: 'text', text: '', ariaLabel: 'Name', placeholder: 'Ada', value: '' }],
+    },
+  };
+  let currentPath = '/';
+  let stamped = false;
+  const history = [];
+  const clicks = [];
+  const waits = [];
+  const keys = [];
+
+  function route() {
+    return routes[currentPath] || { title: '', controls: [] };
+  }
+
+  function refLocator(n) {
+    const api = {
+      first() {
+        return api;
+      },
+      async count() {
+        if (!stamped) return 0;
+        return n >= 1 && n <= route().controls.length ? 1 : 0;
+      },
+      async evaluate(fn) {
+        const control = stamped ? route().controls[n - 1] : undefined;
+        return fn({
+          disabled: Boolean(control?.disabled),
+          getAttribute(attr) {
+            if (attr === 'aria-disabled') return control?.disabled ? 'true' : null;
+            return null;
+          },
+        });
+      },
+      async click() {
+        if (!stamped) throw new Error('detached');
+        const control = route().controls[n - 1];
+        if (!control) throw new Error('detached');
+        clicks.push(control.id);
+        if (control.navigatesTo) {
+          history.push(currentPath);
+          currentPath = control.navigatesTo;
+          stamped = false;
+        }
+      },
+      async fill(value) {
+        if (!stamped) throw new Error('detached');
+        const control = route().controls[n - 1];
+        if (!control) throw new Error('detached');
+        control.value = value;
+      },
+    };
+    return api;
+  }
+
+  return {
+    clicks,
+    waits,
+    keys,
+    setDefaultTimeout() {},
+    on() {},
+    url() {
+      return `${origin}${currentPath}`;
+    },
+    async title() {
+      return route().title || '';
+    },
+    async goto(nextUrl) {
+      const next = new URL(nextUrl).pathname || '/';
+      if (next !== currentPath) history.push(currentPath);
+      currentPath = next;
+      stamped = false;
+    },
+    async goBack() {
+      const prev = history.pop();
+      if (prev !== undefined) currentPath = prev;
+      stamped = false;
+    },
+    async reload() {
+      stamped = false;
+    },
+    async waitForLoadState() {},
+    async waitForTimeout(ms) {
+      waits.push(ms);
+    },
+    keyboard: {
+      async press(key) {
+        keys.push(key);
+      },
+    },
+    mouse: {
+      async wheel() {},
+    },
+    async evaluate(fn) {
+      if (typeof fn === 'string') return fn;
+      const name = typeof fn === 'function' ? fn.name : '';
+      const src = typeof fn === 'function' ? fn.toString() : '';
+      if (name === 'browserInspectActiveLayer' || (src.includes('data-autoqa-ref') && src.includes('scopeRoot'))) {
+        stamped = true;
+        return route().controls.map((control, index) => ({
+          ref: index + 1,
+          role: control.role || 'element',
+          text: control.text || '',
+          ariaLabel: control.ariaLabel || '',
+          placeholder: control.placeholder || '',
+          value: control.value || '',
+          testid: '',
+          disabled: Boolean(control.disabled),
+          selected: false,
+          checked: false,
+          rect: { x: 8, y: 40 + index * 48, width: 200, height: 44 },
+        }));
+      }
+      if (name === 'browserActiveLayerText' || src.includes('SHOW_TEXT')) {
+        return route()
+          .controls.map((control) => control.ariaLabel || control.text)
+          .filter(Boolean)
+          .join('\n');
+      }
+      throw new Error(`unexpected page.evaluate ${name || src.slice(0, 80)}`);
+    },
+    locator(selector) {
+      const match = String(selector).match(/data-autoqa-ref="(\d+)"/);
+      if (!match) {
+        const empty = {
+          first() {
+            return empty;
+          },
+          filter() {
+            return empty;
+          },
+          async count() {
+            return 0;
+          },
+        };
+        return empty;
+      }
+      return refLocator(Number(match[1]));
+    },
+    _dropRefs() {
+      stamped = false;
+    },
+    _value(id) {
+      for (const entry of Object.values(routes)) {
+        const hit = entry.controls.find((control) => control.id === id);
+        if (hit) return hit.value;
+      }
+      return undefined;
+    },
+  };
+}
+
+async function postCmd(port, token, argv, extra = {}) {
+  const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': token },
+    body: JSON.stringify({ argv, ...extra }),
+    signal: AbortSignal.timeout(4000),
+  });
+  return res.json();
+}
+
+async function withDriver(fn) {
+  const page = createFixturePage();
+  const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-driver-'));
+  const token = 'test-token';
+  let handle;
+  try {
+    handle = await startDriverServer(
+      [
+        '--slot',
+        'user-primary',
+        '--origin',
+        'http://127.0.0.1:9',
+        '--port',
+        '0',
+        '--token',
+        token,
+        '--shots',
+        shots,
+      ],
+      { page },
+    );
+    await fn({ port: handle.port, token, page });
+  } finally {
+    if (handle) await handle.close();
+    fs.rmSync(shots, { recursive: true, force: true });
+  }
+}
+
+function assertBatchElapsed(text, steps) {
+  const match = String(text).match(new RegExp(`batch: ${steps}\\/${steps} steps in (\\d+)ms`));
+  assert.ok(match, text);
+  const elapsed = Number(match[1]);
+  assert.ok(elapsed < 1500, `batch reported ${elapsed}ms`);
+  return elapsed;
+}
+
+test('open then fill @1 uses refs refreshed for the current layer', async () => {
+  await withDriver(async ({ port, token, page }) => {
+    const opened = await postCmd(port, token, ['open', '/']);
+    assert.equal(opened.ok, true, opened.error);
+    assert.equal(opened.result, 'http://127.0.0.1:9/');
+    assert.doesNotMatch(opened.result, /@1|Current elements/);
+
+    const filled = await postCmd(port, token, ['fill', '@1', 'ada@example.com']);
+    assert.equal(filled.ok, true, filled.error);
+    assert.equal(filled.result, 'filled');
+    assert.equal(page._value('email'), 'ada@example.com');
+
+    const moved = await postCmd(port, token, ['click', '@4']);
+    assert.equal(moved.ok, true, moved.error);
+    const named = await postCmd(port, token, ['fill', '@1', 'Ada']);
+    assert.equal(named.ok, true, named.error);
+    assert.equal(page._value('name'), 'Ada');
+    assert.equal(page._value('email'), 'ada@example.com');
+
+    const backed = await postCmd(port, token, ['back']);
+    assert.equal(backed.ok, true, backed.error);
+    assert.match(backed.result, /\/$/);
+    const afterBack = await postCmd(port, token, ['fill', '@1', 'back@example.com']);
+    assert.equal(afterBack.ok, true, afterBack.error);
+    assert.equal(page._value('email'), 'back@example.com');
+
+    page._dropRefs();
+    const reloaded = await postCmd(port, token, ['reload']);
+    assert.equal(reloaded.ok, true, reloaded.error);
+    const afterReload = await postCmd(port, token, ['fill', '@1', 'reloaded@example.com']);
+    assert.equal(afterReload.ok, true, afterReload.error);
+    assert.equal(page._value('email'), 'reloaded@example.com');
+  });
+});
+
+test('a stale @ref prints the refreshed inspect list and does not act', async () => {
+  await withDriver(async ({ port, token, page }) => {
+    const opened = await postCmd(port, token, ['open', '/']);
+    assert.equal(opened.ok, true, opened.error);
+    page._dropRefs();
+
+    const stale = await postCmd(port, token, ['fill', '@1', 'nope@example.com']);
+    assert.equal(stale.ok, false);
+    assert.match(stale.error, /ref @1 is stale/);
+    assert.match(stale.error, /Current elements:/);
+    assert.match(stale.error, /label="Email"/);
+    assert.match(stale.inspect, /label="Email"/);
+    assert.equal(page._value('email'), '');
+
+    const retried = await postCmd(port, token, ['fill', '@1', 'yes@example.com']);
+    assert.equal(retried.ok, true, retried.error);
+    assert.equal(page._value('email'), 'yes@example.com');
+
+    const missing = await postCmd(port, token, ['fill', '@9', 'x']);
+    assert.equal(missing.ok, false);
+    assert.match(missing.error, /ref @9 is stale/);
+    assert.match(missing.error, /label="Email"/);
+    assert.equal(page._value('email'), 'yes@example.com');
+
+    const stopped = await postCmd(port, token, [
+      'batch',
+      JSON.stringify([
+        ['fill', '@9', 'x'],
+        ['fill', '@1', 'should-not'],
+      ]),
+    ]);
+    assert.equal(stopped.ok, false);
+    assert.match(stopped.error, /batch: 0\/2 steps in \d+ms/);
+    assert.match(stopped.error, /ref @9 is stale/);
+    assert.equal(page._value('email'), 'yes@example.com');
+  });
+});
+
+test('double-click --gap-ms and click-then honor delays without the click settle', async () => {
+  await withDriver(async ({ port, token, page }) => {
+    const opened = await postCmd(port, token, ['open', '/']);
+    assert.equal(opened.ok, true, opened.error);
+
+    const doubled = await postCmd(port, token, ['double-click', '@2', '--gap-ms', '40']);
+    assert.equal(doubled.ok, true, doubled.error);
+    assert.equal(doubled.result, 'double-clicked (40ms gap)');
+    assert.deepEqual(page.clicks, ['save', 'save']);
+    assert.deepEqual(page.waits, [40]);
+
+    const raced = await postCmd(port, token, ['click-then', '@2', '--after-ms', '30', '@3']);
+    assert.equal(raced.ok, true, raced.error);
+    assert.equal(raced.result, 'clicked @2 then @3 after 30ms');
+    assert.deepEqual(page.clicks, ['save', 'save', 'save', 'back']);
+    assert.deepEqual(page.waits, [40, 30]);
+
+    const defaultDouble = await postCmd(port, token, ['double-click', '@2']);
+    assert.equal(defaultDouble.ok, true, defaultDouble.error);
+    assert.equal(defaultDouble.result, 'double-clicked (50ms gap)');
+    const defaultThen = await postCmd(port, token, ['click-then', '@2', '@3']);
+    assert.equal(defaultThen.ok, true, defaultThen.error);
+    assert.equal(defaultThen.result, 'clicked @2 then @3 after 150ms');
+    assert.deepEqual(page.waits, [40, 30, 50, 150]);
+
+    const beforeDisabled = page.clicks.length;
+    const disabled = await postCmd(port, token, ['double-click', '@5']);
+    assert.equal(disabled.ok, false);
+    assert.match(disabled.error, /disabled/);
+    assert.equal(page.clicks.length, beforeDisabled);
+    assert.equal(page.clicks.includes('nope'), false);
+
+    const missingSecond = await postCmd(port, token, ['click-then', '@2', '--after-ms', '10', '@9']);
+    assert.equal(missingSecond.ok, false);
+    assert.match(missingSecond.error, /ref @9 is stale/);
+    assert.match(missingSecond.error, /Current elements:/);
+    assert.equal(page.clicks.length, beforeDisabled);
+    assert.deepEqual(page.waits, [40, 30, 50, 150]);
+
+    const badGap = await postCmd(port, token, ['double-click', '@2', '--gap-ms', '-5']);
+    assert.equal(badGap.ok, false);
+    assert.match(badGap.error, /gap-ms/);
+    assert.equal(page.clicks.length, beforeDisabled);
+  });
+});
+
+test('a 5-step batch finishes in under 1.5s from JSON and from stdin', async () => {
+  await withDriver(async ({ port, token, page }) => {
+    const jsonSteps = [
+      ['open', '/'],
+      ['fill', '@1', 'json@example.com'],
+      ['where'],
+      ['inspect'],
+      ['text'],
+    ];
+    const jsonStarted = performance.now();
+    const jsonCli = await spawnDriver(
+      ['send', '--port', String(port), '--token', token, '--', 'batch', JSON.stringify(jsonSteps)],
+    );
+    const jsonWall = performance.now() - jsonStarted;
+    assert.equal(jsonCli.code, 0, `${jsonCli.stderr}\n${jsonCli.stdout}`);
+    assertBatchElapsed(jsonCli.stdout, 5);
+    assert.ok(jsonWall < 1500, `JSON batch wall clock ${jsonWall}ms`);
+    assert.match(jsonCli.stdout, /label="Email"/);
+    assert.match(jsonCli.stdout, /Login/);
+    assert.equal(page._value('email'), 'json@example.com');
+
+    const script = ['open /', 'fill @1 ada@example.com', 'where', 'inspect', 'text'].join('\n');
+    const stdinStarted = performance.now();
+    const stdinCli = await spawnDriver(
+      ['send', '--port', String(port), '--token', token, '--', 'batch'],
+      `${script}\n`,
+    );
+    const stdinWall = performance.now() - stdinStarted;
+    assert.equal(stdinCli.code, 0, `${stdinCli.stderr}\n${stdinCli.stdout}`);
+    assertBatchElapsed(stdinCli.stdout, 5);
+    assert.ok(stdinWall < 1500, `stdin batch wall clock ${stdinWall}ms`);
+    assert.equal(page._value('email'), 'ada@example.com');
+
+    const report = await postCmd(port, token, [
+      'batch',
+      JSON.stringify([['where'], ['inspect'], ['text'], ['press', 'Tab'], ['where']]),
+      '--json',
+    ]);
+    assert.equal(report.ok, true, report.error);
+    const parsed = JSON.parse(report.result);
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.steps.length, 5);
+    assert.ok(parsed.elapsedMs < 1500, `json report elapsed ${parsed.elapsedMs}ms`);
+    assert.deepEqual(page.keys, ['Tab']);
+
+    const empty = await postCmd(port, token, ['batch']);
+    assert.equal(empty.ok, false);
+    assert.match(empty.error, /batch needs/);
+  });
 });
