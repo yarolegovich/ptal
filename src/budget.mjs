@@ -248,6 +248,7 @@ export function selectSlots(slots, budget) {
 export function isRadicalFinding(finding) {
   if (!finding || typeof finding !== 'object') return false;
   if (finding.radical === true) return true;
+  if (String(finding.tier ?? '').trim().toLowerCase() === 'radical') return true;
   for (const key of ['kind', 'review', 'change', 'lens']) {
     if (String(finding[key] ?? '').trim().toLowerCase() === 'radical') return true;
   }

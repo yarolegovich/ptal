@@ -47,10 +47,13 @@ A pass writes these files, in order. `npx autoqa workflow open` prints the run d
   shots/<slot>/01-settings.png
   shots/<slot>/01-settings.meta.json
   slots/<slot>/drive
+  design-review-shots/nav-graph.json
+  design-review-shots/design-findings.json
+  design-review-shots/design-assessment.md
 .autoqa/decisions.jsonl
 ```
 
-`.autoqa/decisions.jsonl` is not inside the run directory. It lives in the repo and is still there for the next round. Each screenshot is a PNG plus a `.meta.json` sidecar (route, viewport, scroll, recent network, layout audit, `prevShot`, and the transition action that opened the screen). A design pass also runs `npx autoqa dedup`, which writes `design-review-shots/` and `INDEX.md` inside the run directory. `npx autoqa graph` deduplicates first, then writes `design-review-shots/nav-graph.json`: one node per unique screen, edges labelled with the transition action and its frequency, plus entry points and dead ends.
+`.autoqa/decisions.jsonl` is not inside the run directory. It lives in the repo and is still there for the next round. Each screenshot is a PNG plus a `.meta.json` sidecar (route, viewport, scroll, recent network, layout audit, `prevShot`, and the transition action that opened the screen). A design pass also runs `npx autoqa dedup`, which writes `design-review-shots/` and `INDEX.md` inside the run directory. `npx autoqa graph` deduplicates first, then writes `design-review-shots/nav-graph.json`: one node per unique screen, edges labelled with the transition action and its frequency, plus entry points and dead ends. `npx autoqa design-review` reads that graph and writes `design-findings.json` plus a one-page `design-assessment.md`. Each finding has `tier` (`tactical` or `radical`) and `direction`. Radical items go through the solution advocate. A taste-only dispute defaults to `defer-human`.
 
 `report.html` lists accepted findings with those screenshots. Rejected, deferred, and previously decided items sit in an audit trail with the reason. The pictures below are an example of that page (a made-up settings screen, so you can see the shape before your first run). The same page is [docs/samples/report.html](docs/samples/report.html).
 
@@ -178,7 +181,7 @@ Each round ends in the same three steps:
 2. **Solution advocate.** A separate subagent with a fresh context sees each remaining finding and its evidence, not the reviewer's private notes. It argues for the current behavior with checkable evidence, or it concedes. One pass. It does not file new findings. Testers and the design reviewer do not take this role. By default it runs only for findings at least as severe as P2 (P0 is the most severe), and a radical finding qualifies at any severity. Both still count toward the per-run call cap.
 3. **Adjudication.** A different subagent, the judge, also with a fresh context, appends one verdict line to `.autoqa/decisions.jsonl`. The judge did not write the finding and did not write the advocate's case. Verdicts are `accept`, `accept-modified`, `reject`, `defer-human`, and `needs-evidence`. At most one reviewer rebuttal and one `needs-evidence` retest, then a final verdict other than `needs-evidence`.
 
-The ledger is append-only. The next round adds a line and leaves earlier lines as they are. Each line carries a fingerprint (`kind`, `screen`, `component`, `lens`, `claim`) and `direction`, which records which way the change would move the product, so a later round can see an opposite proposal. `reopen_if` records when that later round should look again (for example `code_refs_changed`). `commit` and `code_refs` name the code the verdict cited.
+The ledger is append-only. The next round adds a line and leaves earlier lines as they are. Each line carries a fingerprint (`kind`, `screen`, `component`, `lens`, `claim`) and `direction`, which records which way the change would move the product, so a later round can see an opposite proposal. A design finding carries the same `direction`. Its `tier` is `tactical` (a local change) or `radical` (a flow or information-architecture change, with rationale and risk). Every radical item goes through the solution advocate. When the dispute is only about taste, `defaultVerdict` is `defer-human`. `reopen_if` records when that later round should look again (for example `code_refs_changed`). `commit` and `code_refs` name the code the verdict cited.
 
 `report.html` keeps accepted findings in the main list, with their screenshots. Rejected, deferred, and previously decided items go in the audit trail with the reason.
 
@@ -259,7 +262,7 @@ The stated limit for `--quick` is 180000 ms. A quick pass of the example finishe
 - [docs/cli.md](docs/cli.md) — commands, per-slot `drive`, viewport presets, run budgets, and `autoqa workflow`
 - [skills/autoqa/SKILL.md](skills/autoqa/SKILL.md) — `/autoqa qa` and `/autoqa design`
 - [skills/autoqa-cuj/SKILL.md](skills/autoqa-cuj/SKILL.md) — the execute phase
-- [skills/autoqa-design-review/SKILL.md](skills/autoqa-design-review/SKILL.md) — the capture phase
+- [skills/autoqa-design-review/SKILL.md](skills/autoqa-design-review/SKILL.md) — the capture phase: per-screen and per-flow review, tactical and radical findings
 - [examples/buggy-shop/](examples/buggy-shop/) — planted bugs. `node examples/buggy-shop/run-ci.mjs` runs start, drive, faults, dedup, and report twice.
 - [docs/history/SURVEY-AND-ARCHITECTURE.md](docs/history/SURVEY-AND-ARCHITECTURE.md) — the original 8-agent usability survey and architecture blueprint
 
