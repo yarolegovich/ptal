@@ -195,6 +195,9 @@ test('catalog scenarios include a ranked cross-user effect and personas start ca
     assert.equal(journeys.includes(deleted.effects[0]), true);
     assert.match(journeys, /does not start a run/);
     assert.match(scenariosMd, /This command does not signal or wait/);
+    assert.match(scenariosMd, /drive sync signal/);
+    assert.match(scenariosMd, /drive sync wait/);
+    assert.match(scenariosMd, /scenario\.log/);
     assert.match(scenariosMd, /```autoqa-scenario/);
     const parsed = scenariosFromMarkdown(scenariosMd);
     assert.equal(parsed.length, result.scenarios.length);

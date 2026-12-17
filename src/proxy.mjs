@@ -18,6 +18,11 @@
  *        { "preset": "off"|"flaky"|"transient-503"|"write-500"|"rate-limit-429"|"offline"|"slow"|"hang"|"html-502"|"auth-401"|"custom" }
  *        { "action": "fail-next", "method": "POST", "path": "/api/orders", "outcome": "503"|"drop"|"hang"|"html-502"|"delay", "count": 1 }
  *        { "action": "clear-rules" }
+ *   GET  /_autoqa/sync
+ *   POST /_autoqa/sync/signal  { "slot": "user-a", "name": "invited" }
+ *   POST /_autoqa/sync/wait    { "slot": "user-b", "name": "invited", "timeoutMs": 30000 }
+ *        Wait blocks until that name is signaled. Each event appends one JSON
+ *        line to scenario.log. A second signal keeps the first slot.
  */
 
 import fs from 'node:fs';
@@ -25,6 +30,8 @@ import http from 'node:http';
 import https from 'node:https';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+import { MAX_SYNC_TIMEOUT_MS, createSyncHub, handleSyncHttp } from './sync.mjs';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -887,13 +894,23 @@ export function createControlServer({
   backendHealthPath = '/healthz',
   faultEngine,
   errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope,
+  scenarioLogPath = '',
 }) {
-  return http.createServer(async (req, res) => {
+  const syncHub = createSyncHub({
+    scenarioLogPath,
+    slots: (slots || []).map((slot) => slot?.id).filter(Boolean),
+  });
+  const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     const urlPath = url.pathname;
     const sendJson = (status, data) => {
-      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify(data, null, 2));
+      if (res.writableEnded || res.destroyed) return;
+      try {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(data, null, 2));
+      } catch {
+        // The client disconnected during a sync wait.
+      }
     };
 
     if (req.method === 'GET' && urlPath === '/_autoqa/status') {
@@ -994,10 +1011,34 @@ export function createControlServer({
       return;
     }
 
+    if (await handleSyncHttp({ req, res, urlPath, hub: syncHub, sendJson, readBody: readRequestBody })) {
+      return;
+    }
+
     sendJson(404, {
-      error: 'Not found. Use GET /_autoqa/status, GET /_autoqa/faults, or POST /_autoqa/faults.',
+      error: 'Not found. Use GET /_autoqa/status, GET /_autoqa/faults, POST /_autoqa/faults, GET /_autoqa/sync, POST /_autoqa/sync/signal, or POST /_autoqa/sync/wait.',
     });
   });
+  const syncTimeout = MAX_SYNC_TIMEOUT_MS + 30_000;
+  server.requestTimeout = syncTimeout;
+  server.headersTimeout = syncTimeout;
+  server.timeout = 0;
+  server.shutdownSync = () => syncHub.close();
+  return server;
+}
+
+function closeListening(servers) {
+  for (const server of servers) server.shutdownSync?.();
+  return Promise.resolve().then(() => Promise.all(servers.map((server) => new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      server.closeAllConnections?.();
+      resolve();
+    }, 500);
+    server.close(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  }))));
 }
 
 export async function startProxyCluster({
@@ -1009,6 +1050,7 @@ export async function startProxyCluster({
   faultPreset = 'off',
   faultsLogPath = '',
   runId = '',
+  scenarioLogPath = '',
   apiPrefixes = DEFAULT_PROXY_OPTIONS.apiPrefixes,
   healthPaths = DEFAULT_PROXY_OPTIONS.healthPaths,
   authPaths = DEFAULT_PROXY_OPTIONS.authPaths,
@@ -1047,7 +1089,14 @@ export async function startProxyCluster({
       srv.listen(port, '127.0.0.1', () => resolve(srv));
     });
 
-  const ctrl = createControlServer({ slots, backendUrl, backendHealthPath, faultEngine, errorEnvelope });
+  const ctrl = createControlServer({
+    slots,
+    backendUrl,
+    backendHealthPath,
+    faultEngine,
+    errorEnvelope,
+    scenarioLogPath,
+  });
   await listen(ctrl, controlPort);
   const actualControlPort = ctrl.address().port;
   servers.push(ctrl);
@@ -1087,7 +1136,7 @@ export async function startProxyCluster({
         }
       }
       hangingSockets.clear();
-      await Promise.all(servers.map((s) => new Promise((r) => s.close(() => r()))));
+      await closeListening(servers);
     },
   };
 }
@@ -1109,6 +1158,7 @@ export async function startDirectFaultControl({
   controlPort = 8100,
   faultPreset = 'off',
   faultsLogPath = '',
+  scenarioLogPath = '',
   targetUrl = '',
   apiPrefixes = DEFAULT_PROXY_OPTIONS.apiPrefixes,
   healthPaths = DEFAULT_PROXY_OPTIONS.healthPaths,
@@ -1128,6 +1178,7 @@ export async function startDirectFaultControl({
     backendUrl: '',
     faultEngine,
     errorEnvelope,
+    scenarioLogPath,
   });
   await listenLocal(ctrl, controlPort);
   const actualControlPort = ctrl.address().port;
@@ -1135,7 +1186,7 @@ export async function startDirectFaultControl({
     controlPort: actualControlPort,
     controlUrl: `http://127.0.0.1:${actualControlPort}`,
     faultEngine,
-    close: () => new Promise((resolve) => ctrl.close(() => resolve())),
+    close: () => closeListening([ctrl]),
   };
 }
 

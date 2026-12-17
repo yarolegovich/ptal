@@ -5,8 +5,9 @@
  * ranked scenarios. An interaction lists actors, ordered steps per actor, sync
  * points, and the effect across users (A invites → B sees the invite).
  *
- * The command does not start a run and does not signal sync points. Executing
- * a sync point belongs to a later step. Re-running keeps human edits unless
+ * The command does not start a run and does not signal sync points. Slots
+ * coordinate during execution with `drive sync signal` and `drive sync wait`.
+ * Re-running keeps human edits unless
  * the file is still the `autoqa init` scaffold or `--force` is set.
  */
 
@@ -33,7 +34,9 @@ ordered steps per actor, sync points, and the effect across users
 coverage (score = risk + value + coverage, each from 1 to 3).
 
 Personas export defaultSlots() so autoqa start can load them. This command
-does not start a run and does not signal sync points. Edit the files before
+does not start a run and does not signal sync points. During a run, slots
+coordinate with drive sync signal <name> and drive sync wait <name>, which
+append to <runDir>/scenario.log. Edit the files before
 autoqa start. Existing files stay in place unless they are still the
 autoqa init scaffold, or you pass --force.
 
@@ -847,7 +850,8 @@ function renderSteps(scenario) {
     const mine = scenario.steps.filter((item) => item.actor === actor.id);
     mine.forEach((item, index) => {
       lines.push(`${index + 1}. ${item.text}`);
-      if (item.signal) lines.push(`   - Signal: \`${item.signal}\``);
+      if (item.signal) lines.push(`   - Signal: \`${item.signal}\` with \`drive sync signal ${item.signal}\``);
+      if (item.wait) lines.push(`   - Wait: \`drive sync wait ${item.wait}\` before the next step`);
     });
     lines.push('');
   }
@@ -897,7 +901,7 @@ export function renderScenarios(scenarios, product) {
     '',
     'Scenarios are ranked by risk, value, and coverage. Score is risk + value + coverage, and each part is from 1 to 3. Higher scores come first.',
     '',
-    'An interaction lists actors, ordered steps per actor, sync points, and the effect across users. Sync points name a signal and the actors who wait. This command does not signal or wait.',
+    'An interaction lists actors, ordered steps per actor, sync points, and the effect across users. Sync points name a signal and the actors who wait. This command does not signal or wait. During a run the signaling slot uses `drive sync signal <name>` and each waiting slot uses `drive sync wait <name>` before opening the screen that should show the effect. Both append to `scenario.log`.',
     '',
     'Each scenario ends with an `autoqa-scenario` block. `autoqa verify` reads that block. Edit the expected text to the product\'s real copy before execution.',
     '',
