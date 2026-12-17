@@ -1,9 +1,9 @@
 /**
  * Unified run timeline and the UX log pass.
  *
- * `autoqa timeline` merges driver actions, netlog, console errors, the server
+ * `ptal timeline` merges driver actions, netlog, console errors, the server
  * log, and faults into one time-ordered stream and writes `timeline.jsonl`.
- * `autoqa timeline analyze` reads that stream and appends candidate findings.
+ * `ptal timeline analyze` reads that stream and appends candidate findings.
  * Those candidates are not a verdict: merge, the ledger, the advocate, and
  * adjudication still run.
  */
@@ -48,11 +48,11 @@ const SOURCE_FOR_KIND = {
   finding: 'finding',
 };
 
-const TIMELINE_HELP = `autoqa timeline — merge a run into one time-ordered stream
+const TIMELINE_HELP = `ptal timeline — merge a run into one time-ordered stream
 
 Usage:
-  autoqa timeline [--run-dir <dir>] [--slot <id>] [--json]
-  autoqa timeline analyze [--run-dir <dir>] [--slot <id>] [--json]
+  ptal timeline [--run-dir <dir>] [--slot <id>] [--json]
+  ptal timeline analyze [--run-dir <dir>] [--slot <id>] [--json]
 
 Merges driver actions, netlog, console errors, the server log, and faults.
 Writes <runDir>/timeline.jsonl (the full stream). --slot limits what is printed
@@ -69,7 +69,7 @@ analyze appends candidate findings for:
 Candidates stay status "candidate". decision_ref and advocate stay null.
 This pass does not verdict a finding.
 
-Schema: skills/autoqa/references/timeline.md
+Schema: skills/ptal/references/timeline.md
 `;
 
 function isPlainObject(value) {
@@ -931,7 +931,7 @@ async function resolveContext(flags) {
   if (fs.existsSync(configPath)) config = await loadConfig(configPath);
   let runDir = flags['run-dir'] ? path.resolve(flags['run-dir']) : null;
   if (!runDir && config) runDir = currentRunDir(config.workDir);
-  if (!runDir) throw new Error('no run directory. Pass --run-dir or run autoqa workflow open');
+  if (!runDir) throw new Error('no run directory. Pass --run-dir or run ptal workflow open');
   const logFile = config?.target?.backend?.logFile || 'server.log';
   return { runDir, logFile };
 }
@@ -979,7 +979,7 @@ export async function cmdTimeline(args = []) {
     return;
   }
   if (!analyze && first && !first.startsWith('--')) {
-    throw new Error(`unknown timeline command "${first}". Try: autoqa timeline --help`);
+    throw new Error(`unknown timeline command "${first}". Try: ptal timeline --help`);
   }
   if (parsed.positionals.length) {
     throw new Error(`unknown timeline argument "${parsed.positionals[0]}"`);
@@ -1005,10 +1005,10 @@ export async function cmdTimeline(args = []) {
     return;
   }
   if (!findings.length) {
-    console.log('[autoqa] no candidate findings');
+    console.log('[ptal] no candidate findings');
     return;
   }
   for (const finding of findings) {
-    console.log(`[autoqa] candidate ${finding.id} ${finding.category} ${finding.severity} ${finding.slot} ${finding.step}`);
+    console.log(`[ptal] candidate ${finding.id} ${finding.category} ${finding.severity} ${finding.slot} ${finding.step}`);
   }
 }

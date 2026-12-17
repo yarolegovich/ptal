@@ -28,11 +28,11 @@ import { readFindings, replaceFindings } from '../src/findings.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = path.join(repoRoot, 'examples/buggy-shop');
-const byDesignPath = path.join(appDir, '.autoqa/by-design.md');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const byDesignPath = path.join(appDir, '.ptal/by-design.md');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-adjudicate-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-adjudicate-'));
 }
 
 function finding(overrides = {}) {
@@ -191,13 +191,13 @@ function validVerdict(overrides = {}) {
 }
 
 function schemaExamples() {
-  const doc = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/adjudicate.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/adjudicate.md'), 'utf8');
   return [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => JSON.parse(match[1]));
 }
 
 test('adjudicate reference documents the rubric, caps, and example verdicts', () => {
-  const doc = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/adjudicate.md'), 'utf8');
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/adjudicate.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   const cliDoc = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 
@@ -213,9 +213,9 @@ test('adjudicate reference documents the rubric, caps, and example verdicts', ()
   assert.match(doc, /at most one reviewer rebuttal/i);
   assert.match(doc, /needs-evidence/i);
   assert.match(doc, /three sentences or fewer/i);
-  assert.match(skill, /autoqa adjudicate/);
+  assert.match(skill, /ptal adjudicate/);
   assert.match(skill, /adjudicate\.md/);
-  assert.match(cliDoc, /autoqa adjudicate/);
+  assert.match(cliDoc, /ptal adjudicate/);
 
   const examples = schemaExamples();
   assert.ok(examples.length >= 4);

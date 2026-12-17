@@ -59,7 +59,7 @@ test('config and proxy defaults are app-agnostic with expected presets', () => {
   assert.deepEqual(cfg.proxy.apiPrefixes, ['/api/', '/v1/']);
 });
 
-test('buildInjectedHtml injects bootstrapStorage template values and __AUTOQA_SLOT__', () => {
+test('buildInjectedHtml injects bootstrapStorage template values and __PTAL_SLOT__', () => {
   const html = '<!doctype html><html><head><title>App</title></head><body>ok</body></html>';
   const out = buildInjectedHtml(html, {
     slot: { id: 'chaos-1', email: 'chaos@test.local', role: 'admin', faultInjected: true },
@@ -70,8 +70,8 @@ test('buildInjectedHtml injects bootstrapStorage template values and __AUTOQA_SL
       'app.meta': { slot: '{{slot.id}}', email: '{{slot.email}}' },
     },
   });
-  assert.match(out, /autoqa\.runId/);
-  assert.match(out, /window\.__AUTOQA_SLOT__/);
+  assert.match(out, /ptal\.runId/);
+  assert.match(out, /window\.__PTAL_SLOT__/);
   assert.match(out, /http:\/\/127\.0\.0\.1:8199/);
   assert.match(out, /chaos@test\.local/);
   assert.doesNotMatch(out, /cou\.debug\.backend/);
@@ -148,7 +148,7 @@ test('fault engine supports write-500, html-502, auth-401, and deterministic fai
   assert.equal(authHit.reason, 'auth-401');
 });
 
-test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and live dev proxy mode', async () => {
+test('proxy cluster handles write-500, html-502, fail-next, X-PTAL-Fault, and live dev proxy mode', async () => {
   // Ephemeral mock backend
   const backend = http.createServer((req, res) => {
     if (req.url === '/healthz') {
@@ -203,7 +203,7 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
     assert.equal(await jsRes.text(), 'console.log("dev bundle");');
 
     // 3. Switch chaos slot to write-500 via control endpoint.
-    const setWrite500 = await fetch(`${cluster.controlUrl}/_autoqa/faults`, {
+    const setWrite500 = await fetch(`${cluster.controlUrl}/_ptal/faults`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ preset: 'write-500' }),
@@ -211,11 +211,11 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
     assert.equal(setWrite500.status, 200);
 
     // Per-slot fault view: normal screenshots stay null; chaos records the preset.
-    const chaosPreset = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=chaos`)).json();
+    const chaosPreset = await (await fetch(`${cluster.controlUrl}/_ptal/faults?slot=chaos`)).json();
     assert.equal(chaosPreset.faultInjected, true);
     assert.equal(chaosPreset.activeFaultPreset, 'write-500');
     assert.deepEqual(chaosPreset.pendingFailNextRules, []);
-    const normalPreset = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=normal`)).json();
+    const normalPreset = await (await fetch(`${cluster.controlUrl}/_ptal/faults?slot=normal`)).json();
     assert.equal(normalPreset.faultInjected, false);
     assert.equal(normalPreset.activeFaultPreset, null);
     assert.equal(normalPreset.pendingFailNextRules, null);
@@ -223,37 +223,37 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
     // Normal slot is unaffected by faults.
     const normalPost = await fetch(`${normalUrl}/api/items`, { method: 'POST' });
     assert.equal(normalPost.status, 200);
-    assert.equal(normalPost.headers.get('x-autoqa-fault'), null);
+    assert.equal(normalPost.headers.get('x-ptal-fault'), null);
 
-    // Chaos slot GET passes; POST fails with 500 + custom errorEnvelope + X-AutoQA-Fault.
+    // Chaos slot GET passes; POST fails with 500 + custom errorEnvelope + X-PTAL-Fault.
     const chaosGet = await fetch(`${chaosUrl}/api/items`);
     assert.equal(chaosGet.status, 200);
 
     const chaosPost = await fetch(`${chaosUrl}/api/items`, { method: 'POST' });
     assert.equal(chaosPost.status, 500);
-    assert.equal(chaosPost.headers.get('x-autoqa-fault'), 'write-500');
+    assert.equal(chaosPost.headers.get('x-ptal-fault'), 'write-500');
     const errJson = await chaosPost.json();
     assert.equal(errJson.errCode, 'internal');
 
     // 4. Switch to html-502.
-    await fetch(`${cluster.controlUrl}/_autoqa/faults`, {
+    await fetch(`${cluster.controlUrl}/_ptal/faults`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ preset: 'html-502' }),
     });
     const html502Res = await fetch(`${chaosUrl}/api/items`);
     assert.equal(html502Res.status, 502);
-    assert.equal(html502Res.headers.get('x-autoqa-fault'), 'html-502');
+    assert.equal(html502Res.headers.get('x-ptal-fault'), 'html-502');
     assert.match(html502Res.headers.get('content-type') || '', /text\/html/);
     assert.match(await html502Res.text(), /502 Bad Gateway/);
 
     // 5. Switch preset off, queue deterministic one-shot fail-next 503.
-    await fetch(`${cluster.controlUrl}/_autoqa/faults`, {
+    await fetch(`${cluster.controlUrl}/_ptal/faults`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ preset: 'off' }),
     });
-    await fetch(`${cluster.controlUrl}/_autoqa/faults`, {
+    await fetch(`${cluster.controlUrl}/_ptal/faults`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'fail-next', method: 'POST', path: '/api/orders', outcome: '503' }),
@@ -261,7 +261,7 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
 
     // Chaos slot screenshots include the preset and the still-pending rule.
     // Normal and unknown slots stay null, and the unscoped status shape is unchanged.
-    const chaosQueued = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=chaos`)).json();
+    const chaosQueued = await (await fetch(`${cluster.controlUrl}/_ptal/faults?slot=chaos`)).json();
     assert.equal(chaosQueued.activeFaultPreset, 'off');
     assert.equal(chaosQueued.pendingFailNextRules.length, 1);
     assert.equal(chaosQueued.pendingFailNextRules[0].method, 'POST');
@@ -270,15 +270,15 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
     assert.equal(chaosQueued.pendingFailNextRules[0].remaining, 1);
     assert.equal(chaosQueued.pendingFailNextRules[0].decision, undefined);
 
-    const normalQueued = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=normal`)).json();
+    const normalQueued = await (await fetch(`${cluster.controlUrl}/_ptal/faults?slot=normal`)).json();
     assert.equal(normalQueued.activeFaultPreset, null);
     assert.equal(normalQueued.pendingFailNextRules, null);
 
-    const missing = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=missing`)).json();
+    const missing = await (await fetch(`${cluster.controlUrl}/_ptal/faults?slot=missing`)).json();
     assert.equal(missing.activeFaultPreset, null);
     assert.equal(missing.pendingFailNextRules, null);
 
-    const globalStatus = await (await fetch(`${cluster.controlUrl}/_autoqa/faults`)).json();
+    const globalStatus = await (await fetch(`${cluster.controlUrl}/_ptal/faults`)).json();
     assert.equal(globalStatus.config.preset, 'off');
     assert.equal(globalStatus.pendingRules.length, 1);
     assert.equal(globalStatus.activeFaultPreset, undefined);
@@ -295,11 +295,11 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
 
     const failOnce = await fetch(`${chaosUrl}/api/orders`, { method: 'POST' });
     assert.equal(failOnce.status, 503);
-    assert.equal(failOnce.headers.get('x-autoqa-fault'), 'fail-next-503');
+    assert.equal(failOnce.headers.get('x-ptal-fault'), 'fail-next-503');
 
     const retryOk = await fetch(`${chaosUrl}/api/orders`, { method: 'POST' });
     assert.equal(retryOk.status, 200);
-    assert.equal(retryOk.headers.get('x-autoqa-fault'), null);
+    assert.equal(retryOk.headers.get('x-ptal-fault'), null);
   } finally {
     await cluster.close();
     await closeServer(backend);
@@ -308,7 +308,7 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
 });
 
 test('proxy cluster serves static bundle + SPA fallback cleanly', async () => {
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-static-test-'));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-static-test-'));
   fs.writeFileSync(
     path.join(tmpDir, 'index.html'),
     '<!doctype html><html><head></head><body>SPA Root</body></html>',
@@ -334,7 +334,7 @@ test('proxy cluster serves static bundle + SPA fallback cleanly', async () => {
     assert.equal(spaRes.status, 200);
     const body = await spaRes.text();
     assert.match(body, /SPA Root/);
-    assert.match(body, /window\.__AUTOQA_SLOT__/);
+    assert.match(body, /window\.__PTAL_SLOT__/);
   } finally {
     await cluster.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });

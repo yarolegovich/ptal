@@ -144,7 +144,7 @@ test('formatInspectLine renders ref, role, text, placeholder, state, and rect cl
   assert.match(line, /\(16,240 358x88\)/);
 });
 
-test('createNetlogBuffer tracks bounded ring buffer and X-AutoQA-Fault attribution', () => {
+test('createNetlogBuffer tracks bounded ring buffer and X-PTAL-Fault attribution', () => {
   const buf = createNetlogBuffer(3);
   buf.push({ method: 'GET', url: 'http://127.0.0.1:8199/api/a', status: 200, durationMs: 12 });
   buf.push({
@@ -206,7 +206,7 @@ test('screenshot fault metadata is null on normal slots and includes preset plus
     { activeFaultPreset: null, pendingFailNextRules: null },
   );
 
-  // A global /_autoqa/faults body must not leak onto a slot screenshot.
+  // A global /_ptal/faults body must not leak onto a slot screenshot.
   assert.deepEqual(screenshotFaultMetadata({ config: { preset: 'flaky' }, pendingRules: pending }), {
     activeFaultPreset: null,
     pendingFailNextRules: null,
@@ -277,7 +277,7 @@ test('screenshot fault metadata is null on normal slots and includes preset plus
 });
 
 test('curateScreenshots deduplicates identical/near-identical PNGs and generates INDEX.md', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-dedup-test-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-dedup-test-'));
   const slotDir = path.join(runDir, 'shots', 'user-primary');
   fs.mkdirSync(slotDir, { recursive: true });
 
@@ -339,7 +339,7 @@ test('curateScreenshots deduplicates identical/near-identical PNGs and generates
     assert.equal(fs.existsSync(manifest.indexPath), true);
 
     const indexMd = fs.readFileSync(manifest.indexPath, 'utf8');
-    assert.match(indexMd, /# AutoQA Design Review & Visual QA Bundle/);
+    assert.match(indexMd, /# PTAL Design Review & Visual QA Bundle/);
     assert.match(indexMd, /`\/home`/);
     assert.match(indexMd, /`\/settings`/);
     assert.match(indexMd, /mid-word-wrap/);
@@ -615,7 +615,7 @@ function createFixturePage() {
       if (typeof fn === 'string') return fn;
       const name = typeof fn === 'function' ? fn.name : '';
       const src = typeof fn === 'function' ? fn.toString() : '';
-      if (name === 'browserInspectActiveLayer' || (src.includes('data-autoqa-ref') && src.includes('scopeRoot'))) {
+      if (name === 'browserInspectActiveLayer' || (src.includes('data-ptal-ref') && src.includes('scopeRoot'))) {
         stamped = true;
         return route().controls.map((control, index) => ({
           ref: index + 1,
@@ -652,7 +652,7 @@ function createFixturePage() {
       throw new Error(`unexpected page.evaluate ${name || src.slice(0, 80)}`);
     },
     locator(selector) {
-      const match = String(selector).match(/data-autoqa-ref="(\d+)"/);
+      const match = String(selector).match(/data-ptal-ref="(\d+)"/);
       if (!match) {
         const empty = {
           first() {
@@ -685,7 +685,7 @@ function createFixturePage() {
 async function postCmd(port, token, argv, extra = {}, timeoutMs = 4000) {
   const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': token },
+    headers: { 'Content-Type': 'application/json', 'X-PTAL-Token': token },
     body: JSON.stringify({ argv, ...extra }),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -694,7 +694,7 @@ async function postCmd(port, token, argv, extra = {}, timeoutMs = 4000) {
 
 async function withDriver(fn) {
   const page = createFixturePage();
-  const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-driver-'));
+  const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-driver-'));
   const token = 'test-token';
   let handle;
   try {
@@ -1020,10 +1020,10 @@ test('normalizeDomOperations, composeMockupHtml, and the live patch apply text a
   assert.throws(() => parsePatchDocument('{'), /JSON parse error/);
 
   const fragment = composeMockupHtml('<h1>Move deletion</h1>', 'h1 { color: #040; }');
-  assert.match(fragment, /autoqa-mockup-css/);
+  assert.match(fragment, /ptal-mockup-css/);
   assert.match(fragment, /<body><h1>Move deletion<\/h1><\/body>/);
   const wrapped = composeMockupHtml('<html><head><title>Mock</title></head><body></body></html>', 'h1{}');
-  assert.match(wrapped, /<style id="autoqa-mockup-css">/);
+  assert.match(wrapped, /<style id="ptal-mockup-css">/);
   assert.match(wrapped, /<\/style><\/head>/);
   assert.equal(composeMockupHtml('<h1>Same</h1>', '  '), '<h1>Same</h1>');
 
@@ -1034,7 +1034,7 @@ test('normalizeDomOperations, composeMockupHtml, and the live patch apply text a
   });
   assert.equal(doc.button.textContent, 'Pay now');
   assert.equal(doc.button.style.minHeight, '44px');
-  assert.equal(doc.getElementById('autoqa-patch-css').textContent, 'button.pay { min-height: 44px; }');
+  assert.equal(doc.getElementById('ptal-patch-css').textContent, 'button.pay { min-height: 44px; }');
   assert.equal(applied.applied[0].count, 1);
   assert.deepEqual(applied.missing, []);
 
@@ -1042,12 +1042,12 @@ test('normalizeDomOperations, composeMockupHtml, and the live patch apply text a
     css: 'button.pay { color: red; }',
     operations: [{ selector: '.missing', text: 'x' }],
   });
-  assert.equal(doc.getElementById('autoqa-patch-css').textContent, 'button.pay { color: red; }');
+  assert.equal(doc.getElementById('ptal-patch-css').textContent, 'button.pay { color: red; }');
   assert.deepEqual(replaced.missing, ['.missing']);
 
   const cleared = runInDocument(browserClearLivePatch, doc);
   assert.equal(cleared.cleared, true);
-  assert.equal(doc.getElementById('autoqa-patch-css'), null);
+  assert.equal(doc.getElementById('ptal-patch-css'), null);
 });
 
 test('after shots keep the before metadata, and a mockup restores the page', async () => {
@@ -1152,7 +1152,7 @@ test('after shots keep the before metadata, and a mockup restores the page', asy
     assert.equal(mockMeta.mockup.html, htmlFile);
     assert.equal(mockMeta.mockup.css, cssMock);
     assert.equal(mockMeta.route, '/home');
-    assert.match(page.contents[0], /autoqa-mockup-css/);
+    assert.match(page.contents[0], /ptal-mockup-css/);
     assert.match(page.contents[0], /Move deletion/);
     const where = await postCmd(port, token, ['where']);
     assert.equal(where.ok, true, where.error);
@@ -1168,7 +1168,7 @@ test('after shots keep the before metadata, and a mockup restores the page', asy
 });
 
 test('a live CSS and DOM patch changes the real page and survives another screen', { timeout: 120_000 }, async () => {
-  const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-live-patch-'));
+  const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-live-patch-'));
   const html = `<!doctype html><html><head><title>Cart</title>
     <style>button.pay { width: 8px; height: 8px; }</style>
   </head><body>
@@ -1218,7 +1218,7 @@ test('a live CSS and DOM patch changes the real page and survives another screen
     const injected = await send(['inject-css', cssFile, '--finding', 'DF-0001']);
     assert.equal(injected.ok, true, injected.error);
     const widened = JSON.parse(await evalText(
-      'JSON.stringify({ text: document.querySelector("button.pay").textContent, width: document.querySelector("button.pay").getBoundingClientRect().width, css: document.getElementById("autoqa-patch-css").textContent })',
+      'JSON.stringify({ text: document.querySelector("button.pay").textContent, width: document.querySelector("button.pay").getBoundingClientRect().width, css: document.getElementById("ptal-patch-css").textContent })',
     ));
     assert.equal(widened.text, 'Pay');
     assert.ok(widened.width >= 100, `expected the patched button to widen, got ${widened.width}`);
@@ -1247,7 +1247,7 @@ test('a live CSS and DOM patch changes the real page and survives another screen
 
     assert.equal((await send(['open', '/other'])).ok, true);
     const survived = JSON.parse(await evalText(
-      'JSON.stringify({ text: document.querySelector("button.pay").textContent, css: document.getElementById("autoqa-patch-css").textContent, route: location.pathname })',
+      'JSON.stringify({ text: document.querySelector("button.pay").textContent, css: document.getElementById("ptal-patch-css").textContent, route: location.pathname })',
     ));
     assert.equal(survived.route, '/other');
     assert.equal(survived.text, 'Pay now');
@@ -1276,7 +1276,7 @@ test('a live CSS and DOM patch changes the real page and survives another screen
     const cleared = await send(['patch', '--clear']);
     assert.equal(cleared.ok, true, cleared.error);
     const back = JSON.parse(await evalText(
-      'JSON.stringify({ text: document.querySelector("button.pay").textContent, css: document.getElementById("autoqa-patch-css") })',
+      'JSON.stringify({ text: document.querySelector("button.pay").textContent, css: document.getElementById("ptal-patch-css") })',
     ));
     assert.equal(back.text, 'Pay');
     assert.equal(back.css, null);

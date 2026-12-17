@@ -19,7 +19,7 @@ import {
 } from '../src/doctor.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = path.join(root, 'bin/autoqa.mjs');
+const cli = path.join(root, 'bin/ptal.mjs');
 
 function statusOf(report, name) {
   const check = report.checks.find((item) => item.name === name);
@@ -77,7 +77,7 @@ async function capture(fn) {
   }
 }
 
-function writeProject(dir, config, fileName = 'autoqa.config.mjs') {
+function writeProject(dir, config, fileName = 'ptal.config.mjs') {
   fs.mkdirSync(dir, { recursive: true });
   const journeys = path.join(dir, 'journeys.md');
   const byDesign = path.join(dir, 'by-design.md');
@@ -160,7 +160,7 @@ test('probePortFree reports a listening port as in use and a closed port as free
 });
 
 test('playwright check names npx playwright install --with-deps chromium when launch fails', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-doctor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-doctor-'));
   try {
     const [control, slot, driver] = await reservePorts(3);
     const configPath = writeProject(dir, baseConfig(dir, { control, slot, driver }));
@@ -190,7 +190,7 @@ test('playwright check names npx playwright install --with-deps chromium when la
 });
 
 test('doctor passes when node, chromium, ports, config, servers, and docs are ready', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-doctor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-doctor-'));
   const server = http.createServer((req, res) => {
     if (req.url.startsWith('/healthz')) {
       res.writeHead(200, { 'content-type': 'text/plain' });
@@ -220,7 +220,7 @@ test('doctor passes when node, chromium, ports, config, servers, and docs are re
     assert.equal(statusOf(report, 'frontend').status, 'pass');
     assert.match(statusOf(report, 'frontend').detail, /\(404\)/);
     assert.match(statusOf(report, 'docs').detail, /journeys\.md/);
-    assert.match(formatDoctorReport(report), /\[autoqa\] all checks passed/);
+    assert.match(formatDoctorReport(report), /\[ptal\] all checks passed/);
   } finally {
     await closeServer(server);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -228,7 +228,7 @@ test('doctor passes when node, chromium, ports, config, servers, and docs are re
 });
 
 test('doctor fails closed ports, duplicate assignments, old node, and missing docs', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-doctor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-doctor-'));
   const holder = net.createServer();
   try {
     await new Promise((resolve) => holder.listen(0, '127.0.0.1', resolve));
@@ -238,7 +238,7 @@ test('doctor fails closed ports, duplicate assignments, old node, and missing do
       dir,
       baseConfig(dir, { control, slot: busy, driver }, { omitDocs: true }),
     );
-    fs.rmSync(path.join(dir, '.autoqa'), { recursive: true, force: true });
+    fs.rmSync(path.join(dir, '.ptal'), { recursive: true, force: true });
     const report = await runDoctor({
       ...doctorOptions({ nodeVersion: '20.11.0' }),
       configPath,
@@ -249,7 +249,7 @@ test('doctor fails closed ports, duplicate assignments, old node, and missing do
     assert.match(statusOf(report, 'docs').detail, /journeys\.md/);
     assert.match(statusOf(report, 'docs').detail, /by-design\.md/);
     const text = formatDoctorReport(report);
-    assert.match(text, /\[autoqa\] \d+ check\(s\) failed/);
+    assert.match(text, /\[ptal\] \d+ check\(s\) failed/);
 
     const dupPath = writeProject(
       dir,
@@ -266,7 +266,7 @@ test('doctor fails closed ports, duplicate assignments, old node, and missing do
 });
 
 test('attach-mode servers must be reachable; spawned and static targets may be down', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-doctor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-doctor-'));
   const server = http.createServer((req, res) => {
     res.writeHead(500, { 'content-type': 'text/plain' });
     res.end('boom');
@@ -347,7 +347,7 @@ test('attach-mode servers must be reachable; spawned and static targets may be d
 });
 
 test('invalid config fails the run; a missing seed still checks docs', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-doctor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-doctor-'));
   try {
     const missingPath = path.join(dir, 'no-such-config.mjs');
     const missing = await runDoctor({ ...doctorOptions(), configPath: missingPath });
@@ -392,7 +392,7 @@ test('invalid config fails the run; a missing seed still checks docs', async () 
 });
 
 test('--no-browsers skips the chromium launch', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-doctor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-doctor-'));
   try {
     const [control, slot, driver] = await reservePorts(3);
     const configPath = writeProject(dir, baseConfig(dir, { control, slot, driver }));
@@ -416,7 +416,7 @@ test('--no-browsers skips the chromium launch', async () => {
 });
 
 test('start runs doctor and stops before creating a run when a check fails', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-doctor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-doctor-'));
   try {
     const [control, slot, driver] = await reservePorts(3);
     const configPath = writeProject(dir, baseConfig(dir, { control, slot, driver }));
@@ -448,7 +448,7 @@ test('start runs doctor and stops before creating a run when a check fails', asy
     );
     assert.equal(skippedLaunch, false);
     assert.match(skipped.error.message, /preflight checks failed/);
-    assert.match(skipped.lines.join('\n'), /\[autoqa\] doctor/);
+    assert.match(skipped.lines.join('\n'), /\[ptal\] doctor/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -457,7 +457,7 @@ test('start runs doctor and stops before creating a run when a check fails', asy
 test('example basic-web config and docs pass doctor structural checks', async () => {
   const report = await runDoctor({
     ...doctorOptions(),
-    configPath: path.join(root, 'examples/basic-web/autoqa.config.mjs'),
+    configPath: path.join(root, 'examples/basic-web/ptal.config.mjs'),
   });
   assert.equal(statusOf(report, 'config').status, 'pass');
   assert.equal(statusOf(report, 'docs').status, 'pass');
@@ -468,26 +468,26 @@ test('example basic-web config and docs pass doctor structural checks', async ()
 });
 
 test('doctor CLI exits non-zero when a check fails', () => {
-  const missing = path.join(os.tmpdir(), `autoqa-missing-${process.pid}.mjs`);
+  const missing = path.join(os.tmpdir(), `ptal-missing-${process.pid}.mjs`);
   const result = spawnSync(process.execPath, [cli, 'doctor', '--config', missing], {
     cwd: root,
     encoding: 'utf8',
     timeout: 40_000,
   });
   assert.equal(result.status, 1);
-  assert.match(`${result.stdout}`, /\[autoqa\] doctor/);
+  assert.match(`${result.stdout}`, /\[ptal\] doctor/);
   assert.match(`${result.stdout}`, /check\(s\) failed/);
 });
 
 test('start CLI runs doctor and exits non-zero when preflight fails', () => {
-  const missing = path.join(os.tmpdir(), `autoqa-missing-start-${process.pid}.mjs`);
+  const missing = path.join(os.tmpdir(), `ptal-missing-start-${process.pid}.mjs`);
   const result = spawnSync(process.execPath, [cli, 'start', '--config', missing, '--no-browsers'], {
     cwd: root,
     encoding: 'utf8',
     timeout: 20_000,
   });
   assert.equal(result.status, 1);
-  assert.match(`${result.stdout}`, /\[autoqa\] doctor/);
+  assert.match(`${result.stdout}`, /\[ptal\] doctor/);
   assert.match(`${result.stderr}`, /preflight checks failed/);
 });
 
@@ -502,7 +502,7 @@ test('help lists doctor', () => {
 });
 
 test('default chromium probe launches or names the install command', { timeout: 40_000 }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-doctor-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-doctor-'));
   try {
     const missing = path.join(dir, 'missing.mjs');
     const report = await runDoctor({ configPath: missing, nodeVersion: '22.24.0' });

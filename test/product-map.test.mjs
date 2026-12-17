@@ -26,7 +26,7 @@ import {
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const shopRoot = path.join(repoRoot, 'examples/buggy-shop');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
@@ -145,20 +145,20 @@ test('nav cycles, a self-loop, and a multi-user scenario become loops', () => {
 });
 
 test('the example shop map lists planted features, loops, and linked decisions', { timeout: 90000 }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-product-map-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-product-map-'));
   const browser = await chromium.launch({ headless: true });
   try {
     fs.cpSync(shopRoot, dir, { recursive: true });
-    await discover({ configPath: path.join(dir, 'autoqa.config.mjs') });
+    await discover({ configPath: path.join(dir, 'ptal.config.mjs') });
 
-    const runDir = path.join(dir, '.autoqa', 'runs', 'fixture');
+    const runDir = path.join(dir, '.ptal', 'runs', 'fixture');
     const graphDir = path.join(runDir, 'design-review-shots');
     fs.mkdirSync(graphDir, { recursive: true });
     fs.mkdirSync(path.join(dir, 'shots'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'shots', 'stale-count.png'), PNG);
     const nav = {
       version: 1,
-      kind: 'autoqa.nav-graph',
+      kind: 'ptal.nav-graph',
       nodes: [
         { id: 'home', route: '/', entry: true, deadEnd: false, shot: 'shots/stale-count.png' },
         { id: 'fix', route: '/?fix=lift-cta', entry: false, deadEnd: true, shot: 'shots/stale-count.png' },
@@ -170,7 +170,7 @@ test('the example shop map lists planted features, loops, and linked decisions',
       deadEnds: ['fix'],
     };
     fs.writeFileSync(path.join(graphDir, 'nav-graph.json'), `${JSON.stringify(nav, null, 2)}\n`);
-    const spec = JSON.parse(fs.readFileSync(path.join(dir, '.autoqa', 'review.json'), 'utf8'));
+    const spec = JSON.parse(fs.readFileSync(path.join(dir, '.ptal', 'review.json'), 'utf8'));
     const items = [...spec.accept, ...spec.reject];
     fs.writeFileSync(path.join(runDir, 'findings.jsonl'), `${JSON.stringify({
       id: 'F-0001',
@@ -191,7 +191,7 @@ test('the example shop map lists planted features, loops, and linked decisions',
       advocate: null,
     })}\n`);
 
-    const ledger = path.join(dir, '.autoqa', 'decisions.jsonl');
+    const ledger = path.join(dir, '.ptal', 'decisions.jsonl');
     items.forEach((item, index) => {
       const rejecting = spec.reject.includes(item);
       appendDecision(ledger, {
@@ -244,7 +244,7 @@ test('the example shop map lists planted features, loops, and linked decisions',
     assert.ok(stale.findings.some((finding) => finding.id === 'F-0001'));
     assert.ok(stale.screenshots.includes('shots/stale-count.png'));
 
-    const seeded = JSON.parse(fs.readFileSync(path.join(shopRoot, '.autoqa/product-questions.json'), 'utf8')).questions;
+    const seeded = JSON.parse(fs.readFileSync(path.join(shopRoot, '.ptal/product-questions.json'), 'utf8')).questions;
     assert.equal(seeded.length, 5);
     assert.equal(map.questions.length, 5);
     const summary = fs.readFileSync(written.summaryPath, 'utf8');
@@ -336,9 +336,9 @@ test('product-map help is on the CLI and the summary command prints the prose', 
   assert.match(runCli(['help']).stdout, /product-map/);
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(pkg.exports['./product-map'], './src/product-map.mjs');
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   assert.match(skill, /product-summary\.md/);
-  assert.match(skill, /npx autoqa product-map --run-dir <runDir>/);
+  assert.match(skill, /npx ptal product-map --run-dir <runDir>/);
   const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
-  assert.match(cli, /autoqa product-map/);
+  assert.match(cli, /ptal product-map/);
 });

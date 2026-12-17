@@ -27,10 +27,10 @@ import {
 } from '../src/workflow.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-workflow-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-workflow-'));
 }
 
 function runCli(args, cwd) {
@@ -72,7 +72,7 @@ test('workflow contract keeps the artifact chain, the ledger, and separate advoc
     RUN_ARTIFACT_CHAIN.map((artifact) => artifact.file),
     ['app-model.md', 'scenarios.md', 'findings.jsonl', 'timeline.jsonl', 'report.md', 'report.html'],
   );
-  assert.equal(ARTIFACTS.decisions.file, '.autoqa/decisions.jsonl');
+  assert.equal(ARTIFACTS.decisions.file, '.ptal/decisions.jsonl');
   assert.equal(ARTIFACTS.decisions.scope, 'repo');
   assert.equal(ARTIFACTS.decisions.appendOnly, true);
   assert.deepEqual(VERDICTS, ['accept', 'accept-modified', 'reject', 'defer-human', 'needs-evidence']);
@@ -90,8 +90,8 @@ test('workflow contract keeps the artifact chain, the ledger, and separate advoc
   assert.equal(adjudicate.separateSubagent, true);
   assert.equal(advocate.freshContext, true);
   assert.equal(adjudicate.freshContext, true);
-  assert.equal(phasesFor('qa').find((phase) => phase.id === 'execute').skill, 'autoqa-cuj');
-  assert.equal(phasesFor('design').find((phase) => phase.id === 'capture').skill, 'autoqa-design-review');
+  assert.equal(phasesFor('qa').find((phase) => phase.id === 'execute').skill, 'ptal-cuj');
+  assert.equal(phasesFor('design').find((phase) => phase.id === 'capture').skill, 'ptal-design-review');
   assert.equal(phasesFor('qa').some((phase) => phase.id === 'capture'), false);
   assert.equal(phasesFor('design').some((phase) => phase.id === 'timeline'), false);
 });
@@ -99,7 +99,7 @@ test('workflow contract keeps the artifact chain, the ledger, and separate advoc
 test('artifact paths put the ledger in the repo and run files in the run directory', () => {
   const ctx = ctxFor(tempDir());
   assert.equal(artifactPath('app-model', ctx), path.join(ctx.runDir, 'app-model.md'));
-  assert.equal(artifactPath('decisions', ctx), path.join(ctx.repoDir, '.autoqa', 'decisions.jsonl'));
+  assert.equal(artifactPath('decisions', ctx), path.join(ctx.repoDir, '.ptal', 'decisions.jsonl'));
   assert.throws(() => artifactPath('app-model', { repoDir: ctx.repoDir }), /runDir is required/);
   assert.throws(() => artifactPath('decisions', { runDir: ctx.runDir }), /repoDir is required/);
   assert.throws(() => phasesFor('both'), /unknown workflow mode/);
@@ -148,7 +148,7 @@ test('verify sits between execute and findings and is not part of design', () =>
   const next = nextPhase('qa', ctx);
   assert.equal(next.phase.id, 'verify');
   assert.equal(next.phase.role, 'verifier');
-  assert.equal(next.phase.skill, 'autoqa-verify');
+  assert.equal(next.phase.skill, 'ptal-verify');
   assert.equal(next.phase.separateSubagent, true);
   assert.equal(next.phase.freshContext, true);
   assert.equal(next.phase.writesFindings, true);
@@ -204,33 +204,33 @@ test('openRun creates the run directory, reuses current, and refuses a real dire
 });
 
 test('router skill and artifact reference match the workflow contract', () => {
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
-  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/autoqa-cuj/SKILL.md'), 'utf8');
-  const design = fs.readFileSync(path.join(repoRoot, 'skills/autoqa-design-review/SKILL.md'), 'utf8');
-  const reference = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/artifact-contract.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
+  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/ptal-cuj/SKILL.md'), 'utf8');
+  const design = fs.readFileSync(path.join(repoRoot, 'skills/ptal-design-review/SKILL.md'), 'utf8');
+  const reference = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 
-  assert.match(skill, /^name: autoqa$/m);
-  assert.match(skill, /\/autoqa qa/);
-  assert.match(skill, /\/autoqa design/);
+  assert.match(skill, /^name: ptal$/m);
+  assert.match(skill, /\/ptal qa/);
+  assert.match(skill, /\/ptal design/);
   assert.ok(skill.includes(formatModeLine('qa')));
   assert.ok(skill.includes(formatModeLine('design')));
   assert.match(skill, /The advocate and the judge must be separate subagents/);
-  assert.match(skill, /\.autoqa\/decisions\.jsonl/);
+  assert.match(skill, /\.ptal\/decisions\.jsonl/);
   for (const file of RUN_ARTIFACT_CHAIN.map((artifact) => artifact.file)) {
     assert.ok(skill.includes(file), file);
   }
   for (const verdict of VERDICTS) assert.ok(skill.includes(verdict), verdict);
-  assert.match(skill, /autoqa-cuj/);
-  assert.match(skill, /autoqa-verify/);
-  assert.match(skill, /autoqa-design-review/);
+  assert.match(skill, /ptal-cuj/);
+  assert.match(skill, /ptal-verify/);
+  assert.match(skill, /ptal-design-review/);
 
   assert.match(cuj, /not the entry point/i);
-  assert.match(cuj, /\.autoqa\/decisions\.jsonl/);
+  assert.match(cuj, /\.ptal\/decisions\.jsonl/);
   assert.match(cuj, /scenarios\.md/);
   assert.match(design, /not the entry point/i);
   assert.match(design, /separate subagents/i);
-  assert.match(design, /\.autoqa\/decisions\.jsonl/);
+  assert.match(design, /\.ptal\/decisions\.jsonl/);
 
   const blocks = [...reference.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => match[1]);
   const example = JSON.parse(blocks.find((block) => block.includes('"fingerprint"')));
@@ -245,7 +245,7 @@ test('router skill and artifact reference match the workflow contract', () => {
 function writeProject(dir) {
   const workDir = path.join(dir, 'work');
   fs.writeFileSync(
-    path.join(dir, 'autoqa.config.mjs'),
+    path.join(dir, 'ptal.config.mjs'),
     `export default {\n  name: 'wf-test',\n  workDir: ${JSON.stringify(workDir)},\n  target: { frontend: { mode: 'proxy', url: 'http://127.0.0.1:9' } },\n};\n`,
   );
   return workDir;
@@ -283,7 +283,7 @@ test('workflow CLI opens a run, resumes it, and rejects unknown commands', () =>
     const show = runCli(['workflow'], repoRoot);
     assert.equal(show.status, 0, show.stderr);
     assert.ok(show.stdout.includes(formatModeLine('qa')));
-    assert.match(show.stdout, /\.autoqa\/decisions\.jsonl/);
+    assert.match(show.stdout, /\.ptal\/decisions\.jsonl/);
 
     const help = runCli(['workflow', '--help'], repoRoot);
     assert.equal(help.status, 0, help.stderr);

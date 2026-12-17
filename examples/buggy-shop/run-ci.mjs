@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const exampleDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(exampleDir, '../..');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
-const configPath = path.join(exampleDir, 'autoqa.config.mjs');
-const ledgerPath = path.join(exampleDir, '.autoqa', 'decisions.jsonl');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
+const configPath = path.join(exampleDir, 'ptal.config.mjs');
+const ledgerPath = path.join(exampleDir, '.ptal', 'decisions.jsonl');
 
 function run(command, args) {
   return new Promise((resolve) => {
@@ -40,7 +40,7 @@ async function must(command, args) {
   return result;
 }
 
-function autoqa(args) {
+function ptal(args) {
   return must(process.execPath, [cli, ...args]);
 }
 
@@ -49,7 +49,7 @@ async function drive(script, argv) {
 }
 
 function readManifest() {
-  const statePath = path.join(exampleDir, '.autoqa', 'runs', 'state.json');
+  const statePath = path.join(exampleDir, '.ptal', 'runs', 'state.json');
   const state = JSON.parse(fs.readFileSync(statePath, 'utf8'));
   const manifest = JSON.parse(fs.readFileSync(state.manifestPath, 'utf8'));
   const byId = new Map(manifest.slots.map((slot) => [slot.id, slot]));
@@ -94,17 +94,17 @@ const seSteps = [
 ];
 
 async function pipeline({ expectNoNew }) {
-  console.log(`\n=== autoqa start${expectNoNew ? ' (second run)' : ''} ===\n`);
+  console.log(`\n=== ptal start${expectNoNew ? ' (second run)' : ''} ===\n`);
   let started = false;
   try {
-    await autoqa(['start', '--config', configPath, '--fault-preset', 'off', '--skip-seed']);
+    await ptal(['start', '--config', configPath, '--fault-preset', 'off', '--skip-seed']);
     started = true;
     const slots = readManifest();
     console.log('\n=== drive user-primary ===\n');
     for (const step of primarySteps) await drive(slots.get('user-primary').driveScript, step);
 
-    console.log('\n=== autoqa faults fail-next POST /api/checkout html-502 ===\n');
-    await autoqa(['faults', '--config', configPath, 'fail-next', 'POST', '/api/checkout', 'html-502']);
+    console.log('\n=== ptal faults fail-next POST /api/checkout html-502 ===\n');
+    await ptal(['faults', '--config', configPath, 'fail-next', 'POST', '/api/checkout', 'html-502']);
 
     console.log('\n=== drive chaos-network ===\n');
     for (const step of chaosSteps) await drive(slots.get('chaos-network').driveScript, step);
@@ -112,17 +112,17 @@ async function pipeline({ expectNoNew }) {
     console.log('\n=== drive iphone-se ===\n');
     for (const step of seSteps) await drive(slots.get('iphone-se').driveScript, step);
 
-    console.log('\n=== autoqa dedup ===\n');
-    await autoqa(['dedup', '--config', configPath]);
+    console.log('\n=== ptal dedup ===\n');
+    await ptal(['dedup', '--config', configPath]);
 
-    console.log(`\n=== autoqa report${expectNoNew ? ' --expect-no-new' : ''} ===\n`);
+    console.log(`\n=== ptal report${expectNoNew ? ' --expect-no-new' : ''} ===\n`);
     const reportArgs = ['report', '--config', configPath, '--ledger', ledgerPath];
     if (expectNoNew) reportArgs.push('--expect-no-new');
-    await autoqa(reportArgs);
+    await ptal(reportArgs);
   } finally {
     if (started) {
-      console.log('\n=== autoqa stop ===\n');
-      await autoqa(['stop', '--config', configPath]).catch((err) => {
+      console.log('\n=== ptal stop ===\n');
+      await ptal(['stop', '--config', configPath]).catch((err) => {
         console.error(err.message);
       });
     }
@@ -131,7 +131,7 @@ async function pipeline({ expectNoNew }) {
 
 async function main() {
   fs.rmSync(ledgerPath, { force: true });
-  await autoqa(['stop', '--config', configPath]).catch(() => {});
+  await ptal(['stop', '--config', configPath]).catch(() => {});
   await pipeline({ expectNoNew: false });
   await pipeline({ expectNoNew: true });
   const lines = fs.readFileSync(ledgerPath, 'utf8').trim().split('\n').filter(Boolean);

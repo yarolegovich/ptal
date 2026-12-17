@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Generalized AutoQA orchestrator.
+ * Generalized PTAL orchestrator.
  *
- * Loads `autoqa.config.mjs`, runs `doctor` preflight, manages optional backend
+ * Loads `ptal.config.mjs`, runs `doctor` preflight, manages optional backend
  * & frontend startup (or attaches to already-running URLs), runs optional
  * persona seeding, launches the multi-origin fault-injection proxy cluster,
  * starts isolated per-slot Playwright browser drivers, and provides status,
@@ -26,6 +26,8 @@ import {
   DEFAULT_CONFIG_FILE,
   DIRECT_MODE_PRODUCTION_WARNING,
   directModeAdvisory,
+  docsPath,
+  envWithLegacyFallback,
   loadConfig,
   materializeStorageState,
   resolveSeedFn,
@@ -350,7 +352,7 @@ function startupFailure(message, logPath) {
 
 function rollbackStartup(stateFile, groups, err) {
   if (typeof err?.logPath === 'string' && err.logPath) {
-    console.error(`[autoqa] failing log: ${err.logPath}`);
+    console.error(`[ptal] failing log: ${err.logPath}`);
   }
   releaseStartupProcesses(stateFile, groups);
 }
@@ -487,7 +489,7 @@ export const INIT_PERSONAS_TEMPLATE = `export function defaultSlots() {
     {
       id: 'user-primary',
       port: 8101,
-      email: 'user1@autoqa.local',
+      email: 'user1@ptal.local',
       role: 'standard',
       seeded: false,
       faultInjected: false,
@@ -496,7 +498,7 @@ export const INIT_PERSONAS_TEMPLATE = `export function defaultSlots() {
     {
       id: 'user-power',
       port: 8102,
-      email: 'power@autoqa.local',
+      email: 'power@ptal.local',
       role: 'power',
       seeded: false,
       faultInjected: false,
@@ -505,7 +507,7 @@ export const INIT_PERSONAS_TEMPLATE = `export function defaultSlots() {
     {
       id: 'chaos-network',
       port: 8199,
-      email: 'chaos@autoqa.local',
+      email: 'chaos@ptal.local',
       role: 'standard',
       seeded: false,
       faultInjected: true,
@@ -534,16 +536,16 @@ export async function cmdInit(args = []) {
 
   const files = [
     {
-      rel: 'autoqa.config.mjs',
+      rel: 'ptal.config.mjs',
       content: `export default {
   name: ${JSON.stringify(appName)},
   target: {
     // Deployed site (direct mode, no proxy). Replace the backend/frontend block with:
     //   target: { url: 'https://staging.example.com' }
-    // Each slot gets its own Playwright context. Auth is storageState: './.autoqa/auth/<slot>.json'.
+    // Each slot gets its own Playwright context. Auth is storageState: './.ptal/auth/<slot>.json'.
     // Slots with faultInjected: true apply presets and fail-next in the browser, including cross-origin APIs.
     // ${DIRECT_MODE_PRODUCTION_WARNING}
-    // Local mode below attaches to an already-running backend, or add \`cmd\` to have AutoQA start it:
+    // Local mode below attaches to an already-running backend, or add \`cmd\` to have PTAL start it:
     backend: {
       url: 'http://127.0.0.1:8080',
       health: '/healthz',
@@ -580,7 +582,7 @@ export async function cmdInit(args = []) {
   budget: {
     preset: 'deep',
   },
-  // autoqa findings merge. P0 is the most severe. P2 filters only P2; null disables that gate.
+  // ptal findings merge. P0 is the most severe. P2 filters only P2; null disables that gate.
   // Reason codes: by-design, graceful-fault, nitpick, edge-case, no-evidence.
   filter: {
     minEvidence: 1,
@@ -588,21 +590,21 @@ export async function cmdInit(args = []) {
     edgeCaseMaxSeverity: 'P2',
     checkEvidenceFiles: true,
   },
-  slots: './.autoqa/personas.mjs',
+  slots: './.ptal/personas.mjs',
   docs: {
-    journeys: './.autoqa/journeys.md',
-    byDesign: './.autoqa/by-design.md',
-    brandRubric: './.autoqa/brand-rubric.md',
+    journeys: './.ptal/journeys.md',
+    byDesign: './.ptal/by-design.md',
+    brandRubric: './.ptal/brand-rubric.md',
   },
 };
 `,
     },
     {
-      rel: '.autoqa/personas.mjs',
+      rel: '.ptal/personas.mjs',
       content: INIT_PERSONAS_TEMPLATE,
     },
     {
-      rel: '.autoqa/by-design.md',
+      rel: '.ptal/by-design.md',
       content: `# Intentional "By Design" Behaviors & Exclusions
 
 List deliberate product choices and test-environment limitations here so QA and
@@ -617,11 +619,11 @@ Design Review agents filter them out instead of filing false positives.
 `,
     },
     {
-      rel: '.autoqa/brand-rubric.md',
+      rel: '.ptal/brand-rubric.md',
       content: BRAND_RUBRIC_TEMPLATE,
     },
     {
-      rel: '.autoqa/journeys.md',
+      rel: '.ptal/journeys.md',
       content: INIT_JOURNEYS_TEMPLATE,
     },
   ];
@@ -643,7 +645,7 @@ Design Review agents filter them out instead of filing false positives.
   if (ledger.created) created.push(ledger.file);
   else skipped.push(ledger.file);
 
-  console.log('[autoqa] init complete');
+  console.log('[ptal] init complete');
   for (const p of created) console.log(`  created: ${p}`);
   for (const p of skipped) console.log(`  skipped (exists): ${p}`);
 }
@@ -652,7 +654,7 @@ function beginRun(config, args) {
   fs.mkdirSync(config.workDir, { recursive: true });
   const stateFile = path.join(config.workDir, 'state.json');
   if (stopRunning(stateFile)) {
-    console.log('[autoqa] stopped previous running instance');
+    console.log('[ptal] stopped previous running instance');
   }
 
   const runId = new Date().toISOString().replace(/[:.]/g, '-');
@@ -667,11 +669,11 @@ function beginRun(config, args) {
 function activateBudget(config, args, allSlots, runDir, startedAt) {
   const applied = applyRunBudget(config, args, allSlots, { runDir, startedAt });
   console.log(
-    `[autoqa] budget ${applied.budget.preset}: ${applied.budget.maxSubagents} subagents, ${applied.budget.screenshotsPerSlot} screenshots/slot, wall clock ${applied.budget.wallClockMs}ms, advocate >= ${applied.budget.advocateMinSeverity} (${applied.budget.maxAdvocateCalls} calls)`,
+    `[ptal] budget ${applied.budget.preset}: ${applied.budget.maxSubagents} subagents, ${applied.budget.screenshotsPerSlot} screenshots/slot, wall clock ${applied.budget.wallClockMs}ms, advocate >= ${applied.budget.advocateMinSeverity} (${applied.budget.maxAdvocateCalls} calls)`,
   );
   if (applied.dropped.length) {
     console.log(
-      `[autoqa] budget dropped slots over the subagent cap: ${applied.dropped.map((slot) => slot.id).join(', ')}`,
+      `[ptal] budget dropped slots over the subagent cap: ${applied.dropped.map((slot) => slot.id).join(', ')}`,
     );
   }
   return applied;
@@ -689,7 +691,7 @@ function assertBudgetOpen(applied) {
 async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) {
   const targetUrl = config.target.url;
   for (const line of directModeAdvisory(targetUrl)) {
-    console.log(`[autoqa] warning: ${line}`);
+    console.log(`[ptal] warning: ${line}`);
   }
 
   const faultPreset = getArg(args, '--fault-preset', 'off');
@@ -712,7 +714,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
   let startupCommitted = false;
 
   try {
-    console.log(`[autoqa] direct mode target: ${targetUrl}`);
+    console.log(`[ptal] direct mode target: ${targetUrl}`);
     const ready = await waitForHttp(targetUrl, config.target.readyTimeoutMs, true);
     if (!ready) {
       throw new Error(
@@ -732,10 +734,10 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     const faultSlots = slots.filter((s) => s.faultInjected);
     if (faultSlots.length) {
       console.log(
-        `[autoqa] in-browser faults on ${faultSlots.map((s) => s.id).join(', ')} (preset ${faultPreset}). Cross-origin API calls are included.`,
+        `[ptal] in-browser faults on ${faultSlots.map((s) => s.id).join(', ')} (preset ${faultPreset}). Cross-origin API calls are included.`,
       );
     } else {
-      console.log('[autoqa] no fault-injected slots in direct mode; fault presets are not applied to browsers.');
+      console.log('[ptal] no fault-injected slots in direct mode; fault presets are not applied to browsers.');
     }
 
     const storageStatePaths = new Map();
@@ -749,9 +751,9 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     const seedFn = await resolveSeedFn(config);
     if (seedFn && !skipSeed) {
       console.log(
-        `[autoqa] warning: running the seed hook against ${targetUrl}. ${DIRECT_MODE_PRODUCTION_WARNING}`,
+        `[ptal] warning: running the seed hook against ${targetUrl}. ${DIRECT_MODE_PRODUCTION_WARNING}`,
       );
-      console.log('[autoqa] running seed hook...');
+      console.log('[ptal] running seed hook...');
       seedSummary = await seedFn(slots, {
         config,
         backendUrl: targetUrl,
@@ -818,7 +820,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     faultChild.unref();
     fs.closeSync(faultLogFd);
     faultControlPid = faultChild.pid;
-    if (!(await waitForSpawnedHttp(`${controlUrl}/_autoqa/status`, 15_000, false, faultChild))) {
+    if (!(await waitForSpawnedHttp(`${controlUrl}/_ptal/status`, 15_000, false, faultChild))) {
       faultControlGroupPids = captureGroupPids(faultControlPid);
       throw startupFailure(
         `Direct-mode fault control did not start. Check ${faultControlLogPath}`,
@@ -863,7 +865,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     assertBudgetOpen(budgeted);
     if (withBrowsers) {
       console.log(
-        `[autoqa] starting ${slots.length} isolated browser context(s) (${viewport}, ${locale}, ${colorScheme})...`,
+        `[ptal] starting ${slots.length} isolated browser context(s) (${viewport}, ${locale}, ${colorScheme})...`,
       );
       try {
         state.drivers = await startDrivers(slots, {
@@ -909,14 +911,14 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     };
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
-    console.log(`\n[autoqa] environment ready (${config.name}) [direct]`);
+    console.log(`\n[ptal] environment ready (${config.name}) [direct]`);
     console.log(`  Run dir:  ${runDir}`);
     console.log(`  Target:   ${targetUrl}`);
     console.log('  Proxy:    none (separate Playwright context per slot)');
     console.log(
       `  Faults:   ${faultsActive ? `in-browser (${faultPreset}), including cross-origin APIs` : 'not applied (no fault-injected slots)'}`,
     );
-    console.log(`  Control:  ${controlUrl}/_autoqa/faults`);
+    console.log(`  Control:  ${controlUrl}/_ptal/faults`);
     console.log(`  Sync log: ${scenarioLogPath}`);
     console.log(`  Manifest: ${manifestPath}`);
     console.log('\n  Isolated slots:');
@@ -928,7 +930,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
       if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
     }
     console.log('');
-    console.log(`[autoqa] warning: ${DIRECT_MODE_PRODUCTION_WARNING}`);
+    console.log(`[ptal] warning: ${DIRECT_MODE_PRODUCTION_WARNING}`);
     startupCommitted = true;
   } catch (err) {
     if (!startupCommitted) {
@@ -951,7 +953,7 @@ export async function cmdStart(args = [], hooks = {}) {
     const existing = await loadConfig(configPathArg || undefined);
     const previousState = path.join(existing.workDir, 'state.json');
     if (stopRunning(previousState)) {
-      console.log('[autoqa] stopped previous running instance');
+      console.log('[ptal] stopped previous running instance');
     }
   } catch {
     // Doctor reports an invalid or missing config below.
@@ -976,7 +978,7 @@ export async function cmdStart(args = [], hooks = {}) {
   let slots = report.slots;
   const startedAt = new Date();
   budgetFlagsFromArgs(args);
-  const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'autoqa.config.mjs');
+  const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'ptal.config.mjs');
 
   if (config.target.mode === 'direct') {
     await startDirect(config, args, slots, resolvedConfigPath, { ...hooks, startedAt });
@@ -1022,7 +1024,7 @@ export async function cmdStart(args = [], hooks = {}) {
     // 1. Backend: spawn if cmd configured, else verify running URL.
     if (config.target.backend) {
       if (config.target.backend.cmd) {
-        console.log(`[autoqa] starting backend: ${config.target.backend.cmd}`);
+        console.log(`[ptal] starting backend: ${config.target.backend.cmd}`);
         backendChild = spawnShellProcess(config.target.backend.cmd, {
           cwd: config.target.backend.cwd,
           env: config.target.backend.env,
@@ -1047,7 +1049,7 @@ export async function cmdStart(args = [], hooks = {}) {
     if (config.target.frontend.mode === 'static') {
       const indexHtml = path.join(config.target.frontend.dir, 'index.html');
       if (config.target.frontend.buildCmd && (rebuild || !fs.existsSync(indexHtml))) {
-        console.log(`[autoqa] building frontend: ${config.target.frontend.buildCmd}`);
+        console.log(`[ptal] building frontend: ${config.target.frontend.buildCmd}`);
         execSync(config.target.frontend.buildCmd, {
           cwd: config.target.frontend.buildCwd,
           env: { ...process.env, ...config.target.frontend.buildEnv },
@@ -1059,7 +1061,7 @@ export async function cmdStart(args = [], hooks = {}) {
       }
     } else if (config.target.frontend.mode === 'proxy') {
       if (config.target.frontend.cmd) {
-        console.log(`[autoqa] starting frontend dev server: ${config.target.frontend.cmd}`);
+        console.log(`[ptal] starting frontend dev server: ${config.target.frontend.cmd}`);
         frontendChild = spawnShellProcess(config.target.frontend.cmd, {
           cwd: config.target.frontend.cwd,
           env: config.target.frontend.env,
@@ -1087,7 +1089,7 @@ export async function cmdStart(args = [], hooks = {}) {
     let seedSummary = null;
     const seedFn = await resolveSeedFn(config);
     if (seedFn && !skipSeed) {
-      console.log('[autoqa] running seed hook...');
+      console.log('[ptal] running seed hook...');
       seedSummary = await seedFn(slots, { config, backendUrl, runDir });
     }
 
@@ -1133,9 +1135,9 @@ export async function cmdStart(args = [], hooks = {}) {
     fs.closeSync(proxyLogFd);
     proxyPid = proxyChild.pid;
 
-    if (!(await waitForSpawnedHttp(`${controlUrl}/_autoqa/status`, 15_000, false, proxyChild))) {
+    if (!(await waitForSpawnedHttp(`${controlUrl}/_ptal/status`, 15_000, false, proxyChild))) {
       proxyGroupPids = captureGroupPids(proxyPid);
-      throw startupFailure(`AutoQA proxy cluster did not start. Check ${proxyLogPath}`, proxyLogPath);
+      throw startupFailure(`PTAL proxy cluster did not start. Check ${proxyLogPath}`, proxyLogPath);
     }
     proxyGroupPids = captureGroupPids(proxyPid);
 
@@ -1170,7 +1172,7 @@ export async function cmdStart(args = [], hooks = {}) {
     // 5. Start one isolated Playwright browser driver per slot.
     assertBudgetOpen(budgeted);
     if (withBrowsers) {
-      console.log(`[autoqa] starting ${slots.length} headless browser(s) (${viewport}, ${locale}, ${colorScheme})...`);
+      console.log(`[ptal] starting ${slots.length} headless browser(s) (${viewport}, ${locale}, ${colorScheme})...`);
       try {
         state.drivers = await startDrivers(slots, {
           runDir,
@@ -1210,11 +1212,11 @@ export async function cmdStart(args = [], hooks = {}) {
     };
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
-    console.log(`\n[autoqa] environment ready (${config.name})`);
+    console.log(`\n[ptal] environment ready (${config.name})`);
     console.log(`  Run dir:  ${runDir}`);
     if (backendUrl) console.log(`  Backend:  ${backendUrl}`);
     console.log(`  Frontend: ${config.target.frontend.mode} (${config.target.frontend.dir || config.target.frontend.url})`);
-    console.log(`  Control:  ${controlUrl}/_autoqa/status`);
+    console.log(`  Control:  ${controlUrl}/_ptal/status`);
     console.log(`  Sync log: ${scenarioLogPath}`);
     console.log(`  Manifest: ${manifestPath}`);
     console.log('\n  Isolated Slots:');
@@ -1251,7 +1253,7 @@ async function resolveStateFile(args) {
 export async function cmdStatus(args = []) {
   const { stateFile } = await resolveStateFile(args);
   if (!fs.existsSync(stateFile)) {
-    console.log('[autoqa] not running (no state file)');
+    console.log('[ptal] not running (no state file)');
     process.exit(1);
   }
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
@@ -1267,7 +1269,7 @@ export async function cmdStatus(args = []) {
     let liveStatus = null;
     if (controlAlive && state.controlUrl) {
       try {
-        const r = await fetch(`${state.controlUrl}/_autoqa/status`);
+        const r = await fetch(`${state.controlUrl}/_ptal/status`);
         if (r.ok) liveStatus = await r.json();
       } catch {
         // ignore
@@ -1302,7 +1304,7 @@ export async function cmdStatus(args = []) {
   let liveStatus = null;
   if (proxyAlive) {
     try {
-      const r = await fetch(`${state.controlUrl}/_autoqa/status`);
+      const r = await fetch(`${state.controlUrl}/_ptal/status`);
       if (r.ok) liveStatus = await r.json();
     } catch {
       // ignore
@@ -1333,13 +1335,13 @@ export async function cmdStatus(args = []) {
 }
 
 export async function cmdFaults(args = []) {
-  let controlUrl = process.env.AUTOQA_CONTROL_URL || '';
+  let controlUrl = envWithLegacyFallback('PTAL_CONTROL_URL', 'AUTOQA_CONTROL_URL') || '';
   let loaded = null;
   try {
     loaded = await resolveStateFile(args);
   } catch {
     if (!controlUrl) {
-      controlUrl = `http://127.0.0.1:${process.env.AUTOQA_CONTROL_PORT || 8100}`;
+      controlUrl = `http://127.0.0.1:${envWithLegacyFallback('PTAL_CONTROL_PORT', 'AUTOQA_CONTROL_PORT') || 8100}`;
     }
   }
   if (loaded) {
@@ -1364,7 +1366,7 @@ export async function cmdFaults(args = []) {
     }
   }
   if (!controlUrl) {
-    controlUrl = `http://127.0.0.1:${process.env.AUTOQA_CONTROL_PORT || 8100}`;
+    controlUrl = `http://127.0.0.1:${envWithLegacyFallback('PTAL_CONTROL_PORT', 'AUTOQA_CONTROL_PORT') || 8100}`;
   }
 
   // Filter out --config <val> from positional fault args.
@@ -1379,7 +1381,7 @@ export async function cmdFaults(args = []) {
 
   const sub = filtered[0] || 'status';
   if (sub === 'status') {
-    const r = await fetch(`${controlUrl}/_autoqa/faults`);
+    const r = await fetch(`${controlUrl}/_ptal/faults`);
     console.log(await r.text());
     if (!r.ok) process.exit(1);
     return;
@@ -1416,7 +1418,7 @@ export async function cmdFaults(args = []) {
     if (hasFlag(filtered, '--html')) body.html = true;
   }
 
-  const r = await fetch(`${controlUrl}/_autoqa/faults`, {
+  const r = await fetch(`${controlUrl}/_ptal/faults`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -1446,7 +1448,7 @@ export async function cmdLogs(args = []) {
   const tail = Number(getArg(args, '--tail', '80'));
   if (state?.mode === 'direct' || (!state && config.target.mode === 'direct')) {
     const targetUrl = state?.targetUrl || config.target.url;
-    console.log(`[autoqa] direct mode has no backend log and no fault proxy log. Target: ${targetUrl}`);
+    console.log(`[ptal] direct mode has no backend log and no fault proxy log. Target: ${targetUrl}`);
     const faultsLog = state?.faultsLogPath || path.join(runDir, 'faults.jsonl');
     if (fs.existsSync(faultsLog)) {
       const flines = fs.readFileSync(faultsLog, 'utf8').trim().split('\n').filter(Boolean);
@@ -1506,7 +1508,7 @@ export async function cmdDedup(args = []) {
   const { runDir, threshold } = await resolveRunDir(args);
   const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
   const result = curateScreenshots({ inputDir: runDir, outputDir: outDir, threshold });
-  console.log('[autoqa] screenshot curation complete');
+  console.log('[ptal] screenshot curation complete');
   console.log(`  Scanned:    ${result.totalScanned}`);
   console.log(`  Unique:     ${result.uniqueCount}`);
   console.log(`  Duplicates: ${result.duplicateCount}`);
@@ -1518,7 +1520,7 @@ export async function cmdGraph(args = []) {
   const { runDir, threshold } = await resolveRunDir(args);
   const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
   const graph = buildNavGraph({ inputDir: runDir, outputDir: outDir, threshold });
-  console.log('[autoqa] navigation graph written');
+  console.log('[ptal] navigation graph written');
   console.log(`  Nodes:      ${graph.nodeCount}`);
   console.log(`  Edges:      ${graph.edgeCount}`);
   console.log(`  Connected:  ${graph.connected ? 'yes' : 'no'}`);
@@ -1539,7 +1541,7 @@ async function resolveDesignLedger(args) {
   const configPath = configArg ? path.resolve(configArg) : path.resolve(DEFAULT_CONFIG_FILE);
   if (!fs.existsSync(configPath)) return null;
   const config = await loadConfig(configArg || undefined);
-  const candidate = path.join(config.baseDir, '.autoqa', 'decisions.jsonl');
+  const candidate = docsPath(config.baseDir, 'decisions.jsonl');
   return fs.existsSync(candidate) ? candidate : null;
 }
 
@@ -1562,7 +1564,7 @@ async function writeDesignReviewPage(args, runDir, outDir) {
     ledgerPath: await resolveDesignLedger(args),
     candidatesPath: resolveDesignCandidates(args, runDir),
   });
-  console.log('[autoqa] design review html written');
+  console.log('[ptal] design review html written');
   console.log(`  Page:          ${written.htmlPath}`);
   console.log(`  Screens:       ${written.model.counts.screens}`);
   console.log(`  Findings:      ${written.model.counts.findings}`);
@@ -1579,7 +1581,7 @@ export async function cmdDesignReview(args = []) {
     const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
     if (!fs.existsSync(findingsPath)) throw new Error(`design findings not found: ${findingsPath}`);
     if (!fs.existsSync(graphPath)) {
-      throw new Error(`navigation graph not found: ${graphPath}. Run autoqa graph first.`);
+      throw new Error(`navigation graph not found: ${graphPath}. Run ptal graph first.`);
     }
     const doc = readDesignJson(findingsPath, 'design findings');
     const graph = readDesignJson(graphPath, 'navigation graph');
@@ -1591,10 +1593,10 @@ export async function cmdDesignReview(args = []) {
       const tactical = next.findings.filter((finding) => finding.tier === 'tactical').length;
       const radical = next.findings.filter((finding) => finding.tier === 'radical').length;
       const regressions = next.findings.reduce((sum, finding) => sum + (finding.regressions?.length || 0), 0);
-      console.log(`[autoqa] design captures ok (${tactical} before/after pairs, ${radical} mockups, ${regressions} regressions)`);
+      console.log(`[ptal] design captures ok (${tactical} before/after pairs, ${radical} mockups, ${regressions} regressions)`);
     } else {
       const count = Array.isArray(doc.findings) ? doc.findings.length : 0;
-      console.log(`[autoqa] design findings ok (${count} items)`);
+      console.log(`[ptal] design findings ok (${count} items)`);
     }
     if (wantHtml) await writeDesignReviewPage(args, runDir, outDir);
     return;
@@ -1612,7 +1614,7 @@ export async function cmdDesignReview(args = []) {
   const written = writeDesignReview(graph, { outputDir: outDir });
   const tactical = written.doc.findings.filter((finding) => finding.tier === 'tactical').length;
   const radical = written.doc.findings.filter((finding) => finding.tier === 'radical').length;
-  console.log('[autoqa] design review written');
+  console.log('[ptal] design review written');
   console.log(`  Tactical:    ${tactical}`);
   console.log(`  Radical:     ${radical}`);
   console.log(`  Findings:    ${written.findingsPath}`);
@@ -1630,5 +1632,5 @@ export async function cmdStop(args = []) {
     }
   }
   const stopped = stopRunning(stateFile);
-  console.log(stopped ? `[autoqa] stopped harness (artifacts preserved at ${runDir})` : '[autoqa] harness was not running');
+  console.log(stopped ? `[ptal] stopped harness (artifacts preserved at ${runDir})` : '[ptal] harness was not running');
 }

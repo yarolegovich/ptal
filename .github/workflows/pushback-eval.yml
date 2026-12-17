@@ -14,11 +14,11 @@ on:
       - 'src/pushback-eval.mjs'
       - 'src/decisions.mjs'
       - 'src/findings.mjs'
-      - 'examples/buggy-shop/.autoqa/**'
+      - 'examples/buggy-shop/.ptal/**'
       - 'test/pushback-eval.test.mjs'
       - '.github/workflows/pushback-eval.yml'
       - 'package.json'
-      - 'bin/autoqa.mjs'
+      - 'bin/ptal.mjs'
   pull_request:
     paths:
       - 'skills/**'
@@ -28,11 +28,11 @@ on:
       - 'src/pushback-eval.mjs'
       - 'src/decisions.mjs'
       - 'src/findings.mjs'
-      - 'examples/buggy-shop/.autoqa/**'
+      - 'examples/buggy-shop/.ptal/**'
       - 'test/pushback-eval.test.mjs'
       - '.github/workflows/pushback-eval.yml'
       - 'package.json'
-      - 'bin/autoqa.mjs'
+      - 'bin/ptal.mjs'
 
 jobs:
   scorecard:

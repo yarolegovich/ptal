@@ -29,7 +29,7 @@ import { normalizeFinding } from '../src/findings.mjs';
 import { advocateDecision, BUDGET_PRESETS, isRadicalFinding } from '../src/budget.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 
 function crc32(buf) {
   let c = 0xffffffff;
@@ -207,7 +207,7 @@ function tasteFinding(overrides = {}) {
 }
 
 test('the example run yields at least one tactical and one radical finding, each tied to graph nodes', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-design-example-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-example-'));
   try {
     writeExampleRun(runDir);
     const graph = buildNavGraph({ inputDir: runDir });
@@ -311,7 +311,7 @@ test('the example run yields at least one tactical and one radical finding, each
 });
 
 test('an unreachable screen is a radical information-architecture finding', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-design-orphan-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-orphan-'));
   try {
     writeExampleRun(runDir, { orphan: true });
     const graph = buildNavGraph({ inputDir: runDir });
@@ -332,7 +332,7 @@ test('an unreachable screen is a radical information-architecture finding', () =
 });
 
 test('layout audit warnings become tactical findings on that screen', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-design-audit-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-audit-'));
   try {
     writeExampleRun(runDir);
     const graph = buildNavGraph({ inputDir: runDir });
@@ -381,7 +381,7 @@ test('a single screen and an empty graph produce no findings and a one-page asse
   assert.match(assessment, /0 tactical items and 0 radical items/);
   assert.ok(countAssessmentWords(assessment) <= ASSESSMENT_WORD_LIMIT);
 
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-design-empty-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-empty-'));
   try {
     const graph = buildNavGraph({ inputDir: runDir });
     const doc = reviewDesignGraph(graph);
@@ -478,8 +478,8 @@ test('a long review still fits on one page', () => {
   assert.equal(text.includes('UNIQUEEND'), false);
 });
 
-test('autoqa design-review writes the example findings and rejects an invalid file', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-design-cli-'));
+test('ptal design-review writes the example findings and rejects an invalid file', () => {
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-cli-'));
   try {
     writeExampleRun(runDir);
     const result = spawnSync(process.execPath, [cli, 'design-review', '--run-dir', runDir], {
@@ -523,7 +523,7 @@ test('autoqa design-review writes the example findings and rejects an invalid fi
 
 test('writeDesignReview round-trips the assessment and the findings file', () => {
   const graph = {
-    outputDir: fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-design-write-')),
+    outputDir: fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-write-')),
     nodes: [
       { id: 'home', route: '/', entry: true, deadEnd: false },
       { id: 'cart', route: '/cart', entry: false, deadEnd: true },
@@ -547,16 +547,16 @@ test('writeDesignReview round-trips the assessment and the findings file', () =>
 });
 
 test('the design-review skill, contract, and CLI describe tactical and radical findings', () => {
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa-design-review/SKILL.md'), 'utf8');
-  const router = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
-  const contract = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/artifact-contract.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal-design-review/SKILL.md'), 'utf8');
+  const router = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
+  const contract = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8');
   const cliDoc = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
   const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 
   assert.match(skill, /not the entry point/i);
   assert.match(skill, /separate subagents/i);
-  assert.match(skill, /\.autoqa\/decisions\.jsonl/);
+  assert.match(skill, /\.ptal\/decisions\.jsonl/);
   assert.match(skill, /surprise/);
   assert.match(skill, /consistency/);
   assert.match(skill, /ergonomics/);
@@ -597,7 +597,7 @@ test('the design-review skill, contract, and CLI describe tactical and radical f
   assert.match(router, /defer-human/);
   assert.match(contract, /design-findings\.json/);
   assert.match(contract, /direction/);
-  assert.match(cliDoc, /autoqa design-review/);
+  assert.match(cliDoc, /ptal design-review/);
   assert.match(cliDoc, /design-findings\.json/);
   assert.match(readme, /design-findings\.json/);
   assert.equal(pkg.exports['./design-review'], './src/design-review.mjs');
@@ -635,7 +635,7 @@ function writeProposalShot(runDir, slot, name, fields) {
 }
 
 test('tactical captures pair on the same route and viewport, and radical captures need a mockup', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-captures-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-captures-'));
   const outDir = path.join(runDir, 'design-review-shots');
   fs.mkdirSync(outDir, { recursive: true });
   const beforePng = writeProposalShot(runDir, 'user-primary', 'cart', {
@@ -751,8 +751,8 @@ test('tactical captures pair on the same route and viewport, and radical capture
   fs.rmSync(runDir, { recursive: true, force: true });
 });
 
-test('autoqa design-review --captures records every example pair and ignores proposal shots in the graph', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-captures-cli-'));
+test('ptal design-review --captures records every example pair and ignores proposal shots in the graph', () => {
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-captures-cli-'));
   try {
     writeExampleRun(runDir);
     const written = spawnSync(process.execPath, [cli, 'design-review', '--run-dir', runDir], {

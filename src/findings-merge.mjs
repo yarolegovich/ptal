@@ -1,7 +1,7 @@
 /**
  * Merge duplicate candidate findings and apply the filter gate.
  *
- * `autoqa findings merge` clusters candidates by route, component, and error
+ * `ptal findings merge` clusters candidates by route, component, and error
  * signature, then keeps one finding that lists every affected slot. The
  * orchestrator is the LLM pass: `--dry-run` shows the proposal, and `--confirm`
  * replaces clusters or the gate. Filtered clusters are suppressed, recorded in
@@ -13,7 +13,7 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DEFAULT_CONFIG_FILE, DEFAULT_FILTER_CONFIG, loadConfig, resolveSlots } from './config.mjs';
+import { DEFAULT_CONFIG_FILE, DEFAULT_FILTER_CONFIG, docsPath, loadConfig, resolveSlots } from './config.mjs';
 import {
   FINDINGS_FILE,
   findingsFile,
@@ -35,10 +35,10 @@ const AESTHETIC = /\b(colou?rs?|fonts?|padding|margins?|spacing|alignment|kernin
 const USABILITY = /\b(cannot|can't|blocked|blocks|blocking|mis-tap|mistap|data loss|crash|crashed|unreachable|impossible|obscur\w*|overlap\w*|clipped|unreadable|untappable)\b/i;
 const EDGE = /\b(edge case|edge-case|empty state|maximum length|max length|single character|off-screen|rare path)\b/i;
 
-const HELP = `autoqa findings merge — cluster candidates and apply the filter gate
+const HELP = `ptal findings merge — cluster candidates and apply the filter gate
 
 Usage:
-  autoqa findings merge [--run-dir <dir>] [--config <path>] [--dir <path>]
+  ptal findings merge [--run-dir <dir>] [--config <path>] [--dir <path>]
                         [--ledger <path>] [--by-design <path>] [--confirm <file>]
                         [--fault-slot <id>] [--dry-run] [--json]
 
@@ -58,11 +58,11 @@ When filters is present, it is the whole gate (an empty list keeps every cluster
 When it is omitted, the deterministic gate runs.
 
 Reason codes, shared with the ledger: ${FILTER_REASONS.join(', ')}.
-Thresholds live in autoqa.config.mjs under filter (minEvidence, nitpickMaxSeverity,
+Thresholds live in ptal.config.mjs under filter (minEvidence, nitpickMaxSeverity,
 edgeCaseMaxSeverity). A ceiling of P2 filters only P2. null disables that reason.
 
 Each filtered cluster is rewritten as status suppressed. filtered.jsonl is the
-audit trail. A lightweight reject is appended to .autoqa/decisions.jsonl with
+audit trail. A lightweight reject is appended to .ptal/decisions.jsonl with
 decided_by ${FILTER_ACTOR}. Earlier ledger lines are not rewritten. A human
 decision (decided_by human:...) is left in place and the cluster stays a candidate
 for ledger-match, which runs after merge.
@@ -167,7 +167,7 @@ export function matchByDesign(members, byDesignText) {
     if (!trimmed || trimmed.startsWith('#')) continue;
     const bullet = trimmed.replace(/^[-*]\s+/, '').trim();
     if (!bullet) continue;
-    for (const match of bullet.matchAll(/autoqa-intentional:\s*([A-Za-z0-9][\w.-]*)/gi)) {
+    for (const match of bullet.matchAll(/ptal-intentional:\s*([A-Za-z0-9][\w.-]*)/gi)) {
       if (hay.includes(match[1].toLowerCase())) return { bullet };
     }
     for (const match of bullet.matchAll(/`([^`]{6,})`/g)) {
@@ -686,7 +686,7 @@ function currentRunDir(workDir) {
 async function resolveRunDir(flags, config) {
   if (flags['run-dir']) return path.resolve(flags['run-dir']);
   const runDir = config ? currentRunDir(config.workDir) : null;
-  if (!runDir) throw new Error('no run directory. Pass --run-dir or run autoqa workflow open');
+  if (!runDir) throw new Error('no run directory. Pass --run-dir or run ptal workflow open');
   return runDir;
 }
 
@@ -839,21 +839,21 @@ function summaryOf(result, { dryRun }) {
 }
 
 function printSummary(summary, { filteredPath, ledgerFile }) {
-  const prefix = summary.dryRun ? '[autoqa] dry-run:' : '[autoqa]';
+  const prefix = summary.dryRun ? '[ptal] dry-run:' : '[ptal]';
   console.log(`${prefix} findings merge: ${summary.candidates} candidates, ${summary.kept.length} kept, ${summary.filtered.length} filtered`);
   for (const cluster of summary.clusters) {
     if (cluster.filter) {
-      console.log(`[autoqa] filtered ${cluster.keep} ${cluster.filter.reason} -> ${cluster.filter.decision_ref} slots ${cluster.slots.join(', ')}`);
+      console.log(`[ptal] filtered ${cluster.keep} ${cluster.filter.reason} -> ${cluster.filter.decision_ref} slots ${cluster.slots.join(', ')}`);
     } else if (cluster.ids.length > 1) {
-      console.log(`[autoqa] collapsed ${cluster.ids.join(', ')} -> ${cluster.keep} slots ${cluster.slots.join(', ')}`);
+      console.log(`[ptal] collapsed ${cluster.ids.join(', ')} -> ${cluster.keep} slots ${cluster.slots.join(', ')}`);
     }
     if (cluster.held_for_human) {
-      console.log(`[autoqa] held ${cluster.keep} for human decision ${cluster.held_for_human}`);
+      console.log(`[ptal] held ${cluster.keep} for human decision ${cluster.held_for_human}`);
     }
   }
   if (!summary.dryRun) {
-    console.log(`[autoqa] filtered.jsonl: ${filteredPath}`);
-    if (ledgerFile) console.log(`[autoqa] ledger: ${ledgerFile} (+${summary.appended.length})`);
+    console.log(`[ptal] filtered.jsonl: ${filteredPath}`);
+    if (ledgerFile) console.log(`[ptal] ledger: ${ledgerFile} (+${summary.appended.length})`);
   }
 }
 
@@ -869,7 +869,7 @@ async function mergeFromCli(args) {
   const ledgerFile = parsed.flags.ledger
     ? path.resolve(parsed.flags.ledger)
     : config
-      ? path.join(config.baseDir, '.autoqa', 'decisions.jsonl')
+      ? docsPath(config.baseDir, 'decisions.jsonl')
       : null;
   const confirm = parsed.flags.confirm ? loadConfirm(parsed.flags.confirm) : null;
   if (!fs.existsSync(findingsFile(runDir))) {
@@ -888,7 +888,7 @@ async function mergeFromCli(args) {
     date: new Date().toISOString().slice(0, 10),
   });
   if (result.appended.length && !ledgerFile) {
-    throw new Error('pass --ledger or run from a project with autoqa.config.mjs');
+    throw new Error('pass --ledger or run from a project with ptal.config.mjs');
   }
   const filteredPath = path.join(runDir, FILTERED_FILE);
   if (!parsed.flags.dryRun) applyOutputs(runDir, result, { filteredPath, ledgerFile });
@@ -907,7 +907,7 @@ export async function cmdFindings(args = []) {
     await mergeFromCli(rest);
     return;
   }
-  throw new Error(`unknown findings command "${sub}". Try: autoqa findings --help`);
+  throw new Error(`unknown findings command "${sub}". Try: ptal findings --help`);
 }
 
 export { FINDINGS_FILE };

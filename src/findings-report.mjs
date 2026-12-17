@@ -1,7 +1,7 @@
 /**
  * Actionable findings report.
  *
- * `autoqa report` uses this when the run's findings.jsonl holds schema findings
+ * `ptal report` uses this when the run's findings.jsonl holds schema findings
  * (or when --findings is set). It writes report.md and one self-contained
  * report.html. It does not append ledger lines and it does not rewrite
  * findings.jsonl.
@@ -762,7 +762,7 @@ export function renderFindingsMarkdown(model) {
   const meta = model.meta;
   const commit = [meta.commit, meta.branch ? `(${meta.branch})` : ''].filter(Boolean).join(' ');
   const header = [
-    '# AutoQA report',
+    '# PTAL report',
     '',
     `- **App**: ${mdEscape(meta.app || 'app')}`,
     `- **Date**: ${meta.date || ''}`,
@@ -1162,11 +1162,11 @@ export function renderFindingsHtml(model) {
     '<!doctype html>',
     '<html lang="en"><head><meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
-    `<title>AutoQA report${meta.app ? ` · ${escapeHtml(meta.app)}` : ''}</title>`,
+    `<title>PTAL report${meta.app ? ` · ${escapeHtml(meta.app)}` : ''}</title>`,
     `<style>${pageStyle()}</style>`,
     '</head><body>',
     '<header>',
-    '<p class="eyebrow">AutoQA</p>',
+    '<p class="eyebrow">PTAL</p>',
     `<h1>${escapeHtml(meta.app || 'Report')}</h1>`,
     `<p class="meta">${escapeHtml(identity || 'findings report')}</p>`,
     setup ? `<p class="meta">${escapeHtml(setup)}</p>` : '',
@@ -1201,7 +1201,7 @@ export function renderFindingsHtml(model) {
     renderTable(model.sections.filtered),
     '</section>',
     '<div id="lightbox" hidden><button type="button" id="lightbox-close">Close</button><img id="lightbox-img" alt=""></div>',
-    '<footer>Rejected, deferred, and previously decided items stay out of the findings table. Filtered items were held back before the judge. The ledger is .autoqa/decisions.jsonl in the repo. This file does not change it.</footer>',
+    '<footer>Rejected, deferred, and previously decided items stay out of the findings table. Filtered items were held back before the judge. The ledger is .ptal/decisions.jsonl in the repo. This file does not change it.</footer>',
     `<script>${clientScript()}</script>`,
     '</body></html>',
     '',
@@ -1377,10 +1377,10 @@ export function writeFindingsReport({ runDir, ledgerFile, config, meta, limits }
   fs.writeFileSync(path.join(dir, 'report.md'), markdown);
   fs.writeFileSync(path.join(dir, 'report.html'), html);
   const counts = model.counts;
-  console.log(`[autoqa] wrote ${path.join(dir, 'report.md')}`);
-  console.log(`[autoqa] wrote ${path.join(dir, 'report.html')}`);
+  console.log(`[ptal] wrote ${path.join(dir, 'report.md')}`);
+  console.log(`[ptal] wrote ${path.join(dir, 'report.html')}`);
   console.log(
-    `[autoqa] report ok: accepted ${counts.accepted}, contested ${counts.contested}, pending ${counts.pending}, needs evidence ${counts.needsEvidence}, rejected ${counts.rejected}, deferred ${counts.deferred}, previously decided ${counts.previouslyDecided}, filtered ${counts.filtered}`,
+    `[ptal] report ok: accepted ${counts.accepted}, contested ${counts.contested}, pending ${counts.pending}, needs evidence ${counts.needsEvidence}, rejected ${counts.rejected}, deferred ${counts.deferred}, previously decided ${counts.previouslyDecided}, filtered ${counts.filtered}`,
   );
   return {
     ok: true,

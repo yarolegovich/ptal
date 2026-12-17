@@ -1,7 +1,7 @@
 /**
  * Deterministic example-run report.
  *
- * Reads shot sidecars and `.autoqa/review.json`, appends new verdicts to the
+ * Reads shot sidecars and `.ptal/review.json`, appends new verdicts to the
  * repo ledger, and writes report.md / report.html. A second call with the same
  * fingerprints raises nothing already decided.
  *
@@ -22,7 +22,7 @@ import { DECISION_FIELDS, DECISIONS_ARTIFACT } from './workflow.mjs';
 export { fingerprintKey };
 export const FINGERPRINT_KEYS = FINGERPRINT_FIELDS;
 
-const REVIEW_SPEC = path.join('.autoqa', 'review.json');
+const REVIEW_SPEC = path.join('.ptal', 'review.json');
 
 function getArg(args, flag, fallback = '') {
   const idx = args.indexOf(flag);
@@ -490,7 +490,7 @@ export function formatReportMd(result) {
     ? result.previouslyDecided.map((entry) => ledgerBullet(entry)).join('\n')
     : 'None.';
   return [
-    '# AutoQA report',
+    '# PTAL report',
     '',
     `Run: \`${result.runId}\``,
     '',
@@ -531,8 +531,8 @@ export function formatReportHtml(result) {
     `(${escapeHtml(entry.verdict)} / ${escapeHtml(entry.reason)}).`;
   return [
     '<!doctype html>',
-    '<html lang="en"><head><meta charset="utf-8"><title>AutoQA report</title></head><body>',
-    '<h1>AutoQA report</h1>',
+    '<html lang="en"><head><meta charset="utf-8"><title>PTAL report</title></head><body>',
+    '<h1>PTAL report</h1>',
     `<p>Run: ${escapeHtml(result.runId)}</p>`,
     htmlList('Accepted', htmlItems(result.accepted, itemHtml)),
     '<h2>Audit trail</h2>',
@@ -683,13 +683,13 @@ function writeArtifacts(runDir, result) {
 
 export async function cmdReport(args = []) {
   if (hasFlag(args, '--help') || hasFlag(args, '-h')) {
-    console.log(`autoqa report — write the findings report, or judge an example run.
+    console.log(`ptal report — write the findings report, or judge an example run.
 
-  --config <path>       autoqa.config.mjs (default: ./autoqa.config.mjs)
+  --config <path>       ptal.config.mjs (default: ./ptal.config.mjs)
   --run-dir <path>      run directory (default: the current run)
   --ledger <path>       decisions.jsonl (default: <config>/${DECISIONS_ARTIFACT.file})
   --findings            write report.md and report.html from findings.jsonl
-  --review              judge the run against .autoqa/review.json
+  --review              judge the run against .ptal/review.json
   --expect-no-new       with --review, fail if this run decides anything new
 
 When findings.jsonl contains schema findings, the default is the findings
@@ -750,8 +750,8 @@ lines. --review, and --expect-no-new without --findings, keep the example judge.
   console.log(result.reportMd);
   if (!result.ok) throw new Error(`report failed: ${result.problems.join('; ')}`);
   console.log(
-    `[autoqa] report ok: accepted ${summary.accepted.length}, rejected ${summary.rejected.length}, previously decided ${summary.previouslyDecided.length}, raised already-decided ${summary.raisedAlreadyDecided}`,
+    `[ptal] report ok: accepted ${summary.accepted.length}, rejected ${summary.rejected.length}, previously decided ${summary.previouslyDecided.length}, raised already-decided ${summary.raisedAlreadyDecided}`,
   );
-  console.log(`[autoqa] ledger: ${ledgerFile}`);
+  console.log(`[ptal] ledger: ${ledgerFile}`);
   return summary;
 }

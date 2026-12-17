@@ -2,7 +2,7 @@
  * Install the skills bundled with this package into a project.
  *
  * Claude Code reads `.claude/skills`. Other agents that follow the Agent
- * Skills layout read `.agents/skills`. `autoqa skills install` copies the
+ * Skills layout read `.agents/skills`. `ptal skills install` copies the
  * package's `skills/` tree into one or both of those directories.
  */
 
@@ -12,12 +12,12 @@ import { fileURLToPath } from 'node:url';
 
 export const ALLOWED_SKILL_TARGETS = ['.claude/skills', '.agents/skills'];
 
-export const SKILLS_HELP = `autoqa skills — install the bundled AutoQA agent skills
+export const SKILLS_HELP = `ptal skills — install the bundled PTAL agent skills
 
 Usage:
-  autoqa skills install [--target .claude/skills|.agents/skills] [--dir <path>]
+  ptal skills install [--target .claude/skills|.agents/skills] [--dir <path>]
 
-Copies the bundled skills (autoqa, autoqa-cuj, autoqa-verify, and autoqa-design-review) into
+Copies the bundled skills (ptal, ptal-cuj, ptal-verify, and ptal-design-review) into
 the project so agents can see them.
 
   --target <path>   .claude/skills (Claude Code) or .agents/skills (Agent Skills).
@@ -170,7 +170,7 @@ function parseInstallArgs(args) {
       i += 1;
       continue;
     }
-    throw new Error(`unknown argument "${arg}". Try: autoqa skills install --help`);
+    throw new Error(`unknown argument "${arg}". Try: ptal skills install --help`);
   }
 
   const projectDir = path.resolve(dir);
@@ -188,7 +188,7 @@ export async function cmdSkills(args = []) {
     return;
   }
   if (sub !== 'install') {
-    throw new Error(`unknown skills command "${sub}". Try: autoqa skills install --help`);
+    throw new Error(`unknown skills command "${sub}". Try: ptal skills install --help`);
   }
 
   const parsed = parseInstallArgs(rest);
@@ -199,7 +199,7 @@ export async function cmdSkills(args = []) {
 
   const installed = installSkills({ dir: parsed.dir, targets: parsed.targets });
   for (const group of installed) {
-    console.log(`[autoqa] installed ${group.skills.length} skills into ${group.target}`);
+    console.log(`[ptal] installed ${group.skills.length} skills into ${group.target}`);
     for (const name of group.skills) console.log(`  ${group.target}/${name}`);
   }
 }

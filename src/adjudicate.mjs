@@ -3,7 +3,7 @@
  *
  * A separate subagent with fresh context. It did not write the finding and
  * did not write the advocate's case. It applies the ordered rubric in
- * skills/autoqa/references/adjudicate.md, appends one ledger line per
+ * skills/ptal/references/adjudicate.md, appends one ledger line per
  * finding the advocate examined, and updates finding status / decision_ref.
  *
  * Caps: at most one reviewer rebuttal and at most one needs-evidence retest
@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { isCheckable, isFileLine, isShot, ADVOCATE_CASES_FILE } from './advocate.mjs';
-import { DEFAULT_CONFIG_FILE, loadConfig } from './config.mjs';
+import { DEFAULT_CONFIG_FILE, docsPath, loadConfig } from './config.mjs';
 import {
   ADVOCATE_POSITIONS,
   actionOf,
@@ -69,18 +69,18 @@ export const JUDGE_VERDICT_FIELDS = [
 const FINDING_ID = /^F-[A-Za-z0-9][A-Za-z0-9._:-]{0,78}$/;
 const CLOSED_STATUSES = new Set(['accepted', 'rejected', 'deferred', 'suppressed']);
 
-const ADJUDICATE_HELP = `autoqa adjudicate — judge each finding the advocate examined
+const ADJUDICATE_HELP = `ptal adjudicate — judge each finding the advocate examined
 
 Usage:
-  autoqa adjudicate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>]
+  ptal adjudicate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>]
         [--by-design <path>] [--config <path>] [--json]
 
 Reads findings.jsonl and advocate.jsonl, applies the ordered rubric, appends
-one line per verdict to .autoqa/decisions.jsonl, and updates finding status.
+one line per verdict to .ptal/decisions.jsonl, and updates finding status.
 At most one reviewer rebuttal and one needs-evidence retest per finding.
 Human ledger lines are never overturned. decided_by is always judge.
 
-Schema: skills/autoqa/references/adjudicate.md
+Schema: skills/ptal/references/adjudicate.md
 `;
 
 export class AdjudicateValidationError extends Error {
@@ -331,7 +331,7 @@ function byDesignHits(text, finding) {
     const lower = line.toLowerCase();
     if (!line.trim() || line.trim().startsWith('#')) continue;
     if (needles.some((needle) => needle.length > 3 && lower.includes(needle))) {
-      hits.push(`.autoqa/by-design.md:${i + 1}`);
+      hits.push(`.ptal/by-design.md:${i + 1}`);
     }
   }
   return hits;
@@ -713,10 +713,10 @@ export function runAdjudicate({
   const resolvedApp = path.resolve(appDir || process.cwd());
   const resolvedLedger = ledgerPath
     ? path.resolve(ledgerPath)
-    : path.join(resolvedApp, '.autoqa', 'decisions.jsonl');
+    : docsPath(resolvedApp, 'decisions.jsonl');
   const resolvedByDesign = byDesignPath
     ? path.resolve(byDesignPath)
-    : path.join(resolvedApp, '.autoqa', 'by-design.md');
+    : docsPath(resolvedApp, 'by-design.md');
 
   const findings = readFindings(resolvedRun);
   const cases = readAdvocateCases(resolvedRun);
@@ -919,23 +919,23 @@ async function resolveAdjudicateInvocation(flags) {
       }
     }
   }
-  if (!runDir) throw new Error('no run directory. Pass --run-dir or run autoqa workflow open');
+  if (!runDir) throw new Error('no run directory. Pass --run-dir or run ptal workflow open');
   const ledgerPath = flags.ledger
     ? path.resolve(flags.ledger)
-    : path.join(appDir, '.autoqa', 'decisions.jsonl');
+    : docsPath(appDir, 'decisions.jsonl');
   const byDesignPath = flags['by-design']
     ? path.resolve(flags['by-design'])
-    : config?.docs?.byDesign || path.join(appDir, '.autoqa', 'by-design.md');
+    : config?.docs?.byDesign || docsPath(appDir, 'by-design.md');
   return { runDir, appDir, ledgerPath, byDesignPath };
 }
 
 function formatAdjudicateResult(result) {
   const lines = [];
   for (const verdict of result.verdicts) {
-    lines.push(`[autoqa] ${verdict.finding_id} ${verdict.verdict} ${verdict.reason} ${verdict.decision_id}`);
+    lines.push(`[ptal] ${verdict.finding_id} ${verdict.verdict} ${verdict.reason} ${verdict.decision_id}`);
   }
-  lines.push(`[autoqa] held ${result.held.length}`);
-  lines.push(`[autoqa] skipped ${result.skipped.length}`);
+  lines.push(`[ptal] held ${result.held.length}`);
+  lines.push(`[ptal] skipped ${result.skipped.length}`);
   return lines.join('\n');
 }
 
@@ -946,7 +946,7 @@ export async function cmdAdjudicate(args = []) {
     return { ok: true };
   }
   if (parsed.positionals.length) {
-    throw new Error(`unknown argument "${parsed.positionals[0]}". Try: autoqa adjudicate --help`);
+    throw new Error(`unknown argument "${parsed.positionals[0]}". Try: ptal adjudicate --help`);
   }
   const resolved = await resolveAdjudicateInvocation(parsed.flags);
   const result = runAdjudicate(resolved);

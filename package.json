@@ -1,14 +1,14 @@
 {
-  "name": "autoqa",
+  "name": "ptal",
   "version": "0.1.0",
-  "description": "Multi-user isolated CUJ testing, live fault-injection proxy, automated DOM layout auditing, screenshot deduplication, and multi-agent QA & Principal Design Review.",
+  "description": "PTAL — Please Take Agentic Look: agentic QA and design review with multi-user CUJ testing, live fault injection, DOM layout auditing, screenshot dedup, and principal design review.",
   "type": "module",
   "license": "MIT",
   "engines": {
     "node": ">=22.0.0"
   },
   "bin": {
-    "autoqa": "./bin/autoqa.mjs"
+    "ptal": "./bin/ptal.mjs"
   },
   "files": [
     "bin/",
@@ -44,14 +44,14 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "pushback-eval": "node ./bin/autoqa.mjs pushback-eval"
+    "pushback-eval": "node ./bin/ptal.mjs pushback-eval"
   },
   "dependencies": {
     "playwright": "^1.52.0"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/yarolegovich/autoqa.git"
+    "url": "https://github.com/yarolegovich/ptal.git"
   },
   "keywords": [
     "qa",

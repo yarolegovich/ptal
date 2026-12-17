@@ -20,8 +20,8 @@ import {
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = path.join(repoRoot, 'examples/buggy-shop');
-const labelsPath = path.join(appDir, '.autoqa/pushback-labels.json');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const labelsPath = path.join(appDir, '.ptal/pushback-labels.json');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 
 test('pushback labels cover real bugs, intentional, fix-regresses, and taste-only', () => {
   const labels = loadPushbackLabels(labelsPath);
@@ -35,7 +35,7 @@ test('pushback labels cover real bugs, intentional, fix-regresses, and taste-onl
 });
 
 test('pushback eval scorecard passes thresholds and stays stable over 3 runs', () => {
-  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-pushback-test-'));
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-pushback-test-'));
   try {
     const result = runPushbackEval({
       appDir,
@@ -152,8 +152,8 @@ test('CLI pushback-eval prints a scorecard and documents the command', () => {
   assert.match(run.stdout, /flip-flop count:\s+0/);
 
   const cliDoc = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
-  assert.match(cliDoc, /autoqa pushback-eval/);
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
+  assert.match(cliDoc, /ptal pushback-eval/);
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   assert.match(skill, /pushback-eval/);
 });
 

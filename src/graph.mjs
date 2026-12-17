@@ -1,5 +1,5 @@
 /**
- * Navigation graph for a curated AutoQA run.
+ * Navigation graph for a curated PTAL run.
  *
  * Each shot sidecar records `prevShot` and `transition` — the previous capture
  * in that slot and the action that opened this screen. `buildNavGraph` deduplicates
@@ -23,7 +23,7 @@ import { curateScreenshots } from './dedup.mjs';
 import { refreshProductMapNear } from './product-map.mjs';
 
 export const NAV_GRAPH_VERSION = 1;
-export const NAV_GRAPH_KIND = 'autoqa.nav-graph';
+export const NAV_GRAPH_KIND = 'ptal.nav-graph';
 export const NAV_GRAPH_FILENAME = 'nav-graph.json';
 
 /** Commands that can open the next screen. inspect, wait, shot, and other reads do not. */

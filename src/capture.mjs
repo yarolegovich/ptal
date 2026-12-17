@@ -1,5 +1,5 @@
 /**
- * `autoqa capture` — design-only sweep.
+ * `ptal capture` — design-only sweep.
  *
  * Crawls the app, or replays `open` / GET `click` steps from a scenario file.
  * It does not start QA testers and it does not submit forms. Each screen is
@@ -32,7 +32,7 @@ import { buildNavGraph } from './graph.mjs';
 import { buildFaultHttpResult, createFaultEngine, isProxyApiPath } from './proxy.mjs';
 
 export const CAPTURE_VERSION = 1;
-export const CAPTURE_KIND = 'autoqa.capture';
+export const CAPTURE_KIND = 'ptal.capture';
 
 export const DEFAULT_CAPTURE_VIEWPORTS = ['iphone-15', 'desktop-1440'];
 export const DEFAULT_CAPTURE_THEMES = ['light', 'dark'];
@@ -48,10 +48,10 @@ export const CAPTURE_STATES = [
 
 const WRITE_COMMANDS = new Set(['fill', 'submit', 'type', 'press', 'delete', 'post', 'put', 'patch']);
 
-export const CAPTURE_HELP = `autoqa capture — design sweep without QA testers
+export const CAPTURE_HELP = `ptal capture — design sweep without QA testers
 
 Usage:
-  autoqa capture [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>]
+  ptal capture [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>]
                  [--out <dir>] [--scenarios <path>] [--replay] [--crawl]
                  [--viewports iphone-15,desktop-1440] [--themes light,dark]
                  [--font-scales 1,1.25] [--states ready,empty,loading,error]
@@ -67,7 +67,7 @@ Writes <runDir>/shots/, a deduplicated design-review-shots/ bundle (INDEX.md),
 and design-review-shots/nav-graph.json. Crawl edges are the GET link that first
 reached each page. Replay edges follow the scenario steps.
 
-  --config <path>       autoqa.config.mjs. Default: <dir>/autoqa.config.mjs.
+  --config <path>       ptal.config.mjs. Default: <dir>/ptal.config.mjs.
   --dir <path>          Project root. A loaded config's directory wins.
   --url <url>           Sweep this origin instead of the config target.
   --run-dir <path>      Where shots, the bundle, and capture.json are written.
@@ -633,7 +633,7 @@ export async function capture(options = {}) {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runDir = path.resolve(
     options.runDir
-      || path.join(config?.workDir || path.join(os.tmpdir(), 'autoqa-capture'), `capture-${stamp}`),
+      || path.join(config?.workDir || path.join(os.tmpdir(), 'ptal-capture'), `capture-${stamp}`),
   );
   const outputDir = path.resolve(options.out || path.join(runDir, 'design-review-shots'));
   fs.mkdirSync(runDir, { recursive: true });
@@ -898,7 +898,7 @@ export async function cmdCapture(args = []) {
     .filter((cell, index, list) => list.findIndex((item) => item.state === cell.state) === index)
     .map((cell) => `${cell.state} (${cell.preset})`)
     .join(', ');
-  console.log(`[autoqa] capture ${result.mode} wrote ${result.shotCount} shots (${result.coverage.viewports.length} viewports, ${result.coverage.themes.length} themes)`);
+  console.log(`[ptal] capture ${result.mode} wrote ${result.shotCount} shots (${result.coverage.viewports.length} viewports, ${result.coverage.themes.length} themes)`);
   console.log(`  Run:        ${result.runDir}`);
   console.log(`  Viewports:  ${result.coverage.viewports.join(', ')}`);
   console.log(`  Themes:     ${result.coverage.themes.join(', ')}`);
@@ -912,7 +912,7 @@ export async function cmdCapture(args = []) {
   console.log(`  Index:      ${result.indexPath}`);
   console.log(`  Graph:      ${result.graphPath}`);
   if (result.targetMode === 'direct') {
-    console.log('[autoqa] capture sends GET only and does not submit forms');
+    console.log('[ptal] capture sends GET only and does not submit forms');
   }
   return result;
 }

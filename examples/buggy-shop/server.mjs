@@ -1,6 +1,6 @@
 /**
  * Tiny shop API for the planted-bug demo.
- * AutoQA proxies `/api/*` here and serves `public/` itself. Tests can also
+ * PTAL proxies `/api/*` here and serves `public/` itself. Tests can also
  * import `startShopServer` and hit this process directly.
  */
 

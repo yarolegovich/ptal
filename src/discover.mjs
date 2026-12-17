@@ -1,14 +1,14 @@
 /**
- * `autoqa discover` — understand phase.
+ * `ptal discover` — understand phase.
  *
  * Reads the README, router definitions, and API schema, then breadth-first
  * crawls the app from `/`. Each document is inspected (controls, links, and
  * states). The crawl only sends GET. It does not click, fill, or submit, so a
  * write method on a form or a link is recorded and never requested.
  *
- * Writes `.autoqa/app-model.md` (screens, entities, roles, permissions, key
+ * Writes `.ptal/app-model.md` (screens, entities, roles, permissions, key
  * states). With `--run-dir`, also writes `<runDir>/app-model.md` for the
- * workflow contract. Scaffolds `.autoqa/brand-rubric.md` when it is missing.
+ * workflow contract. Scaffolds `.ptal/brand-rubric.md` when it is missing.
  */
 
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { DEFAULT_CONFIG_FILE, DEFAULT_PROXY_CONFIG, loadConfig, resolveSlots } from './config.mjs';
+import { DEFAULT_CONFIG_FILE, DEFAULT_PROXY_CONFIG, docsPath, loadConfig, resolveSlots } from './config.mjs';
 import { writeProductMap } from './product-map.mjs';
 
 export const DEFAULT_DISCOVER_DEPTH = 4;
@@ -25,7 +25,7 @@ export const DEFAULT_WRITE_METHODS = DEFAULT_PROXY_CONFIG.writeMethods;
 
 export const BRAND_RUBRIC_TEMPLATE = `# Brand rubric
 
-Scaffold for the design-review pass. Replace the placeholders with this product's voice, palette, and type. \`autoqa discover\` creates this file when it is missing and leaves an existing file untouched.
+Scaffold for the design-review pass. Replace the placeholders with this product's voice, palette, and type. \`ptal discover\` creates this file when it is missing and leaves an existing file untouched.
 
 ## Voice
 
@@ -48,10 +48,10 @@ Scaffold for the design-review pass. Replace the placeholders with this product'
 - Write the patterns the product should avoid.
 `;
 
-export const DISCOVER_HELP = `autoqa discover — read-only crawl that writes the app model
+export const DISCOVER_HELP = `ptal discover — read-only crawl that writes the app model
 
 Usage:
-  autoqa discover [--config <path>] [--dir <path>] [--url <url>]
+  ptal discover [--config <path>] [--dir <path>] [--url <url>]
                   [--run-dir <path>] [--out <path>] [--depth N] [--max-pages N]
 
 Reads the README, router definitions, and API schema, then crawls from /
@@ -59,20 +59,20 @@ breadth-first using inspect. Depth and page count are bounded. The crawl
 sends GET only. It does not click, fill, or submit, so POST, PUT, PATCH,
 DELETE, and any other write method are recorded and never sent.
 
-Writes .autoqa/app-model.md (screens, entities, roles, permissions, key states).
+Writes .ptal/app-model.md (screens, entities, roles, permissions, key states).
 --run-dir also writes <runDir>/app-model.md for the understand phase.
---out replaces the .autoqa/app-model.md path.
-Scaffolds .autoqa/brand-rubric.md when that file is missing.
-Refreshes .autoqa/product-map.json, product-map.md, product-map.html, and
+--out replaces the .ptal/app-model.md path.
+Scaffolds .ptal/brand-rubric.md when that file is missing.
+Refreshes .ptal/product-map.json, product-map.md, product-map.html, and
 product-summary.md from the app model.
 
-  --config <path>     autoqa.config.mjs. Default: <dir>/autoqa.config.mjs.
-  --dir <path>        Project root to read and where .autoqa/ is written.
+  --config <path>     ptal.config.mjs. Default: <dir>/ptal.config.mjs.
+  --dir <path>        Project root to read and where .ptal/ is written.
                       Default: the current directory. A loaded config's
                       directory wins, because that is the project root.
   --url <url>         Crawl this origin instead of the config target.
   --run-dir <path>    Also write <runDir>/app-model.md.
-  --out <path>        Write the model here instead of .autoqa/app-model.md.
+  --out <path>        Write the model here instead of .ptal/app-model.md.
   --depth <n>         Maximum link depth. The start page is depth 0. Default: ${DEFAULT_DISCOVER_DEPTH}.
   --max-pages <n>     Maximum documents to fetch. Default: ${DEFAULT_DISCOVER_MAX_PAGES}.
 `;
@@ -392,8 +392,12 @@ export function inspect(html, pageUrl = 'http://discover.local/', { writeMethods
     const parentHidden = stack.some((frame) => frame.hidden);
     const hidden = parentHidden || isHiddenAttr(token.attrs);
     if (!hidden && token.attrs['data-state']) addState(token.attrs['data-state']);
-    if (!hidden && token.name === 'meta' && collapseSpace(token.attrs.name).toLowerCase() === 'autoqa-roles') {
-      addRole(token.attrs.content);
+    if (!hidden && token.name === 'meta') {
+      const metaName = collapseSpace(token.attrs.name).toLowerCase();
+      // Accept legacy autoqa-roles meta from older example apps.
+      if (metaName === 'ptal-roles' || metaName === 'autoqa-roles') {
+        addRole(token.attrs.content);
+      }
     }
 
     const immediate = token.selfClosing || VOID_TAGS.has(token.name);
@@ -952,7 +956,7 @@ function formatControl(control) {
 
 export function renderAppModel(model) {
   const lines = ['# App model', ''];
-  lines.push('Generated by `autoqa discover`. The crawl uses inspect and sends GET only.');
+  lines.push('Generated by `ptal discover`. The crawl uses inspect and sends GET only.');
   lines.push('');
   lines.push('## Product');
   lines.push('');
@@ -1074,7 +1078,7 @@ export function appModelOutputPaths({ baseDir, runDir, out } = {}) {
   const paths = [];
   const repoPath = out
     ? path.resolve(out)
-    : path.join(path.resolve(baseDir), '.autoqa', 'app-model.md');
+    : docsPath(baseDir, 'app-model.md');
   paths.push(repoPath);
   if (runDir) {
     const runPath = path.join(path.resolve(runDir), 'app-model.md');
@@ -1084,10 +1088,10 @@ export function appModelOutputPaths({ baseDir, runDir, out } = {}) {
 }
 
 export function brandRubricPath(baseDir) {
-  return path.join(path.resolve(baseDir), '.autoqa', 'brand-rubric.md');
+  return docsPath(baseDir, 'brand-rubric.md');
 }
 
-/** Create `.autoqa/brand-rubric.md` when it is missing. Existing files stay as written. */
+/** Create `.ptal/brand-rubric.md` when it is missing. Existing files stay as written. */
 export function scaffoldBrandRubric(baseDir, { force = false } = {}) {
   const dest = brandRubricPath(baseDir);
   if (fs.existsSync(dest) && !force) return { path: dest, created: false };
@@ -1308,12 +1312,12 @@ export async function cmdDiscover(args = []) {
     return null;
   }
   const result = await discover(options);
-  console.log(`[autoqa] discover wrote ${result.outputs.join(', ')}`);
+  console.log(`[ptal] discover wrote ${result.outputs.join(', ')}`);
   console.log(
-    `[autoqa] crawl ${result.pages.length} pages, ${result.requests.length} GET, ${result.requests.filter((request) => request.method !== 'GET').length} writes, depth ${result.depth}`,
+    `[ptal] crawl ${result.pages.length} pages, ${result.requests.length} GET, ${result.requests.filter((request) => request.method !== 'GET').length} writes, depth ${result.depth}`,
   );
-  if (result.brandRubricCreated) console.log(`[autoqa] scaffolded ${result.brandRubricPath}`);
-  else console.log(`[autoqa] brand rubric left in place at ${result.brandRubricPath}`);
-  if (result.productMap?.jsonPath) console.log(`[autoqa] product map ${result.productMap.jsonPath}`);
+  if (result.brandRubricCreated) console.log(`[ptal] scaffolded ${result.brandRubricPath}`);
+  else console.log(`[ptal] brand rubric left in place at ${result.brandRubricPath}`);
+  if (result.productMap?.jsonPath) console.log(`[ptal] product map ${result.productMap.jsonPath}`);
   return result;
 }

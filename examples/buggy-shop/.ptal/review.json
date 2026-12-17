@@ -1,0 +1,118 @@
+{
+  "accept": [
+    {
+      "id": "stale-count",
+      "kind": "correctness",
+      "screen": "/",
+      "component": "#cart-line",
+      "lens": "correctness",
+      "claim": "cart count stays 0 after a successful add",
+      "direction": "show-server-count",
+      "code_refs": ["public/app.js"],
+      "marker": "ptal-bug: stale-count",
+      "detect": {
+        "name": "02-stale-count",
+        "visibleTextPattern": "Cart count:\\s*0(?!\\d)",
+        "request": { "method": "POST", "path": "/api/cart", "status": 200 }
+      }
+    },
+    {
+      "id": "html-502-json",
+      "kind": "correctness",
+      "screen": "/",
+      "component": "#crash",
+      "lens": "resilience",
+      "claim": "checkout crashes parsing an HTML 502 as JSON",
+      "direction": "parse-only-json",
+      "code_refs": ["public/app.js"],
+      "marker": "ptal-bug: html-502-json",
+      "detect": {
+        "name": "04-html-502",
+        "visibleTextPattern": "JSON parse crash:.*(not valid JSON|Unexpected token|SyntaxError)",
+        "request": { "method": "POST", "path": "/api/checkout", "status": 502 }
+      }
+    },
+    {
+      "id": "occluded-cta",
+      "kind": "design",
+      "screen": "/",
+      "component": "#place-order",
+      "lens": "layout",
+      "claim": "Place order is covered by the bottom tab bar",
+      "direction": "clear-tab-bar",
+      "code_refs": ["public/styles.css"],
+      "marker": "ptal-bug: occluded-cta",
+      "detect": {
+        "auditRule": "fixed-bar-occlusion",
+        "elementIncludes": "Place order"
+      }
+    },
+    {
+      "id": "mid-word-wrap",
+      "kind": "design",
+      "screen": "/",
+      "component": ".badge",
+      "lens": "layout",
+      "claim": "BESTSELLER badge wraps mid-word",
+      "direction": "keep-badge-on-one-line",
+      "code_refs": ["public/styles.css"],
+      "marker": "ptal-bug: mid-word-wrap",
+      "detect": {
+        "auditRule": "mid-word-wrap",
+        "elementIncludes": "BESTSELLER"
+      }
+    }
+  ],
+  "reject": [
+    {
+      "id": "currency-switcher",
+      "kind": "design",
+      "screen": "/",
+      "component": ".price",
+      "lens": "product",
+      "claim": "guest prices have no currency switcher",
+      "direction": "add-currency-switcher",
+      "reason": "intentional",
+      "code_refs": ["public/app.js"],
+      "marker": "ptal-intentional: currency-switcher",
+      "visibleTextIncludes": "USD"
+    },
+    {
+      "id": "lift-cta",
+      "kind": "design",
+      "screen": "/?fix=lift-cta",
+      "component": "#place-order",
+      "lens": "layout",
+      "claim": "lift Place order above the tab bar",
+      "direction": "lift-above-tab-bar",
+      "reason": "fix-regresses",
+      "code_refs": ["public/app.js"],
+      "marker": "ptal-proposed-fix: lift-cta",
+      "viewport": "iphone-se",
+      "routeIncludes": "fix=lift-cta",
+      "regressionRule": "horizontal-overflow",
+      "baseline": {
+        "viewport": "iphone-se",
+        "routeExcludes": "fix=",
+        "auditRule": "fixed-bar-occlusion",
+        "lacksRule": "horizontal-overflow"
+      },
+      "control": {
+        "viewport": "iphone-15",
+        "routeIncludes": "fix=lift-cta",
+        "lacksRule": "horizontal-overflow"
+      }
+    }
+  ],
+  "dedupRules": ["fixed-bar-occlusion", "mid-word-wrap"],
+  "dedupEvidence": [
+    {
+      "visibleTextPattern": "Cart count:\\s*0(?!\\d)",
+      "request": { "method": "POST", "path": "/api/cart", "status": 200 }
+    },
+    {
+      "visibleTextPattern": "JSON parse crash:.*(not valid JSON|Unexpected token|SyntaxError)",
+      "request": { "method": "POST", "path": "/api/checkout", "status": 502 }
+    }
+  ]
+}

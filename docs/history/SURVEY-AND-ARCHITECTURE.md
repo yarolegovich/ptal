@@ -1,4 +1,4 @@
-# Auto-QA & Principal Design Reviewer — Tool Usability Survey & Generalization Blueprint
+# PTAL & Principal Design Reviewer — Tool Usability Survey & Generalization Blueprint
 
 > **Historical.** This is the 2026-12-17 usability survey and generalization blueprint. Current usage is the [README](../../README.md). The command reference is [cli.md](../cli.md).
 
@@ -12,13 +12,13 @@
 
 The core architecture — **one real backend + isolated per-slot localhost origins + token-scoped stateful browser CLI scripts + live-tab fault-injection proxy + parallel tester & visual-reviewer agents** — outperformed traditional brittle E2E suites and caught 11 net-new P1 bugs in a single run.
 
-A code audit showed that **~85% of the browser driver and fault proxy was already app-agnostic**. However, all 8 surveyed agents independently hit the **exact same 6 usability walls** that forced raw `eval` hacks, slowed multi-step flows, and blinded visual reviewers. Fixing those 6 gaps and cleanly extracting app-specific adapters turns this pattern into a general, high-signal standalone **Auto-QA & Principal Design Reviewer** toolkit (`autoqa`).
+A code audit showed that **~85% of the browser driver and fault proxy was already app-agnostic**. However, all 8 surveyed agents independently hit the **exact same 6 usability walls** that forced raw `eval` hacks, slowed multi-step flows, and blinded visual reviewers. Fixing those 6 gaps and cleanly extracting app-specific adapters turns this pattern into a general, high-signal standalone **PTAL & Principal Design Reviewer** toolkit (`ptal`).
 
 ---
 
 ## 2. Survey Findings: What Worked vs. What Hurt (8/8 Agents)
 
-### What Worked Exceptionally Well (Kept in `autoqa`)
+### What Worked Exceptionally Well (Kept in `ptal`)
 - **Isolated per-slot CLI wrapper (`<run>/slots/<slot>/drive` with per-slot auth token)**: Zero cross-agent state collisions; safe to run destructive account deletion, guest dropouts, and chaos faults concurrently against one real backend.
 - **Composable, stateful shell primitives**: Chaining `open` → `fill` → `click` → `wait` → `shot` → `errors` in one turn kept agent turn counts low and execution deterministic.
 - **Live-tab fault switching without browser restart (`flaky` → `write-500` → `offline` → `off` → `slow`)**: Preserving in-memory React/SPA state across fault phases caught the highest-signal resilience bugs (in-place offline recovery, stale error banners persisting across tab switches, duplicate offline banners, and mid-flight back-navigation double-pops).
@@ -80,9 +80,9 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
    - Saves `url`, `route`, `viewport`, `locale`, `colorScheme`, `slot`, `activeFaultPreset` (`null` on normal slots; the live preset on fault-injected slots), `pendingFailNextRules` (`null` on normal slots; queued `fail-next` rules on chaos slots), `lastAction`, `prevShot`, `transition` (the action that opened this screen), `scroll: { scrollTop, scrollHeight, clientHeight, atBottom, scrollable }`, `recentNetwork`, `errorCount`, and `layoutAudit`.
 3. **Automatic Perceptual Deduplication & Design-Review Manifest**:
    - Compute a fast byte + perceptual image fingerprint on every shot; collapse >98%-similar frames while keeping the action log intact, and auto-emit a curated, route-grouped `design-review-shots/` bundle + `INDEX.md`.
-4. **Navigation Graph (`autoqa graph` → `nav-graph.json`)**:
+4. **Navigation Graph (`ptal graph` → `nav-graph.json`)**:
    - Nodes are unique screens after dedup. Edges are labelled with the transition action and how often it was captured. Entry points and dead ends are flagged, and `connected` is true when the unique screens form one component.
-5. **Graph design review (`autoqa design-review` → `design-findings.json` + `design-assessment.md`)**:
+5. **Graph design review (`ptal design-review` → `design-findings.json` + `design-assessment.md`)**:
    - Reviews each node and each edge. Lenses are surprise, consistency, and ergonomics.
    - `tier` is `tactical` (a local change) or `radical` (a flow or information-architecture change, with rationale and risk). Every finding has `direction`.
    - Radical items go through the solution advocate. A taste-only dispute defaults to `defer-human`. The assessment is one page.
@@ -94,41 +94,41 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
 1. **Support Live Dev Servers, Not Just Static Bundles**:
    - Proxy `frontend: { mode: 'proxy', url }` (Vite, Next.js, Expo Web, CRA) as well as `frontend: { mode: 'static', dir }`, so any app works without an export build step.
 2. **Deterministic One-Shot Rules**:
-   - `autoqa faults fail-next POST /api/orders 503` or `fail-next PUT /api/profile drop` — removes dice-rolling with random `flaky`.
+   - `ptal faults fail-next POST /api/orders 503` or `fail-next PUT /api/profile drop` — removes dice-rolling with random `flaky`.
 3. **Expanded Real-World Failure Presets**:
    - `hang`: socket blackhole that never responds — tests client timeouts & stuck spinners.
    - `html-502`: returns an HTML CDN/gateway error page — catches `res.json()` crashes.
    - `auth-401`: simulates expired token refresh / re-auth without wiping unsaved form input.
    - `custom`: fine-grained method, pathPrefix, rate, status, delayMs, drop, hang, or html rules.
 4. **Fault Attribution Header**:
-   - Always emit `X-AutoQA-Fault: <reason>` so the driver's `netlog` tags every error with `injected: true | false`, eliminating confusion between real backend 500s and simulated faults.
+   - Always emit `X-PTAL-Fault: <reason>` so the driver's `netlog` tags every error with `injected: true | false`, eliminating confusion between real backend 500s and simulated faults.
 
 ---
 
 ## 4. Generalization Architecture
 
-### What Lives in `autoqa` vs. Each Target Repo
+### What Lives in `ptal` vs. Each Target Repo
 
-| Component | In Standalone `autoqa` Package | In Target App Repo (`.autoqa/`) |
+| Component | In Standalone `ptal` Package | In Target App Repo (`.ptal/`) |
 |---|---|---|
-| **Browser Driver + Layout Auditor** | `src/driver.mjs` — 100% app-agnostic | Viewport / locale / theme matrix in `autoqa.config.mjs` |
+| **Browser Driver + Layout Auditor** | `src/driver.mjs` — 100% app-agnostic | Viewport / locale / theme matrix in `ptal.config.mjs` |
 | **Multi-Origin Proxy + Fault Engine** | `src/proxy.mjs` — route prefixes, auth paths, write methods, error envelope, bootstrapStorage all configurable | `apiPrefixes`, `authPaths`, `writeMethods`, `bootstrapStorage` |
-| **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `src/doctor.mjs` + `bin/autoqa.mjs` (`init`, `doctor`, `start`, `status`, `faults`, `logs`, `dedup`, `graph`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path), or a deployed `target.url` (direct mode) |
+| **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `src/doctor.mjs` + `bin/ptal.mjs` (`init`, `doctor`, `start`, `status`, `faults`, `logs`, `dedup`, `graph`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path), or a deployed `target.url` (direct mode) |
 | **Screenshot Dedup & Report Pipeline** | `src/dedup.mjs` + `src/graph.mjs` + `src/design-review.mjs` — perceptual dedup, `INDEX.md`, `nav-graph.json`, `design-findings.json`, sidecar telemetry | `by-design.md` (intentional behaviors & exclusions), brand rubric |
 | **Personas, Seeding & AI Mocking** | Pluggable interfaces (`slots`, optional `seed(ctx)` hook) | `personas.mjs`, `seed.mjs`, `journeys.md`, optional recorded fixtures |
-| **Agent Skills (QA + Design Review)** | Ships **two** portable skills: `skills/autoqa-cuj` & `skills/autoqa-design-review` | Project-specific brand voice, safety rules & journey charters |
+| **Agent Skills (QA + Design Review)** | Ships **two** portable skills: `skills/ptal-cuj` & `skills/ptal-design-review` | Project-specific brand voice, safety rules & journey charters |
 
 ### Architecture Diagram
 
 ```mermaid
 flowchart LR
-    subgraph Repo["Target Repo (.autoqa/)"]
-        Cfg["autoqa.config.mjs\n(target, apiPrefixes, viewports)"]
+    subgraph Repo["Target Repo (.ptal/)"]
+        Cfg["ptal.config.mjs\n(target, apiPrefixes, viewports)"]
         Seed["personas.mjs + seed.mjs"]
         Docs["journeys.md + by-design.md\n+ brand-rubric.md"]
     end
 
-    subgraph Core["Standalone autoqa CLI"]
+    subgraph Core["Standalone ptal CLI"]
         Orch["Harness Orchestrator\n(lifecycle, slots, manifest)"]
         Proxy["Multi-Origin + Fault Proxy\n(isolated slots, fail-next, hang, html-502)"]
         Driver["Playwright Driver + DOM Auditor\n(inspect @refs, netlog, errors --all, shot+meta)"]
@@ -154,15 +154,15 @@ flowchart LR
     Docs --> Designer
 ```
 
-### Target Config Schema (`autoqa.config.mjs`)
+### Target Config Schema (`ptal.config.mjs`)
 
-Any repo (Next.js, Vite, Expo Web, Rails, Go+React, etc.) adopts `autoqa` with one config file:
+Any repo (Next.js, Vite, Expo Web, Rails, Go+React, etc.) adopts `ptal` with one config file:
 
 ```js
 export default {
   name: 'my-app',
   target: {
-    // Either point at an already-running dev/staging URL, or let autoqa spawn it:
+    // Either point at an already-running dev/staging URL, or let ptal spawn it:
     backend: {
       cmd: 'go run ./cmd/server',
       url: 'http://127.0.0.1:18080',
@@ -192,12 +192,12 @@ export default {
     autoAuditOnShot: true,
     dedupThreshold: 0.98,
   },
-  slots: './.autoqa/personas.mjs',
-  seed: './.autoqa/seed.mjs',
+  slots: './.ptal/personas.mjs',
+  seed: './.ptal/seed.mjs',
   docs: {
-    journeys: './.autoqa/journeys.md',
-    byDesign: './.autoqa/by-design.md',
-    brandRubric: './.autoqa/brand-rubric.md',
+    journeys: './.ptal/journeys.md',
+    byDesign: './.ptal/by-design.md',
+    brandRubric: './.ptal/brand-rubric.md',
   },
 };
 ```
@@ -205,7 +205,7 @@ export default {
 ### Direct mode (deployed target)
 
 To drive a site that is already deployed, set `target.url` and leave out
-`backend` / `frontend`. AutoQA does not start a proxy. Each slot gets its own
+`backend` / `frontend`. PTAL does not start a proxy. Each slot gets its own
 Playwright browser context, and sign-in comes from that slot's `storageState`:
 
 ```js
@@ -213,8 +213,8 @@ export default {
   name: 'my-app',
   target: { url: 'https://staging.example.com' },
   slots: [
-    { id: 'user-a', storageState: './.autoqa/auth/user-a.json' },
-    { id: 'user-b', storageState: './.autoqa/auth/user-b.json' },
+    { id: 'user-a', storageState: './.ptal/auth/user-a.json' },
+    { id: 'user-b', storageState: './.ptal/auth/user-b.json' },
   ],
 };
 ```
@@ -223,26 +223,26 @@ Fault-injected slots apply the same presets and `fail-next` rules in the
 browser through Playwright `page.route`, so cross-origin APIs (for example
 `https://api.example/...`) and the deployed origin's own API paths are covered.
 The local proxy stays in place for local setups. Both paths share `faults.jsonl`
-and the `X-AutoQA-Fault` header. The direct-mode default preset is `off`.
+and the `X-PTAL-Fault` header. The direct-mode default preset is `off`.
 
 **Do not run writes against production.** Direct mode has no fault-injection
 proxy. Requests that are not faulted, including form submits, deletes, and seed
 hooks, change data on `target.url`. Prefer a staging URL and read-only journeys.
 
-### Optional Future Enhancement: Thin MCP Server (`autoqa-mcp`)
-Wrapping the same driver HTTP API (or a workspace-readable Unix domain socket) in an optional MCP server allows agents to call `autoqa_inspect`, `autoqa_click`, `autoqa_batch`, `autoqa_shot`, and `autoqa_faults` natively without shell quoting or sandbox-bypass prompts.
+### Optional Future Enhancement: Thin MCP Server (`ptal-mcp`)
+Wrapping the same driver HTTP API (or a workspace-readable Unix domain socket) in an optional MCP server allows agents to call `ptal_inspect`, `ptal_click`, `ptal_batch`, `ptal_shot`, and `ptal_faults` natively without shell quoting or sandbox-bypass prompts.
 
 ---
 
 ## 5. 4-Phase Roadmap
 
 1. **Phase 1 — Extract & Harden Core (Delivered in v0.1)**
-   - Standalone `autoqa` package with zero app-specific hardcoding.
-   - Configurable proxy (`apiPrefixes`, `authPaths`, `writeMethods`, `errorEnvelope`, `bootstrapStorage`, `X-AutoQA-Fault`), supporting both static bundles and live dev server proxying, plus `fail-next`, `hang`, `html-502`, and `auth-401` fault modes.
-   - Driver upgrades: active-layer `inspect` (`@1`, `@2`, … refs), `click @N` / `fill @N`, interactive-first `click` with fail-fast `disabled`, non-draining `errors --all`, `netlog` ring buffer with `X-AutoQA-Fault` attribution, and `shot` paired `<name>.meta.json` sidecar with passive DOM layout auditing.
+   - Standalone `ptal` package with zero app-specific hardcoding.
+   - Configurable proxy (`apiPrefixes`, `authPaths`, `writeMethods`, `errorEnvelope`, `bootstrapStorage`, `X-PTAL-Fault`), supporting both static bundles and live dev server proxying, plus `fail-next`, `hang`, `html-502`, and `auth-401` fault modes.
+   - Driver upgrades: active-layer `inspect` (`@1`, `@2`, … refs), `click @N` / `fill @N`, interactive-first `click` with fail-fast `disabled`, non-draining `errors --all`, `netlog` ring buffer with `X-PTAL-Fault` attribution, and `shot` paired `<name>.meta.json` sidecar with passive DOM layout auditing.
 2. **Phase 2 — Full-Scroll Stitching, Batching & Race Primitives**
    - Nested `ScrollView` stitched full-height capture (`<name>.full.png`), single-round-trip `batch` command, `double-click` / `click-then` race helpers, `wait --idle` / `--gone` / `--url`, and `downloads` / `storage` inspection.
 3. **Phase 3 — Multi-Viewport Stress Matrix & Optional MCP Wrapper**
-   - Automated responsive/a11y capture sweeps (`iphone-se`, `iphone-15`, `pixel-8`, `desktop-1440`, dark/light, `1.25×` font scale, simulated mobile keyboard inset) plus optional `autoqa-mcp` server.
+   - Automated responsive/a11y capture sweeps (`iphone-se`, `iphone-15`, `pixel-8`, `desktop-1440`, dark/light, `1.25×` font scale, simulated mobile keyboard inset) plus optional `ptal-mcp` server.
 4. **Phase 4 — Native Mobile Driver Adapter (Optional)**
    - Keep the driver command contract identical (`inspect`, `click`, `fill`, `shot`, `audit`) so an iOS Simulator / Appium / Maestro backend can drop in for native-only surfaces (Apple Pay, Share Extensions, safe areas, native keyboards) without changing the QA or Design Reviewer skills.

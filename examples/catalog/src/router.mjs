@@ -1,4 +1,4 @@
-/** Screen, role, and permission table for the catalog example. `autoqa discover` reads this module. */
+/** Screen, role, and permission table for the catalog example. `ptal discover` reads this module. */
 
 export const routes = [
   { path: '/', name: 'Catalog', roles: ['guest'], states: ['empty', 'populated'] },

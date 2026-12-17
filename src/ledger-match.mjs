@@ -1,5 +1,5 @@
 /**
- * Match open candidates against `.autoqa/decisions.jsonl` before the advocate.
+ * Match open candidates against `.ptal/decisions.jsonl` before the advocate.
  *
  * Deterministic fingerprint identity (kind, route, component, error signature,
  * lens) runs first. Remaining same-screen candidates can match through a cheap
@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { DEFAULT_CONFIG_FILE, loadConfig } from './config.mjs';
+import { DEFAULT_CONFIG_FILE, docsPath, loadConfig } from './config.mjs';
 import {
   actionOf,
   appendDecisions,
@@ -57,13 +57,13 @@ const OPPOSITE_PREFIX = new Map([
   ['disable', 'enable'],
 ]);
 
-const HELP = `autoqa ledger-match — suppress already-decided candidates before the advocate
+const HELP = `ptal ledger-match — suppress already-decided candidates before the advocate
 
 Usage:
-  autoqa ledger-match [--run-dir <dir>] [--app-dir <path>] [--ledger <path>]
+  ptal ledger-match [--run-dir <dir>] [--app-dir <path>] [--ledger <path>]
         [--confirm <file>] [--config <path>] [--dir <path>] [--json]
 
-Reads findings.jsonl and .autoqa/decisions.jsonl. Updates findings in place and
+Reads findings.jsonl and .ptal/decisions.jsonl. Updates findings in place and
 writes <runDir>/ledger-match.jsonl. A missing ledger holds nothing back.
 
 Matching:
@@ -455,7 +455,7 @@ export function runLedgerMatch({
   const resolvedApp = path.resolve(appDir || process.cwd());
   const resolvedLedger = ledgerPath
     ? path.resolve(ledgerPath)
-    : path.join(resolvedApp, '.autoqa', 'decisions.jsonl');
+    : docsPath(resolvedApp, 'decisions.jsonl');
 
   const findings = readFindings(resolvedRun);
   const ledgerEntries = readDecisions(resolvedLedger);
@@ -723,34 +723,34 @@ async function resolveInvocation(flags) {
       }
     }
   }
-  if (!runDir) throw new Error('no run directory. Pass --run-dir or run autoqa workflow open');
+  if (!runDir) throw new Error('no run directory. Pass --run-dir or run ptal workflow open');
   const ledgerPath = flags.ledger
     ? path.resolve(flags.ledger)
-    : path.join(appDir, '.autoqa', 'decisions.jsonl');
+    : docsPath(appDir, 'decisions.jsonl');
   const confirm = flags.confirm ? loadConfirm(flags.confirm) : null;
   return { runDir, appDir, ledgerPath, confirm };
 }
 
 function formatResult(result) {
   const lines = [
-    `[autoqa] ledger-match suppressed ${result.suppressed.length}`,
-    `[autoqa] ledger-match reopened ${result.reopened.length}`,
-    `[autoqa] ledger-match flip-flops ${result.flipFlops.length}`,
-    `[autoqa] ledger-match regressions ${result.regressions.length}`,
-    `[autoqa] ledger-match open ${result.open.length}`,
+    `[ptal] ledger-match suppressed ${result.suppressed.length}`,
+    `[ptal] ledger-match reopened ${result.reopened.length}`,
+    `[ptal] ledger-match flip-flops ${result.flipFlops.length}`,
+    `[ptal] ledger-match regressions ${result.regressions.length}`,
+    `[ptal] ledger-match open ${result.open.length}`,
   ];
   for (const entry of result.suppressed) {
-    lines.push(`[autoqa] suppressed ${entry.finding_id} -> ${entry.decision_id} (${entry.via})`);
+    lines.push(`[ptal] suppressed ${entry.finding_id} -> ${entry.decision_id} (${entry.via})`);
   }
   for (const entry of result.reopened) {
     const triggers = (entry.triggers || []).join(',') || entry.reason || 'reopen';
-    lines.push(`[autoqa] reopened ${entry.finding_id} -> ${entry.decision_id} (${triggers})`);
+    lines.push(`[ptal] reopened ${entry.finding_id} -> ${entry.decision_id} (${triggers})`);
   }
   for (const entry of result.flipFlops) {
-    lines.push(`[autoqa] flip-flop ${entry.finding_id} -> ${entry.flip_flop_decision_id} (vs ${entry.decision_id})`);
+    lines.push(`[ptal] flip-flop ${entry.finding_id} -> ${entry.flip_flop_decision_id} (vs ${entry.decision_id})`);
   }
   for (const entry of result.regressions) {
-    lines.push(`[autoqa] regression ${entry.finding_id} of ${entry.regression_of}`);
+    lines.push(`[ptal] regression ${entry.finding_id} of ${entry.regression_of}`);
   }
   return lines.join('\n');
 }
@@ -762,7 +762,7 @@ export async function cmdLedgerMatch(args = []) {
     return { ok: true };
   }
   if (parsed.positionals.length) {
-    throw new Error(`unknown argument "${parsed.positionals[0]}". Try: autoqa ledger-match --help`);
+    throw new Error(`unknown argument "${parsed.positionals[0]}". Try: ptal ledger-match --help`);
   }
   const resolved = await resolveInvocation(parsed.flags);
   const result = runLedgerMatch(resolved);

@@ -14,7 +14,7 @@ import { DESIGN_FINDINGS_FILENAME, DESIGN_FINDINGS_KIND, prepareDesignFinding } 
 import { VERDICTS } from '../src/workflow.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
@@ -38,7 +38,7 @@ function graphFixture() {
   const edges = [{ id: 'home -> cart | click Cart', from: 'home', to: 'cart', action: 'click Cart', count: 1 }];
   return {
     version: 1,
-    kind: 'autoqa.nav-graph',
+    kind: 'ptal.nav-graph',
     nodes,
     edges,
     entryPoints: ['home', 'settings'],
@@ -351,8 +351,8 @@ test('finding text is escaped and a taste default does not override a ledger ver
   assert.equal(html.split('<script').length - 1, 1);
 });
 
-test('autoqa design-review --html writes an offline page and leaves findings unchanged', () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-design-html-'));
+test('ptal design-review --html writes an offline page and leaves findings unchanged', () => {
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-html-'));
   try {
     const outDir = path.join(runDir, 'design-review-shots');
     fs.mkdirSync(outDir, { recursive: true });
@@ -424,7 +424,7 @@ function materializeReview(runDir) {
 }
 
 test('the design review page filters by tier, dimension, and verdict', { timeout: 60000 }, async () => {
-  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-design-html-browser-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-html-browser-'));
   const browser = await chromium.launch({ headless: true });
   const external = [];
   const pageErrors = [];

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Multi-origin AutoQA test proxy & live fault-injection server.
+ * Multi-origin PTAL test proxy & live fault-injection server.
  *
  * Spawns one isolated localhost origin per tester slot (so concurrent browser
  * agents never collide in localStorage/cookies) while proxying API paths to a
@@ -9,18 +9,18 @@
  *   - a live dev server (`frontend: { mode: 'proxy', url }`, e.g. Vite/Next/Expo).
  *
  * Control API (default :8100):
- *   GET  /_autoqa/status
- *   GET  /_autoqa/faults
- *   GET  /_autoqa/faults?slot=<id>
+ *   GET  /_ptal/status
+ *   GET  /_ptal/faults
+ *   GET  /_ptal/faults?slot=<id>
  *        Per-slot view for screenshot sidecars. `activeFaultPreset` and
  *        `pendingFailNextRules` are null unless that slot is fault-injected.
- *   POST /_autoqa/faults
+ *   POST /_ptal/faults
  *        { "preset": "off"|"flaky"|"transient-503"|"write-500"|"rate-limit-429"|"offline"|"slow"|"hang"|"html-502"|"auth-401"|"custom" }
  *        { "action": "fail-next", "method": "POST", "path": "/api/orders", "outcome": "503"|"drop"|"hang"|"html-502"|"delay", "count": 1 }
  *        { "action": "clear-rules" }
- *   GET  /_autoqa/sync
- *   POST /_autoqa/sync/signal  { "slot": "user-a", "name": "invited" }
- *   POST /_autoqa/sync/wait    { "slot": "user-b", "name": "invited", "timeoutMs": 30000 }
+ *   GET  /_ptal/sync
+ *   POST /_ptal/sync/signal  { "slot": "user-a", "name": "invited" }
+ *   POST /_ptal/sync/wait    { "slot": "user-b", "name": "invited", "timeoutMs": 30000 }
  *        Wait blocks until that name is signaled. Each event appends one JSON
  *        line to scenario.log. A second signal keeps the first slot.
  */
@@ -31,6 +31,7 @@ import https from 'node:https';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { isControlApiPath } from './config.mjs';
 import { MAX_SYNC_TIMEOUT_MS, createSyncHub, handleSyncHttp } from './sync.mjs';
 
 const MIME_TYPES = {
@@ -81,7 +82,7 @@ const HTML_502_BODY = `<!doctype html>
 <head><meta charset="utf-8"><title>502 Bad Gateway</title></head>
 <body>
 <h1>502 Bad Gateway</h1>
-<p>The upstream origin returned an invalid response (simulated by AutoQA).</p>
+<p>The upstream origin returned an invalid response (simulated by PTAL).</p>
 </body>
 </html>
 `;
@@ -140,7 +141,7 @@ export function buildFaultHttpResult(decision, errorEnvelope = DEFAULT_PROXY_OPT
       status: decision.status || 502,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'X-AutoQA-Fault': decision.reason,
+        'X-PTAL-Fault': decision.reason,
       },
       body: decision.body || HTML_502_BODY,
     };
@@ -151,7 +152,7 @@ export function buildFaultHttpResult(decision, errorEnvelope = DEFAULT_PROXY_OPT
       status: decision.status,
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
-        'X-AutoQA-Fault': decision.reason,
+        'X-PTAL-Fault': decision.reason,
         ...(decision.headers || {}),
       },
       body: faultErrorBody(
@@ -600,11 +601,11 @@ export function buildInjectedHtml(rawHtml, { slot, origin, runId = '', bootstrap
     runId,
   };
   const storageEntries = resolveBootstrapStorage(bootstrapStorage, slot, origin, runId);
-  const snippet = `<script>(function(){try{var rk='autoqa.runId',rid=${JSON.stringify(
+  const snippet = `<script>(function(){try{var rk='ptal.runId',rid=${JSON.stringify(
     runId,
   )};if(rid&&window.localStorage.getItem(rk)!==rid){window.localStorage.clear();window.localStorage.setItem(rk,rid);}var seed=${JSON.stringify(
     storageEntries,
-  )};Object.keys(seed).forEach(function(k){if(!window.localStorage.getItem(k)){window.localStorage.setItem(k,seed[k]);}});window.__AUTOQA_SLOT__=${JSON.stringify(
+  )};Object.keys(seed).forEach(function(k){if(!window.localStorage.getItem(k)){window.localStorage.setItem(k,seed[k]);}});window.__PTAL_SLOT__=${JSON.stringify(
     meta,
   )};}catch(e){}})();</script>`;
 
@@ -744,7 +745,7 @@ export function createSlotServer({
         let outBuf = upstreamRes.body;
         const outHeaders = { ...upstreamRes.headers };
         if (delayedReason) {
-          outHeaders['x-autoqa-fault'] = delayedReason;
+          outHeaders['x-ptal-fault'] = delayedReason;
         }
         const ct = String(outHeaders['content-type'] || '');
         if (
@@ -913,7 +914,7 @@ export function createControlServer({
       }
     };
 
-    if (req.method === 'GET' && urlPath === '/_autoqa/status') {
+    if (req.method === 'GET' && isControlApiPath(urlPath, 'status')) {
       let backendHealthy = !backendUrl;
       if (backendUrl) {
         try {
@@ -941,7 +942,7 @@ export function createControlServer({
       return;
     }
 
-    if (req.method === 'GET' && urlPath === '/_autoqa/faults') {
+    if (req.method === 'GET' && isControlApiPath(urlPath, 'faults')) {
       if (url.searchParams.has('slot')) {
         const slotId = url.searchParams.get('slot');
         const slot = slots.find((s) => s.id === slotId);
@@ -962,7 +963,7 @@ export function createControlServer({
       return;
     }
 
-    if (req.method === 'POST' && urlPath === '/_autoqa/faults/evaluate') {
+    if (req.method === 'POST' && isControlApiPath(urlPath, 'faults/evaluate')) {
       try {
         const raw = (await readRequestBody(req)).toString('utf8');
         const body = raw ? JSON.parse(raw) : {};
@@ -999,7 +1000,7 @@ export function createControlServer({
       return;
     }
 
-    if (req.method === 'POST' && urlPath === '/_autoqa/faults') {
+    if (req.method === 'POST' && isControlApiPath(urlPath, 'faults')) {
       try {
         const raw = (await readRequestBody(req)).toString('utf8');
         const body = raw ? JSON.parse(raw) : {};
@@ -1016,7 +1017,7 @@ export function createControlServer({
     }
 
     sendJson(404, {
-      error: 'Not found. Use GET /_autoqa/status, GET /_autoqa/faults, POST /_autoqa/faults, GET /_autoqa/sync, POST /_autoqa/sync/signal, or POST /_autoqa/sync/wait.',
+      error: 'Not found. Use GET /_ptal/status, GET /_ptal/faults, POST /_ptal/faults, GET /_ptal/sync, POST /_ptal/sync/signal, or POST /_ptal/sync/wait.',
     });
   });
   const syncTimeout = MAX_SYNC_TIMEOUT_MS + 30_000;
@@ -1211,10 +1212,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const directFaults = cfg.mode === 'direct-faults';
   const cluster = directFaults ? await startDirectFaultControl(cfg) : await startProxyCluster(cfg);
   if (directFaults) {
-    console.log(`AutoQA direct fault control listening: ${cluster.controlUrl}`);
+    console.log(`PTAL direct fault control listening: ${cluster.controlUrl}`);
   } else {
     console.log(
-      `AutoQA proxy cluster listening: control=${cluster.controlUrl}, slots=${cluster.slots
+      `PTAL proxy cluster listening: control=${cluster.controlUrl}, slots=${cluster.slots
         .map((s) => `${s.id}:${s.port}`)
         .join(', ')} -> backend=${cfg.backendUrl || '(none)'}, frontend=${cfg.frontend.mode}:${
         cfg.frontend.dir || cfg.frontend.url

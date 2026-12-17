@@ -19,8 +19,8 @@ import { DECISION_FIELDS, VERDICTS } from '../src/workflow.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = path.join(repoRoot, 'examples/buggy-shop');
-const spec = loadReviewSpec(path.join(appDir, '.autoqa/review.json'));
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const spec = loadReviewSpec(path.join(appDir, '.ptal/review.json'));
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 
 const CRASH = 'JSON parse crash: Unexpected token \'<\', "<!doctype "... is not valid JSON';
 
@@ -141,24 +141,24 @@ function judge(runDir, ledger = [], expectNoNew = false) {
 }
 
 test('the same finding fingerprint is stable', () => {
-  const again = loadReviewSpec(path.join(appDir, '.autoqa/review.json'));
+  const again = loadReviewSpec(path.join(appDir, '.ptal/review.json'));
   assert.equal(fingerprintKey(spec.accept[0].fingerprint), fingerprintKey(again.accept[0].fingerprint));
   assert.equal(fingerprintKey(spec.reject[1].fingerprint), fingerprintKey(again.reject[1].fingerprint));
 });
 
 test('an intentional marker has to be a code comment', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-marker-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-marker-'));
   const file = path.join(dir, 'app.js');
-  fs.writeFileSync(file, 'const label = "autoqa-intentional: currency-switcher";\n');
-  assert.equal(findMarker(dir, ['app.js'], 'autoqa-intentional: currency-switcher'), null);
-  fs.appendFileSync(file, '// autoqa-intentional: currency-switcher\n');
-  const found = findMarker(dir, ['app.js'], 'autoqa-intentional: currency-switcher');
+  fs.writeFileSync(file, 'const label = "ptal-intentional: currency-switcher";\n');
+  assert.equal(findMarker(dir, ['app.js'], 'ptal-intentional: currency-switcher'), null);
+  fs.appendFileSync(file, '// ptal-intentional: currency-switcher\n');
+  const found = findMarker(dir, ['app.js'], 'ptal-intentional: currency-switcher');
   assert.equal(found.line, 2);
   assert.match(found.text, /^\/\//);
 });
 
 test('example run accepts planted bugs and rejects the comment and the iphone-se fix', () => {
-  const runDir = writeRun(fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-report-')));
+  const runDir = writeRun(fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-report-')));
   const first = judge(runDir);
   assert.equal(first.ok, true, first.problems.join('; '));
   assert.deepEqual(first.accepted.map((finding) => finding.id), [
@@ -205,7 +205,7 @@ test('example run accepts planted bugs and rejects the comment and the iphone-se
 });
 
 test('a human ledger line stays final and is not raised again', () => {
-  const runDir = writeRun(fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-report-')));
+  const runDir = writeRun(fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-report-')));
   const seeded = judge(runDir).appended[4];
   seeded.decided_by = 'human:yarolegovich';
   seeded.verdict = 'reject';
@@ -221,7 +221,7 @@ test('a fix that does not overflow iphone-se is not rejected', () => {
   const metas = defaultMetas().map((item) => (
     item.name === '06-fix-iphone-se' ? { ...item, layoutAudit: [] } : item
   ));
-  const runDir = writeRun(fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-report-')), metas);
+  const runDir = writeRun(fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-report-')), metas);
   const result = judge(runDir);
   assert.equal(result.ok, false);
   assert.ok(result.missing.includes('lift-cta'));
@@ -229,14 +229,14 @@ test('a fix that does not overflow iphone-se is not rejected', () => {
 });
 
 test('report CLI appends six decisions and a second run raises none', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-report-cli-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-report-cli-'));
   const runDir = writeRun(dir);
   const ledger = path.join(dir, 'decisions.jsonl');
   const args = [
     cli,
     'report',
     '--config',
-    path.join(appDir, 'autoqa.config.mjs'),
+    path.join(appDir, 'ptal.config.mjs'),
     '--run-dir',
     runDir,
     '--ledger',

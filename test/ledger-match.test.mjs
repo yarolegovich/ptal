@@ -22,10 +22,10 @@ import {
 import { buildFindingsReport } from '../src/findings-report.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-ledger-match-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-ledger-match-'));
 }
 
 function finding(overrides = {}) {
@@ -412,10 +412,10 @@ test('package exports and docs mention ledger-match', () => {
   assert.equal(pkg.exports['./ledger-match'], './src/ledger-match.mjs');
   const cliHelp = spawnSync(process.execPath, [cli, 'help'], { encoding: 'utf8' });
   assert.match(cliHelp.stdout, /ledger-match/);
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
-  assert.match(skill, /autoqa ledger-match/);
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
+  assert.match(skill, /ptal ledger-match/);
   assert.match(skill, /flip-flop/);
   assert.match(skill, /regression/);
   const docs = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
-  assert.match(docs, /autoqa ledger-match/);
+  assert.match(docs, /ptal ledger-match/);
 });

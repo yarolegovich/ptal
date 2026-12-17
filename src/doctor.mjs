@@ -1,5 +1,5 @@
 /**
- * `autoqa doctor` preflight.
+ * `ptal doctor` preflight.
  *
  * Checks Node.js, a real Playwright Chromium launch (browser binary and host
  * libraries), free control/slot/driver ports, config, backend and frontend
@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 
-import { DEFAULT_CONFIG_FILE, loadConfig, resolveSlots } from './config.mjs';
+import { DEFAULT_CONFIG_FILE, docsPath, loadConfig, resolveSlots } from './config.mjs';
 
 export const PLAYWRIGHT_INSTALL_COMMAND = 'npx playwright install --with-deps chromium';
 
@@ -403,8 +403,8 @@ async function checkFrontend(config, options) {
 function requiredDocs(config) {
   const docs = [];
   const defaults = {
-    journeys: path.join(config.baseDir, '.autoqa', 'journeys.md'),
-    byDesign: path.join(config.baseDir, '.autoqa', 'by-design.md'),
+    journeys: docsPath(config.baseDir, 'journeys.md'),
+    byDesign: docsPath(config.baseDir, 'by-design.md'),
   };
   for (const key of ['journeys', 'byDesign', 'brandRubric']) {
     const configured = config.docs?.[key];
@@ -518,7 +518,7 @@ export async function runDoctor(options = {}) {
 }
 
 export function formatDoctorReport(report) {
-  const lines = ['[autoqa] doctor'];
+  const lines = ['[ptal] doctor'];
   for (const item of report.checks) {
     const label = item.status === 'pass' ? 'ok' : item.status === 'skip' ? 'skip' : 'fail';
     const prefix = `  ${label.padEnd(4)} ${item.name.padEnd(11)} `;
@@ -530,10 +530,10 @@ export function formatDoctorReport(report) {
     );
   }
   if (report.ok) {
-    lines.push('[autoqa] all checks passed');
+    lines.push('[ptal] all checks passed');
   } else {
     const failed = report.checks.filter((item) => item.status === 'fail').length;
-    lines.push(`[autoqa] ${failed} check(s) failed`);
+    lines.push(`[ptal] ${failed} check(s) failed`);
   }
   return lines.join('\n');
 }

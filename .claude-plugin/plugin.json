@@ -1,14 +1,14 @@
 {
-  "name": "autoqa",
-  "displayName": "AutoQA",
+  "name": "ptal",
+  "displayName": "PTAL",
   "version": "0.1.0",
-  "description": "Claude Code plugin bundling the AutoQA router skill plus the CUJ and design-review sub-skills for multi-user QA and principal design review.",
+  "description": "Claude Code plugin bundling the PTAL router skill plus the CUJ and design-review sub-skills for multi-user QA and principal design review.",
   "author": {
-    "name": "autoqa contributors",
-    "url": "https://github.com/yarolegovich/autoqa"
+    "name": "ptal contributors",
+    "url": "https://github.com/yarolegovich/ptal"
   },
-  "homepage": "https://github.com/yarolegovich/autoqa#readme",
-  "repository": "https://github.com/yarolegovich/autoqa",
+  "homepage": "https://github.com/yarolegovich/ptal#readme",
+  "repository": "https://github.com/yarolegovich/ptal",
   "license": "MIT",
   "keywords": [
     "qa",

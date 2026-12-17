@@ -25,7 +25,7 @@ import {
 } from '../src/findings.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const binPath = path.join(repoRoot, 'bin/autoqa.mjs');
+const binPath = path.join(repoRoot, 'bin/ptal.mjs');
 
 const BASE = {
   id: 'F-0001',
@@ -65,7 +65,7 @@ function candidate(overrides = {}) {
 }
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-findings-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-findings-'));
 }
 
 function runCli(args, options = {}) {
@@ -77,15 +77,15 @@ function runCli(args, options = {}) {
 }
 
 function schemaExamples() {
-  const doc = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/findings-schema.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/findings-schema.md'), 'utf8');
   return [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => JSON.parse(match[1]));
 }
 
 test('published schema examples match the validator and name every status', () => {
-  const doc = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/findings-schema.md'), 'utf8');
-  const contract = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/artifact-contract.md'), 'utf8');
-  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/autoqa-cuj/SKILL.md'), 'utf8');
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/SKILL.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/findings-schema.md'), 'utf8');
+  const contract = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8');
+  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/ptal-cuj/SKILL.md'), 'utf8');
+  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
 
@@ -100,11 +100,11 @@ test('published schema examples match the validator and name every status', () =
   assert.match(contract, /findings-schema\.md/);
   for (const status of FINDING_STATUSES) assert.match(contract, new RegExp(`\\b${status}\\b`));
   assert.match(cuj, /drive note --json/);
-  assert.match(cuj, /autoqa finding add/);
+  assert.match(cuj, /ptal finding add/);
   assert.match(cuj, /findings-schema\.md/);
   assert.match(cuj, /free prose|free-prose/i);
   assert.match(skill, /drive note --json/);
-  assert.match(skill, /autoqa finding add/);
+  assert.match(skill, /ptal finding add/);
   assert.match(skill, /findings-schema\.md/);
   assert.match(cli, /finding add/);
   assert.match(cli, /note --json/);
@@ -262,7 +262,7 @@ test('drive note --json appends for its own slot and rejects prose and invalid o
   async function post(port, argv, stdin) {
     const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': 'test-token' },
+      headers: { 'Content-Type': 'application/json', 'X-PTAL-Token': 'test-token' },
       body: JSON.stringify({ argv, ...(stdin === undefined ? {} : { stdin }) }),
       signal: AbortSignal.timeout(4000),
     });
@@ -309,13 +309,13 @@ test('drive note --json appends for its own slot and rejects prose and invalid o
   }
 });
 
-test('autoqa finding add writes the current run and rejects prose', () => {
+test('ptal finding add writes the current run and rejects prose', () => {
   const project = tempDir();
   const scratch = tempDir();
   try {
     const workDir = path.join(project, 'work');
     fs.writeFileSync(
-      path.join(project, 'autoqa.config.mjs'),
+      path.join(project, 'ptal.config.mjs'),
       `export default {\n  name: 'findings',\n  workDir: ${JSON.stringify(workDir)},\n  target: { frontend: { mode: 'proxy', url: 'http://127.0.0.1:9' } },\n};\n`,
     );
     const opened = runCli(['workflow', 'open', '--dir', project], { cwd: project });
@@ -337,7 +337,7 @@ test('autoqa finding add writes the current run and rejects prose', () => {
     const before = fs.readFileSync(findingsFile(runDir), 'utf8');
     const bad = runCli(['finding', 'add', '--run-dir', runDir, '--json', '{"severity":"P1"}'], { cwd: project });
     assert.equal(bad.status, 1);
-    assert.match(bad.stderr, /\[autoqa\] error: invalid finding:/);
+    assert.match(bad.stderr, /\[ptal\] error: invalid finding:/);
     const prose = runCli(['finding', 'add', '--run-dir', scratch, 'the save button overlaps'], { cwd: project });
     assert.equal(prose.status, 1);
     assert.match(prose.stderr, /Free prose is rejected/);

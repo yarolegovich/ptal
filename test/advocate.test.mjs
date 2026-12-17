@@ -25,11 +25,11 @@ import { buildFindingsReport, renderFindingsHtml } from '../src/findings-report.
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = path.join(repoRoot, 'examples/buggy-shop');
-const byDesignPath = path.join(appDir, '.autoqa/by-design.md');
-const cli = path.join(repoRoot, 'bin/autoqa.mjs');
+const byDesignPath = path.join(appDir, '.ptal/by-design.md');
+const cli = path.join(repoRoot, 'bin/ptal.mjs');
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-advocate-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-advocate-'));
 }
 
 function finding(overrides = {}) {
@@ -160,7 +160,7 @@ function runExample(ctx) {
 }
 
 function schemaExamples() {
-  const doc = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/advocate.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/advocate.md'), 'utf8');
   return [...doc.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => JSON.parse(match[1]));
 }
 
@@ -177,7 +177,7 @@ function validCase(overrides = {}) {
 }
 
 test('advocate output that is missing evidence fails schema validation', () => {
-  const doc = fs.readFileSync(path.join(repoRoot, 'skills/autoqa/references/advocate.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/advocate.md'), 'utf8');
   const examples = schemaExamples();
   assert.equal(examples.length, ADVOCATE_POSITIONS.length);
   for (const position of ADVOCATE_POSITIONS) {
@@ -307,8 +307,8 @@ test('on the example app the advocate concedes a planted bug, cites intentional 
     const lineNo = Number(codeRef.split(':')[1]);
     const source = fs.readFileSync(path.join(appDir, 'public/app.js'), 'utf8').split(/\n/);
     assert.match(source[lineNo - 1], /^\s*\/\//);
-    assert.match(source[lineNo - 1], /autoqa-intentional:\s*currency-switcher/);
-    assert.ok(intentional.evidence.some((item) => /^\.autoqa\/by-design\.md:\d+$/.test(item)));
+    assert.match(source[lineNo - 1], /ptal-intentional:\s*currency-switcher/);
+    assert.ok(intentional.evidence.some((item) => /^\.ptal\/by-design\.md:\d+$/.test(item)));
 
     assert.equal(regress.position, 'fix-regresses');
     assert.match(regress.counter_cases[0].screenshot, /iphone-se/);
