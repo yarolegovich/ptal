@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>QA flow — PTAL</title>
+  <meta name="description" content="How a PTAL QA pass discovers the app, drives multi-user journeys, injects faults, and writes an offline report." />
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
+      <nav class="nav" aria-label="Primary">
+        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+        <a data-nav="qa.html" href="qa.html">QA flow</a>
+        <a data-nav="design.html" href="design.html">Design</a>
+        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+        <a data-nav="examples.html" href="examples.html">Examples</a>
+        <a href="cli.md">CLI</a>
+      </nav>
+    </div>
+  </header>
+
+  <header class="doc-hero">
+    <div class="doc-hero-inner">
+      <h1>QA flow</h1>
+      <p>Functional and resilience pass: discover, plan journeys, drive isolated slots, inject faults, then report.</p>
+    </div>
+  </header>
+
+  <main class="wrap prose">
+    <h2>Phases</h2>
+    <div class="flow">
+      <article class="flow-step"><div>
+        <h3>Understand</h3>
+        <p><code>ptal discover</code> crawls read-only and writes <code>app-model.md</code>. GET only — never writes.</p>
+      </div></article>
+      <article class="flow-step"><div>
+        <h3>Plan</h3>
+        <p><code>ptal scenarios</code> ranks journeys and always includes one multi-actor interaction with sync points.</p>
+      </div></article>
+      <article class="flow-step"><div>
+        <h3>Execute</h3>
+        <p><code>ptal start</code> opens one browser per slot. Drive scripts live under <code>&lt;runDir&gt;/slots/&lt;slot&gt;/drive</code>.</p>
+      </div></article>
+      <article class="flow-step"><div>
+        <h3>Faults</h3>
+        <p><code>ptal faults</code> (and presets) fail APIs through the proxy or the in-browser engine. Responses carry <code>X-PTAL-Fault</code>.</p>
+      </div></article>
+      <article class="flow-step"><div>
+        <h3>Report</h3>
+        <p>Findings land in <code>findings.jsonl</code>; <code>ptal report</code> builds offline <code>report.html</code>.</p>
+      </div></article>
+    </div>
+
+    <h2>Artifacts</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Order</th><th>File</th><th>Contents</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td><code>app-model.md</code></td><td>Screens, entities, roles, permissions, key states</td></tr>
+          <tr><td>2</td><td><code>scenarios.md</code></td><td>Ranked journeys + multi-user case</td></tr>
+          <tr><td>3</td><td><code>findings.jsonl</code></td><td>Candidate lines; updated in place</td></tr>
+          <tr><td>4</td><td><code>timeline.jsonl</code></td><td>Actions, requests, console, faults, finding ids</td></tr>
+          <tr><td>5</td><td><code>report.md</code> / <code>report.html</code></td><td>Accepted findings + audit trail</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>The decisions ledger and product mind map sit beside the run under
+      <code>.ptal/</code> so the next round can see them. Resume with
+      <code>npx ptal workflow status --mode qa</code> and
+      <code>npx ptal workflow next --mode qa</code>.</p>
+
+    <h2>Multi-user isolation</h2>
+    <p>Each slot has its own origin (for example <code>http://127.0.0.1:8101</code>).
+      Cookies stay on that host. Slots share one backend so invite → accept and
+      similar cross-user effects are real. The chaos slot can take fault presets
+      without poisoning other users.</p>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>PTAL docs</span>
+      <span><a href="design.html">Design review →</a></span>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

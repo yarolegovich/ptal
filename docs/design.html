@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Design review — PTAL</title>
+  <meta name="description" content="PTAL design review: navigation graph, tactical before/after captures, radical mockups, and an offline review page." />
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
+      <nav class="nav" aria-label="Primary">
+        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+        <a data-nav="qa.html" href="qa.html">QA flow</a>
+        <a data-nav="design.html" href="design.html">Design</a>
+        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+        <a data-nav="examples.html" href="examples.html">Examples</a>
+        <a href="cli.md">CLI</a>
+      </nav>
+    </div>
+  </header>
+
+  <header class="doc-hero">
+    <div class="doc-hero-inner">
+      <h1>Design review</h1>
+      <p>Principal screen review with a navigation graph, tactical before/after pairs, and radical mockups.</p>
+    </div>
+  </header>
+
+  <main class="wrap prose">
+    <h2>Capture sweep</h2>
+    <p><code>ptal capture</code> crawls or replays open/GET click steps across
+      viewports, light/dark, and font scales. It captures empty, loading, and
+      error states with fault presets, then writes shots plus a deduplicated
+      <code>design-review-shots/</code> bundle.</p>
+    <pre><code>npx ptal capture
+npx ptal dedup
+npx ptal graph</code></pre>
+    <p><code>ptal graph</code> writes <code>nav-graph.json</code>: one node per
+      unique screen, edges labelled with the transition action and frequency,
+      plus entry points and dead ends.</p>
+
+    <h2>Findings</h2>
+    <p><code>ptal design-review</code> reads the graph and writes
+      <code>design-findings.json</code> plus <code>design-assessment.md</code>.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tier</th><th>Meaning</th><th>Evidence</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>tactical</code></td>
+            <td>Local CSS/DOM change</td>
+            <td><code>drive inject-css</code> / <code>patch</code> then <code>drive shot</code> for an after capture</td>
+          </tr>
+          <tr>
+            <td><code>radical</code></td>
+            <td>Flow or information-architecture change</td>
+            <td><code>drive mockup</code> renders HTML/CSS to a screenshot; always goes through the advocate</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Each finding also carries <code>direction</code>. Taste-only disputes
+      default to <code>defer-human</code>.
+      <code>ptal design-review --captures</code> checks that every tactical item
+      has a before/after pair and every radical item has a mockup.</p>
+
+    <h2>Before / after page</h2>
+    <p>After adjudication, <code>ptal design-review --html</code> writes
+      <code>design-review-shots/design-review.html</code>. That page opens
+      offline:</p>
+    <ul>
+      <li>Assessment at the top</li>
+      <li>Clickable navigation graph</li>
+      <li>Per-screen findings</li>
+      <li>Tactical fixes: slider or side-by-side before/after</li>
+      <li>Radical redesigns: rendered mockup</li>
+      <li>Advocate counter-case screenshots beside those views</li>
+      <li>Filters for tier, dimension, and verdict</li>
+    </ul>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>PTAL docs</span>
+      <span><a href="advocate.html">Solution advocate →</a></span>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

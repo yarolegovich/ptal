@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Examples — PTAL</title>
+  <meta name="description" content="Runnable PTAL examples: basic-web, catalog, buggy-shop, and deployed-web." />
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
+      <nav class="nav" aria-label="Primary">
+        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+        <a data-nav="qa.html" href="qa.html">QA flow</a>
+        <a data-nav="design.html" href="design.html">Design</a>
+        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+        <a data-nav="examples.html" href="examples.html">Examples</a>
+        <a href="cli.md">CLI</a>
+      </nav>
+    </div>
+  </header>
+
+  <header class="doc-hero">
+    <div class="doc-hero-inner">
+      <h1>Examples</h1>
+      <p>Four sample apps under <code>examples/</code> — local proxy, crawl target, planted bugs, and direct mode.</p>
+    </div>
+  </header>
+
+  <main class="wrap prose">
+    <div class="pair">
+      <article class="panel">
+        <h3>basic-web</h3>
+        <p>Minimal Vite + API style config for local proxy mode.
+          Start from <code>examples/basic-web/ptal.config.mjs</code>.</p>
+      </article>
+      <article class="panel">
+        <h3>catalog</h3>
+        <p>Multi-page app that <code>ptal discover</code> crawls — login, items,
+          admin, settings. Good for app-model smoke checks.</p>
+      </article>
+      <article class="panel">
+        <h3>buggy-shop</h3>
+        <p>Planted layout and flow bugs. End-to-end CI runner:</p>
+        <pre style="margin-top:0.75rem;box-shadow:none"><code>node examples/buggy-shop/run-ci.mjs</code></pre>
+        <p style="margin-top:0.75rem">Also hosts the labelled pushback scorecard under
+          <code>.ptal/pushback-labels.json</code>.</p>
+      </article>
+      <article class="panel">
+        <h3>deployed-web</h3>
+        <p>Direct-mode config pointed at a public page. Auth via
+          <code>storageState</code>; no local proxy.</p>
+      </article>
+    </div>
+
+    <h2>Sample report</h2>
+    <p>Static HTML report used in the README:</p>
+    <ul>
+      <li><a href="samples/report.html">samples/report.html</a></li>
+      <li><a href="samples/report-findings.png">report-findings.png</a></li>
+      <li><a href="samples/report-decisions.png">report-decisions.png</a></li>
+    </ul>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>PTAL docs</span>
+      <span><a href="cli.md">CLI reference →</a></span>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

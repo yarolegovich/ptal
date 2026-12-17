@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Quickstart — PTAL</title>
+  <meta name="description" content="Install PTAL, run doctor, and point it at a Vite + API app or a deployed host." />
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
+      <nav class="nav" aria-label="Primary">
+        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+        <a data-nav="qa.html" href="qa.html">QA flow</a>
+        <a data-nav="design.html" href="design.html">Design</a>
+        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+        <a data-nav="examples.html" href="examples.html">Examples</a>
+        <a href="cli.md">CLI</a>
+      </nav>
+    </div>
+  </header>
+
+  <header class="doc-hero">
+    <div class="doc-hero-inner">
+      <h1>Quickstart</h1>
+      <p>Install the package and skills, clear doctor, then start a round from the agent.</p>
+    </div>
+  </header>
+
+  <main class="wrap prose">
+    <h2>Install</h2>
+    <pre><code>npm i -D github:yarolegovich/ptal
+npx ptal skills install
+npx ptal doctor</code></pre>
+    <p>Requires Node.js ≥ 22. If the GitHub shorthand cannot authenticate, use
+      <code>npm i -D git+ssh://git@github.com/yarolegovich/ptal.git</code>
+      (the GitHub repo may still be named <code>autoqa</code> until it is renamed).
+      When Chromium is missing, doctor names
+      <code>npx playwright install --with-deps chromium</code>.</p>
+
+    <h2>Start a round</h2>
+    <pre><code>/ptal qa
+# or
+/ptal design</code></pre>
+    <p><code>npx ptal init</code> writes <code>ptal.config.mjs</code> and
+      <code>.ptal/{personas.mjs,journeys.md,by-design.md,brand-rubric.md}</code>
+      plus an empty decisions ledger.</p>
+
+    <h2>Vite + API (proxy mode)</h2>
+    <p>Point <code>target.backend</code> and <code>target.frontend</code> at local
+      processes. The slot proxy forwards <code>apiPrefixes</code> to the API and
+      serves everything else from Vite. Call the API on the page origin with
+      <code>fetch(path, …)</code> so faults and isolation apply.</p>
+    <pre><code>export default {
+  name: 'my-app',
+  target: {
+    backend: { cmd: 'npm run dev:api', url: 'http://127.0.0.1:8080', health: '/healthz' },
+    frontend: { mode: 'proxy', cmd: 'npm run dev', url: 'http://127.0.0.1:5173', health: '/' },
+  },
+  proxy: { apiPrefixes: ['/api/'], healthPaths: ['/healthz'] },
+  slots: './.ptal/personas.mjs',
+};</code></pre>
+    <p>Bind Vite with <code>host: '127.0.0.1'</code>, <code>port: 5173</code>,
+      <code>strictPort: true</code>. Full config is in the README.</p>
+
+    <h2 id="direct">Deployed host (direct mode)</h2>
+    <p>Set <code>target.url</code> alone. PTAL does not start a proxy or local
+      servers. Each slot is a separate Playwright context; auth comes from
+      <code>storageState</code>.</p>
+    <pre><code>export default {
+  name: 'my-app',
+  target: { url: 'https://staging.example.com' },
+  slots: [
+    { id: 'user-a', storageState: './.ptal/auth/user-a.json', journey: 'Read-only browse as A.' },
+    { id: 'user-b', storageState: './.ptal/auth/user-b.json', journey: 'Read-only browse as B.' },
+  ],
+};</code></pre>
+    <p class="note"><strong>Do not run writes against production.</strong> Prefer
+      a staging URL and read-only journeys. Combining <code>target.url</code> with
+      <code>target.backend</code> or <code>target.frontend</code> is rejected.</p>
+
+    <h2>Budgets</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Preset</th><th>Subagents</th><th>Shots / slot</th><th>Wall clock</th></tr></thead>
+        <tbody>
+          <tr><td><code>quick</code></td><td>2</td><td>4</td><td>3 minutes</td></tr>
+          <tr><td><code>deep</code> (default)</td><td>8</td><td>40</td><td>30 minutes</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <pre><code>npx ptal start --quick</code></pre>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>PTAL docs</span>
+      <span><a href="index.html">Home</a> · <a href="qa.html">QA flow</a></span>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

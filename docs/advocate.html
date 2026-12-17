@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Solution advocate — PTAL</title>
+  <meta name="description" content="How PTAL's solution advocate pushes back on findings with checkable evidence before a separate judge decides." />
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
+      <nav class="nav" aria-label="Primary">
+        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+        <a data-nav="qa.html" href="qa.html">QA flow</a>
+        <a data-nav="design.html" href="design.html">Design</a>
+        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+        <a data-nav="examples.html" href="examples.html">Examples</a>
+        <a href="cli.md">CLI</a>
+      </nav>
+    </div>
+  </header>
+
+  <header class="doc-hero">
+    <div class="doc-hero-inner">
+      <h1>Solution advocate</h1>
+      <p>Pushback with checkable evidence — a separate subagent that argues for the current behavior, or concedes.</p>
+    </div>
+  </header>
+
+  <main class="wrap prose">
+    <h2>Why it exists</h2>
+    <p>Reviewers bias toward change. The advocate sees each remaining finding and
+      its evidence in a fresh context — not the reviewer's private notes — and
+      records exactly one evidence-backed position per finding (and at most one
+      rebuttal). One pass. It does not file new findings or append ledger lines.</p>
+
+    <h2>Who may not play this role</h2>
+    <ul>
+      <li>Testers who filed the finding</li>
+      <li>The design reviewer who proposed the change</li>
+      <li>The judge who will adjudicate</li>
+    </ul>
+
+    <h2>When it runs</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Gate</th><th>Default</th></tr></thead>
+        <tbody>
+          <tr><td>Severity</td><td>At least P2 (P0 is most severe)</td></tr>
+          <tr><td>Radical design findings</td><td>Any severity; still counts as one advocate call</td></tr>
+          <tr><td>Per-run call cap</td><td>Budget preset (<code>quick</code> / <code>deep</code>)</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>A case with no checkable evidence is rejected. Schema:
+      <code>skills/ptal/references/advocate.md</code>.</p>
+
+    <h2>Pushback quality</h2>
+    <p><code>npx ptal pushback-eval</code> scores the track on a labelled set in
+      <code>examples/buggy-shop/.ptal/pushback-labels.json</code> (real bugs,
+      intentional behavior, regressing fixes, taste-only). It prints a scorecard
+      over three rounds and fails when real-bug acceptance drops below 90% or
+      the flip-flop count rises above 0.</p>
+    <pre><code>npm run pushback-eval</code></pre>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>PTAL docs</span>
+      <span><a href="decisions.html">Decisions &amp; mind map →</a></span>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

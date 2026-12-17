@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- GitHub Pages docs site under `docs/` (landing, quickstart, QA, design, advocate, decisions, examples) plus `.github/workflows/pages.yml`.
+- `AGENTS.md` documenting README/docs conventions mirrored from a2a-serve's layout and tone.
+
+### Changed
+
+- README gains a Layout table and links into the docs site; further reading lists the Pages pages.
+
 ### Changed
 
 - **Renamed the project from autoqa to PTAL** (Please Take Agentic Look) to avoid association with an unrelated project.

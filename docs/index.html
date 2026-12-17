@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PTAL — Please Take Agentic Look</title>
+  <meta name="description" content="Agentic QA and principal design review for real web apps: multi-user CUJs, fault injection, before/after design captures, solution advocate, and an append-only decisions ledger." />
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <link rel="stylesheet" href="assets/site.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-header-inner">
+      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
+      <nav class="nav" aria-label="Primary">
+        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+        <a data-nav="qa.html" href="qa.html">QA flow</a>
+        <a data-nav="design.html" href="design.html">Design</a>
+        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+        <a data-nav="examples.html" href="examples.html">Examples</a>
+        <a href="cli.md">CLI</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="hero-inner">
+        <p class="hero-mark">PTAL<em>.</em></p>
+        <p class="hero-lead">
+          Please Take Agentic Look — multi-user QA and principal design review
+          against a real app, with an advocate that pushes back and a ledger that
+          remembers what you already decided.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="quickstart.html">Quickstart</a>
+          <a class="btn btn-ghost" href="qa.html">See the QA flow</a>
+        </div>
+      </div>
+    </section>
+
+    <div class="wrap">
+      <section class="section">
+        <h2>What a round does</h2>
+        <p class="lede">
+          One install, then <code>/ptal qa</code> or <code>/ptal design</code>.
+          Each slot is an isolated browser on its own localhost origin, sharing
+          one backend.
+        </p>
+        <div class="flow">
+          <article class="flow-step">
+            <div>
+              <h3>Discover &amp; plan</h3>
+              <p><code>ptal discover</code> and <code>ptal scenarios</code> write the app model and ranked journeys, including a multi-actor case.</p>
+            </div>
+          </article>
+          <article class="flow-step">
+            <div>
+              <h3>Drive &amp; inject faults</h3>
+              <p>Isolated slots run CUJs. A live proxy (or browser fault engine) fails APIs without restarting the page.</p>
+            </div>
+          </article>
+          <article class="flow-step">
+            <div>
+              <h3>Capture &amp; review screens</h3>
+              <p>Design sweeps cover viewports, themes, and empty/loading/error states, then dedup into a navigation graph.</p>
+            </div>
+          </article>
+          <article class="flow-step">
+            <div>
+              <h3>Advocate, then judge</h3>
+              <p>A solution advocate argues for the current behavior; a separate judge appends one ledger verdict.</p>
+            </div>
+          </article>
+          <article class="flow-step">
+            <div>
+              <h3>Offline report</h3>
+              <p><code>report.html</code> and <code>design-review.html</code> open without a server — screenshots, before/after, rationale inline.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>Install</h2>
+        <p class="lede">Node.js ≥ 22. Three commands in the app repo.</p>
+        <pre><code>npm i -D github:yarolegovich/ptal
+npx ptal skills install
+npx ptal doctor</code></pre>
+      </section>
+
+      <section class="section">
+        <h2>Topics</h2>
+        <p class="lede">Same structure as the README — short pages, no second product story.</p>
+        <div class="pair">
+          <a class="panel" href="qa.html" style="text-decoration:none;color:inherit">
+            <h3>QA flow</h3>
+            <p>Artifacts from app-model through report.html, timelines, and multi-user slots.</p>
+          </a>
+          <a class="panel" href="design.html" style="text-decoration:none;color:inherit">
+            <h3>Design review</h3>
+            <p>Navigation graph, tactical before/after, radical mockups, offline review page.</p>
+          </a>
+          <a class="panel" href="advocate.html" style="text-decoration:none;color:inherit">
+            <h3>Solution advocate</h3>
+            <p>Pushback with checkable evidence, severity gates, and one-pass discipline.</p>
+          </a>
+          <a class="panel" href="decisions.html" style="text-decoration:none;color:inherit">
+            <h3>Decisions &amp; mind map</h3>
+            <p>Append-only ledger, reopen triggers, product map beside the verdicts.</p>
+          </a>
+        </div>
+      </section>
+
+      <section class="section">
+        <h2>Sample report</h2>
+        <p class="lede">A made-up settings screen so you can see the shape before your first run.</p>
+        <div class="pair">
+          <figure class="panel" style="padding:0;overflow:hidden">
+            <img src="samples/report-findings.png" alt="Example report.html showing an accepted finding" width="960" height="540" />
+          </figure>
+          <figure class="panel" style="padding:0;overflow:hidden">
+            <img src="samples/report-decisions.png" alt="Example report.html audit trail of prior decisions" width="960" height="540" />
+          </figure>
+        </div>
+        <p style="margin-top:1rem"><a href="samples/report.html">Open the sample report.html</a></p>
+      </section>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer-inner">
+      <span>PTAL — Please Take Agentic Look · MIT</span>
+      <span><a href="../README.md">README</a> · <a href="cli.md">CLI</a> · <a href="examples.html">Examples</a></span>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>
