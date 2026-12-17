@@ -245,7 +245,15 @@ function terminatePids(entries, timeoutMs = 5000) {
   return stoppedAny;
 }
 
-async function waitForHttp(url, timeoutMs = 20_000, acceptAnyStatus = false) {
+function spawnedGroupGone(leader) {
+  if (!leader?.pid) return false;
+  if (isGroupAlive(leader.pid, [])) return false;
+  // The exit event is async, and /proc can lag a new pid. Once the leader has
+  // exited, or the group has been missing for a beat, the stage has failed.
+  return leader.exited || Date.now() - leader.started >= 300;
+}
+
+async function waitForHttp(url, timeoutMs = 20_000, acceptAnyStatus = false, leader = null) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -254,9 +262,24 @@ async function waitForHttp(url, timeoutMs = 20_000, acceptAnyStatus = false) {
     } catch {
       // keep polling
     }
+    if (spawnedGroupGone(leader)) return false;
     await new Promise((r) => setTimeout(r, 200));
   }
   return false;
+}
+
+async function waitForSpawnedHttp(url, timeoutMs, acceptAnyStatus, child) {
+  if (!child?.pid) return waitForHttp(url, timeoutMs, acceptAnyStatus);
+  const leader = { pid: child.pid, exited: false, started: Date.now() };
+  const onExit = () => {
+    leader.exited = true;
+  };
+  child.on('exit', onExit);
+  try {
+    return await waitForHttp(url, timeoutMs, acceptAnyStatus, leader);
+  } finally {
+    child.off('exit', onExit);
+  }
 }
 
 function spawnShellProcess(cmd, { cwd, env, logPath }) {
@@ -303,6 +326,28 @@ function releaseStartupProcesses(stateFile, groups) {
   if (stateFile) fs.rmSync(stateFile, { force: true });
 }
 
+function startupFailure(message, logPath) {
+  const error = new Error(message);
+  if (logPath) error.logPath = logPath;
+  return error;
+}
+
+function rollbackStartup(stateFile, groups, err) {
+  if (typeof err?.logPath === 'string' && err.logPath) {
+    console.error(`[autoqa] failing log: ${err.logPath}`);
+  }
+  releaseStartupProcesses(stateFile, groups);
+}
+
+function driverLaunchOptions(hooks = {}) {
+  const timeout = Number(hooks.driverReadyTimeoutMs);
+  const driverPath = typeof hooks.driverPath === 'string' ? hooks.driverPath.trim() : '';
+  return {
+    driverPath: driverPath || DRIVER_PATH,
+    readyTimeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 30_000,
+  };
+}
+
 async function startDrivers(slots, {
   runDir,
   driverBasePort,
@@ -313,8 +358,12 @@ async function startDrivers(slots, {
   autoAuditOnShot,
   originFor = (slot) => `http://127.0.0.1:${slot.port}`,
   storageStateFor = () => '',
+  driverPath = DRIVER_PATH,
+  readyTimeoutMs = 30_000,
+  startedDrivers = null,
 }) {
-  const drivers = [];
+  const drivers = startedDrivers ?? [];
+  const children = new Map();
   for (const [i, slot] of slots.entries()) {
     const port = driverBasePort + i;
     const token = crypto.randomBytes(18).toString('hex');
@@ -329,9 +378,10 @@ async function startDrivers(slots, {
     const origin = String(originFor(slot) || '').replace(/\/+$/, '');
     const storageStatePath = storageStateFor(slot) || '';
 
-    const logFd = fs.openSync(path.join(runDir, `driver-${slot.id}.log`), 'a');
+    const logPath = path.join(runDir, `driver-${slot.id}.log`);
+    const logFd = fs.openSync(logPath, 'a');
     const driverArgs = [
-      DRIVER_PATH,
+      driverPath,
       'serve',
       '--slot',
       slot.id,
@@ -354,13 +404,17 @@ async function startDrivers(slots, {
     if (storageStatePath) driverArgs.push('--storage-state', storageStatePath);
     if (!autoAuditOnShot) driverArgs.push('--no-auto-audit');
 
-    const child = spawn(process.execPath, driverArgs, {
-      cwd: runDir,
-      detached: true,
-      stdio: ['ignore', logFd, logFd],
-    });
+    let child;
+    try {
+      child = spawn(process.execPath, driverArgs, {
+        cwd: runDir,
+        detached: true,
+        stdio: ['ignore', logFd, logFd],
+      });
+    } finally {
+      fs.closeSync(logFd);
+    }
     child.unref();
-    fs.closeSync(logFd);
 
     const script = path.join(slotDir, 'drive');
     fs.writeFileSync(
@@ -374,6 +428,7 @@ async function startDrivers(slots, {
       ].join('\n'),
       { mode: 0o700 },
     );
+    children.set(child.pid, child);
     drivers.push({
       id: slot.id,
       pid: child.pid,
@@ -385,20 +440,19 @@ async function startDrivers(slots, {
     });
   }
 
-  try {
-    for (const d of drivers) {
-      if (!(await waitForHttp(`http://127.0.0.1:${d.port}/health`, 30_000))) {
-        throw new Error(`Browser for ${d.id} did not start. Check ${path.join(runDir, `driver-${d.id}.log`)}`);
-      }
+  for (const d of drivers) {
+    const logPath = path.join(runDir, `driver-${d.id}.log`);
+    const ready = await waitForSpawnedHttp(
+      `http://127.0.0.1:${d.port}/health`,
+      readyTimeoutMs,
+      false,
+      children.get(d.pid),
+    );
+    if (!ready) {
       d.groupPids = captureGroupPids(d.pid);
+      throw startupFailure(`Browser for ${d.id} did not start. Check ${logPath}`, logPath);
     }
-  } catch (err) {
-    try {
-      terminatePids(drivers);
-    } catch {
-      // Preserve the original driver startup error.
-    }
-    throw err;
+    d.groupPids = captureGroupPids(d.pid);
   }
   return drivers;
 }
@@ -558,7 +612,7 @@ function beginRun(config, args) {
   return { stateFile, runId, runDir };
 }
 
-async function startDirect(config, args, slots) {
+async function startDirect(config, args, slots, hooks = {}) {
   const targetUrl = config.target.url;
   for (const line of directModeAdvisory(targetUrl)) {
     console.log(`[autoqa] warning: ${line}`);
@@ -575,138 +629,149 @@ async function startDirect(config, args, slots) {
 
   const { stateFile, runId, runDir } = beginRun(config, args);
   const manifestPath = path.join(runDir, 'manifest.json');
+  const startedDrivers = [];
+  let startupCommitted = false;
 
-  console.log(`[autoqa] direct mode target: ${targetUrl}`);
-  const ready = await waitForHttp(targetUrl, config.target.readyTimeoutMs, true);
-  if (!ready) {
-    throw new Error(
-      `Deployed target not reachable at ${targetUrl}. Direct mode does not start a server; the URL must already be up.`,
-    );
-  }
+  try {
+    console.log(`[autoqa] direct mode target: ${targetUrl}`);
+    const ready = await waitForHttp(targetUrl, config.target.readyTimeoutMs, true);
+    if (!ready) {
+      throw new Error(
+        `Deployed target not reachable at ${targetUrl}. Direct mode does not start a server; the URL must already be up.`,
+      );
+    }
 
-  if (!slots.length) {
-    throw new Error('Direct mode needs at least one slot.');
-  }
-  for (const slot of slots) {
-    if (!slot?.id) throw new Error('Each slot needs an id.');
-  }
-  const faultSlots = slots.filter((s) => s.faultInjected);
-  if (faultSlots.length) {
-    console.log(
-      `[autoqa] warning: fault injection does not run in direct mode. These slots open ${targetUrl} with no faults: ${faultSlots
-        .map((s) => s.id)
-        .join(', ')}`,
-    );
-  }
+    if (!slots.length) {
+      throw new Error('Direct mode needs at least one slot.');
+    }
+    for (const slot of slots) {
+      if (!slot?.id) throw new Error('Each slot needs an id.');
+    }
+    const faultSlots = slots.filter((s) => s.faultInjected);
+    if (faultSlots.length) {
+      console.log(
+        `[autoqa] warning: fault injection does not run in direct mode. These slots open ${targetUrl} with no faults: ${faultSlots
+          .map((s) => s.id)
+          .join(', ')}`,
+      );
+    }
 
-  const storageStatePaths = new Map();
-  for (const slot of slots) {
-    const dest = path.join(runDir, 'slots', slot.id, 'storage-state.json');
-    const resolved = materializeStorageState(slot, config.baseDir, dest);
-    if (resolved) storageStatePaths.set(slot.id, resolved);
-  }
+    const storageStatePaths = new Map();
+    for (const slot of slots) {
+      const dest = path.join(runDir, 'slots', slot.id, 'storage-state.json');
+      const resolved = materializeStorageState(slot, config.baseDir, dest);
+      if (resolved) storageStatePaths.set(slot.id, resolved);
+    }
 
-  let seedSummary = null;
-  const seedFn = await resolveSeedFn(config);
-  if (seedFn && !skipSeed) {
-    console.log(
-      `[autoqa] warning: running the seed hook against ${targetUrl}. ${DIRECT_MODE_PRODUCTION_WARNING}`,
-    );
-    console.log('[autoqa] running seed hook...');
-    seedSummary = await seedFn(slots, {
-      config,
-      backendUrl: targetUrl,
-      targetUrl,
+    let seedSummary = null;
+    const seedFn = await resolveSeedFn(config);
+    if (seedFn && !skipSeed) {
+      console.log(
+        `[autoqa] warning: running the seed hook against ${targetUrl}. ${DIRECT_MODE_PRODUCTION_WARNING}`,
+      );
+      console.log('[autoqa] running seed hook...');
+      seedSummary = await seedFn(slots, {
+        config,
+        backendUrl: targetUrl,
+        targetUrl,
+        runDir,
+        runId,
+        mode: 'direct',
+      });
+    }
+
+    const state = {
+      name: config.name,
+      mode: 'direct',
+      startedAt: new Date().toISOString(),
+      workDir: config.workDir,
       runDir,
       runId,
-      mode: 'direct',
-    });
-  }
-
-  const state = {
-    name: config.name,
-    mode: 'direct',
-    startedAt: new Date().toISOString(),
-    workDir: config.workDir,
-    runDir,
-    runId,
-    backendPid: null,
-    frontendPid: null,
-    proxyPid: null,
-    backendUrl: '',
-    targetUrl,
-    frontend: null,
-    controlUrl: null,
-    faultPreset: null,
-    faultsActive: false,
-    viewport,
-    locale,
-    colorScheme,
-    withBrowsers,
-    serverLogPath: null,
-    frontendLogPath: null,
-    proxyLogPath: null,
-    faultsLogPath: null,
-    manifestPath,
-    drivers: [],
-  };
-  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
-
-  if (withBrowsers) {
-    console.log(
-      `[autoqa] starting ${slots.length} isolated browser context(s) (${viewport}, ${locale}, ${colorScheme})...`,
-    );
-    try {
-      state.drivers = await startDrivers(slots, {
-        runDir,
-        driverBasePort: config.proxy.driverBasePort,
-        viewport,
-        locale,
-        colorScheme,
-        controlUrl: '',
-        autoAuditOnShot: config.driver.autoAuditOnShot,
-        originFor: () => targetUrl,
-        storageStateFor: (slot) => storageStatePaths.get(slot.id) || '',
-      });
-    } finally {
-      fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
-    }
-  }
-
-  const manifest = {
-    ...state,
-    docs: config.docs,
-    seedSummary,
-    slots: slots.map((s) => ({
-      id: s.id,
-      url: targetUrl,
-      email: s.email || '',
-      role: s.role || '',
-      seeded: Boolean(s.seeded),
-      faultInjected: Boolean(s.faultInjected),
+      backendPid: null,
+      frontendPid: null,
+      proxyPid: null,
+      backendUrl: '',
+      targetUrl,
+      frontend: null,
+      controlUrl: null,
+      faultPreset: null,
       faultsActive: false,
-      hasStorageState: storageStatePaths.has(s.id),
-      journey: s.journey || '',
-      driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
-      shotsDir: state.drivers.find((d) => d.id === s.id)?.shotsDir ?? null,
-      viewport: state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport,
-    })),
-  };
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+      viewport,
+      locale,
+      colorScheme,
+      withBrowsers,
+      serverLogPath: null,
+      frontendLogPath: null,
+      proxyLogPath: null,
+      faultsLogPath: null,
+      manifestPath,
+      drivers: [],
+    };
+    fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
 
-  console.log(`\n[autoqa] environment ready (${config.name}) [direct]`);
-  console.log(`  Run dir:  ${runDir}`);
-  console.log(`  Target:   ${targetUrl}`);
-  console.log('  Proxy:    none (separate Playwright context per slot; fault injection is off)');
-  console.log(`  Manifest: ${manifestPath}`);
-  console.log('\n  Isolated slots:');
-  for (const s of manifest.slots) {
-    const auth = s.hasStorageState ? 'storageState' : 'anonymous';
-    console.log(`    ${s.id.padEnd(16)} ${s.url}  [${auth}]`);
-    if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
+    if (withBrowsers) {
+      console.log(
+        `[autoqa] starting ${slots.length} isolated browser context(s) (${viewport}, ${locale}, ${colorScheme})...`,
+      );
+      try {
+        state.drivers = await startDrivers(slots, {
+          runDir,
+          driverBasePort: config.proxy.driverBasePort,
+          viewport,
+          locale,
+          colorScheme,
+          controlUrl: '',
+          autoAuditOnShot: config.driver.autoAuditOnShot,
+          originFor: () => targetUrl,
+          storageStateFor: (slot) => storageStatePaths.get(slot.id) || '',
+          ...driverLaunchOptions(hooks),
+          startedDrivers,
+        });
+      } finally {
+        state.drivers = startedDrivers;
+        fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
+      }
+    }
+
+    const manifest = {
+      ...state,
+      docs: config.docs,
+      seedSummary,
+      slots: slots.map((s) => ({
+        id: s.id,
+        url: targetUrl,
+        email: s.email || '',
+        role: s.role || '',
+        seeded: Boolean(s.seeded),
+        faultInjected: Boolean(s.faultInjected),
+        faultsActive: false,
+        hasStorageState: storageStatePaths.has(s.id),
+        journey: s.journey || '',
+        driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
+        shotsDir: state.drivers.find((d) => d.id === s.id)?.shotsDir ?? null,
+        viewport: state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport,
+      })),
+    };
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+    console.log(`\n[autoqa] environment ready (${config.name}) [direct]`);
+    console.log(`  Run dir:  ${runDir}`);
+    console.log(`  Target:   ${targetUrl}`);
+    console.log('  Proxy:    none (separate Playwright context per slot; fault injection is off)');
+    console.log(`  Manifest: ${manifestPath}`);
+    console.log('\n  Isolated slots:');
+    for (const s of manifest.slots) {
+      const auth = s.hasStorageState ? 'storageState' : 'anonymous';
+      console.log(`    ${s.id.padEnd(16)} ${s.url}  [${auth}]`);
+      if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
+    }
+    console.log('');
+    console.log(`[autoqa] warning: ${DIRECT_MODE_PRODUCTION_WARNING}`);
+    startupCommitted = true;
+  } catch (err) {
+    if (!startupCommitted) rollbackStartup(stateFile, startedDrivers, err);
+    throw err;
   }
-  console.log('');
-  console.log(`[autoqa] warning: ${DIRECT_MODE_PRODUCTION_WARNING}`);
 }
 
 export async function cmdStart(args = [], hooks = {}) {
@@ -744,7 +809,7 @@ export async function cmdStart(args = [], hooks = {}) {
   const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'autoqa.config.mjs');
 
   if (config.target.mode === 'direct') {
-    await startDirect(config, args, slots);
+    await startDirect(config, args, slots, hooks);
     return;
   }
 
@@ -767,9 +832,12 @@ export async function cmdStart(args = [], hooks = {}) {
   let backendPid = null;
   let frontendPid = null;
   let proxyPid = null;
+  let backendChild = null;
+  let frontendChild = null;
   let backendGroupPids = [];
   let frontendGroupPids = [];
   let proxyGroupPids = [];
+  const startedDrivers = [];
   let startupCommitted = false;
   const backendUrl = config.target.backend?.url || '';
   const backendHealthPath = config.target.backend?.health || '/healthz';
@@ -779,19 +847,24 @@ export async function cmdStart(args = [], hooks = {}) {
     if (config.target.backend) {
       if (config.target.backend.cmd) {
         console.log(`[autoqa] starting backend: ${config.target.backend.cmd}`);
-        const child = spawnShellProcess(config.target.backend.cmd, {
+        backendChild = spawnShellProcess(config.target.backend.cmd, {
           cwd: config.target.backend.cwd,
           env: config.target.backend.env,
           logPath: serverLogPath,
         });
-        backendPid = child.pid;
+        backendPid = backendChild.pid;
       }
       const healthUrl = `${backendUrl.replace(/\/+$/, '')}${backendHealthPath}`;
-      const ready = await waitForHttp(healthUrl, config.target.backend.readyTimeoutMs);
-      if (!ready) {
-        throw new Error(`Backend not healthy at ${healthUrl}. Check ${serverLogPath}`);
-      }
+      const ready = await waitForSpawnedHttp(
+        healthUrl,
+        config.target.backend.readyTimeoutMs,
+        false,
+        backendChild,
+      );
       if (backendPid) backendGroupPids = captureGroupPids(backendPid);
+      if (!ready) {
+        throw startupFailure(`Backend not healthy at ${healthUrl}. Check ${serverLogPath}`, serverLogPath);
+      }
     }
 
     // 2. Frontend: static build (optional) OR live dev server proxy.
@@ -811,19 +884,27 @@ export async function cmdStart(args = [], hooks = {}) {
     } else if (config.target.frontend.mode === 'proxy') {
       if (config.target.frontend.cmd) {
         console.log(`[autoqa] starting frontend dev server: ${config.target.frontend.cmd}`);
-        const child = spawnShellProcess(config.target.frontend.cmd, {
+        frontendChild = spawnShellProcess(config.target.frontend.cmd, {
           cwd: config.target.frontend.cwd,
           env: config.target.frontend.env,
           logPath: frontendLogPath,
         });
-        frontendPid = child.pid;
+        frontendPid = frontendChild.pid;
       }
       const feHealthUrl = `${config.target.frontend.url.replace(/\/+$/, '')}${config.target.frontend.health}`;
-      const ready = await waitForHttp(feHealthUrl, config.target.frontend.readyTimeoutMs, true);
-      if (!ready) {
-        throw new Error(`Frontend dev server not reachable at ${feHealthUrl}. Check ${frontendLogPath}`);
-      }
+      const ready = await waitForSpawnedHttp(
+        feHealthUrl,
+        config.target.frontend.readyTimeoutMs,
+        true,
+        frontendChild,
+      );
       if (frontendPid) frontendGroupPids = captureGroupPids(frontendPid);
+      if (!ready) {
+        throw startupFailure(
+          `Frontend dev server not reachable at ${feHealthUrl}. Check ${frontendLogPath}`,
+          frontendLogPath,
+        );
+      }
     }
 
     // 3. Run optional seed hook. Slots were resolved during preflight.
@@ -875,8 +956,9 @@ export async function cmdStart(args = [], hooks = {}) {
     fs.closeSync(proxyLogFd);
     proxyPid = proxyChild.pid;
 
-    if (!(await waitForHttp(`${controlUrl}/_autoqa/status`, 15_000))) {
-      throw new Error(`AutoQA proxy cluster did not start. Check ${proxyLogPath}`);
+    if (!(await waitForSpawnedHttp(`${controlUrl}/_autoqa/status`, 15_000, false, proxyChild))) {
+      proxyGroupPids = captureGroupPids(proxyPid);
+      throw startupFailure(`AutoQA proxy cluster did not start. Check ${proxyLogPath}`, proxyLogPath);
     }
     proxyGroupPids = captureGroupPids(proxyPid);
 
@@ -919,8 +1001,11 @@ export async function cmdStart(args = [], hooks = {}) {
           colorScheme,
           controlUrl,
           autoAuditOnShot: config.driver.autoAuditOnShot,
+          ...driverLaunchOptions(hooks),
+          startedDrivers,
         });
       } finally {
+        state.drivers = startedDrivers;
         fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
       }
     }
@@ -960,11 +1045,16 @@ export async function cmdStart(args = [], hooks = {}) {
     startupCommitted = true;
   } catch (err) {
     if (!startupCommitted) {
-      releaseStartupProcesses(stateFile, [
-        { pid: proxyPid, groupPids: proxyGroupPids },
-        { pid: frontendPid, groupPids: frontendGroupPids },
-        { pid: backendPid, groupPids: backendGroupPids },
-      ]);
+      rollbackStartup(
+        stateFile,
+        [
+          { pid: proxyPid, groupPids: proxyGroupPids },
+          { pid: frontendPid, groupPids: frontendGroupPids },
+          { pid: backendPid, groupPids: backendGroupPids },
+          ...startedDrivers,
+        ],
+        err,
+      );
     }
     throw err;
   }
