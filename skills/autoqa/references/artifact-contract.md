@@ -140,6 +140,16 @@ and the candidate's `advocate` stays null until the advocate runs. The
 candidate's `evidence.screenshots` still lists the before, after, regression,
 and mockup paths.
 
+`autoqa design-review --html` writes `design-review-shots/design-review.html`
+during the report phase. It is not one of the six chain files above, and the
+capture phase does not write it. The page opens offline. The assessment is at
+the top, the navigation graph is clickable, and each node shows that screen's
+findings. A tactical fix has a before/after slider or side-by-side. A radical
+redesign shows the rendered mockup. Advocate counter-case screenshots sit next
+to those views. Filters cover tier, dimension, and verdict. The command reads
+`design-findings.json`, `findings.jsonl`, and `.autoqa/decisions.jsonl`. It
+does not rewrite the findings.
+
 ## Roles
 
 | Role | Subagent | Writes candidates? |

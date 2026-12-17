@@ -499,6 +499,7 @@ test('autoqa design-review writes the example findings and rejects an invalid fi
     assert.ok(doc.findings.some((finding) => finding.tier === 'radical' && finding.nodes.length));
     assert.ok(countAssessmentWords(assessment) <= ASSESSMENT_WORD_LIMIT);
     assert.equal(fs.existsSync(path.join(outDir, 'nav-graph.json')), true);
+    assert.equal(fs.existsSync(path.join(outDir, 'design-review.html')), false);
 
     const ok = spawnSync(process.execPath, [cli, 'design-review', '--check', '--run-dir', runDir], {
       cwd: repoRoot,

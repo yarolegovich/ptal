@@ -242,7 +242,7 @@ export const PHASES = [
   {
     id: 'report',
     title: 'Write the report',
-    summary: 'Write report.md and a self-contained report.html. The main table lists actionable findings; rejected, deferred, and previously decided stay in their own sections.',
+    summary: 'Write report.md and a self-contained report.html. The main table lists actionable findings; rejected, deferred, and previously decided stay in their own sections. On a design pass, autoqa design-review --html writes design-review.html.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,

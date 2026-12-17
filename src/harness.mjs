@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 
 import { BudgetExceededError, applyRunBudget, budgetFlagsFromArgs, driverBudgetArgs } from './budget.mjs';
 import {
+  DEFAULT_CONFIG_FILE,
   DIRECT_MODE_PRODUCTION_WARNING,
   directModeAdvisory,
   loadConfig,
@@ -30,6 +31,7 @@ import {
   resolveSeedFn,
 } from './config.mjs';
 import { curateScreenshots } from './dedup.mjs';
+import { writeDesignReviewHtml } from './design-review-html.mjs';
 import {
   DESIGN_FINDINGS_FILENAME,
   applyDesignCaptures,
@@ -1525,9 +1527,52 @@ export async function cmdGraph(args = []) {
   console.log(`  Graph:      ${graph.graphPath}`);
 }
 
+async function resolveDesignLedger(args) {
+  const explicit = getArg(args, '--ledger', '');
+  if (explicit) {
+    const file = path.resolve(explicit);
+    if (!fs.existsSync(file)) throw new Error(`decision ledger not found: ${file}`);
+    return file;
+  }
+  const configArg = getArg(args, '--config', '');
+  const configPath = configArg ? path.resolve(configArg) : path.resolve(DEFAULT_CONFIG_FILE);
+  if (!fs.existsSync(configPath)) return null;
+  const config = await loadConfig(configArg || undefined);
+  const candidate = path.join(config.baseDir, '.autoqa', 'decisions.jsonl');
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
+function resolveDesignCandidates(args, runDir) {
+  const explicit = getArg(args, '--findings', '');
+  if (explicit) {
+    const file = path.resolve(explicit);
+    if (!fs.existsSync(file)) throw new Error(`findings not found: ${file}`);
+    return file;
+  }
+  const candidate = path.join(runDir, 'findings.jsonl');
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
+async function writeDesignReviewPage(args, runDir, outDir) {
+  const written = writeDesignReviewHtml({
+    runDir,
+    outputDir: outDir,
+    findingsPath: getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME)),
+    ledgerPath: await resolveDesignLedger(args),
+    candidatesPath: resolveDesignCandidates(args, runDir),
+  });
+  console.log('[autoqa] design review html written');
+  console.log(`  Page:          ${written.htmlPath}`);
+  console.log(`  Screens:       ${written.model.counts.screens}`);
+  console.log(`  Findings:      ${written.model.counts.findings}`);
+  console.log(`  Counter-cases: ${written.model.counts.counterCases}`);
+  return written;
+}
+
 export async function cmdDesignReview(args = []) {
   const { runDir, threshold } = await resolveRunDir(args);
   const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
+  const wantHtml = hasFlag(args, '--html');
   const graphPath = path.join(outDir, NAV_GRAPH_FILENAME);
   if (hasFlag(args, '--check') || hasFlag(args, '--captures')) {
     const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
@@ -1546,10 +1591,16 @@ export async function cmdDesignReview(args = []) {
       const radical = next.findings.filter((finding) => finding.tier === 'radical').length;
       const regressions = next.findings.reduce((sum, finding) => sum + (finding.regressions?.length || 0), 0);
       console.log(`[autoqa] design captures ok (${tactical} before/after pairs, ${radical} mockups, ${regressions} regressions)`);
-      return;
+    } else {
+      const count = Array.isArray(doc.findings) ? doc.findings.length : 0;
+      console.log(`[autoqa] design findings ok (${count} items)`);
     }
-    const count = Array.isArray(doc.findings) ? doc.findings.length : 0;
-    console.log(`[autoqa] design findings ok (${count} items)`);
+    if (wantHtml) await writeDesignReviewPage(args, runDir, outDir);
+    return;
+  }
+
+  if (wantHtml) {
+    await writeDesignReviewPage(args, runDir, outDir);
     return;
   }
 
