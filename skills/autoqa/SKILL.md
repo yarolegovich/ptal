@@ -343,10 +343,18 @@ Inputs: each finding the advocate examined, plus that advocate's case.
 Role: judge. This is a separate subagent with a fresh context. The judge did
 not write the finding and did not write the advocate's case.
 
+Run:
+
+```bash
+npx autoqa adjudicate --run-dir <runDir>
+```
+
 Output: append one line per verdict to `.autoqa/decisions.jsonl` (create the
 file if it is absent). Never rewrite earlier lines. The line shape is in
 [references/artifact-contract.md](./references/artifact-contract.md) and
-[references/decisions-schema.md](./references/decisions-schema.md).
+[references/decisions-schema.md](./references/decisions-schema.md). The
+command also writes `<runDir>/adjudicate.jsonl` and updates each finding's
+`status` and `decision_ref`.
 
 Check the line before appending. An invalid line is rejected and is not
 written. The same id can gain later lines. `npx autoqa decisions show <id>`
@@ -363,10 +371,9 @@ Each verdict is `accept`, `accept-modified`, `reject`, `defer-human`, or
 `needs-evidence` retest, then a final verdict that is not `needs-evidence`.
 On a design pass, a taste-only finding (`defaultVerdict` `defer-human`) keeps
 that default. Record it on the ledger line. Do not overturn a human ledger
-line. If
-[references/adjudicate.md](./references/adjudicate.md) exists, the judge
-follows that file. Mark `complete`. An existing ledger from an older run is
-not completion.
+line. The judge follows
+[references/adjudicate.md](./references/adjudicate.md). Mark `complete`. An
+existing ledger from an older run is not completion.
 
 ### report
 

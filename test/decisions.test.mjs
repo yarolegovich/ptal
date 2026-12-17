@@ -294,6 +294,46 @@ test('reopen is not final and lets the same id take a new judge line', () => {
   }
 });
 
+test('a judge may finalize a needs-evidence line once but not write a second one', () => {
+  const dir = tempDir();
+  const file = ledgerIn(dir);
+  try {
+    appendDecision(file, decision({
+      verdict: 'needs-evidence',
+      reason: 'needs-evidence',
+      rationale: 'One targeted retest is required.',
+      advocate_position: 'concede',
+    }));
+    const final = appendDecision(file, decision({
+      verdict: 'defer-human',
+      reason: 'retest-cap',
+      rationale: 'The single retest ran and nothing checkable remains.',
+      advocate_position: 'concede',
+    }));
+    assert.equal(final.verdict, 'defer-human');
+    assert.throws(
+      () => appendDecision(file, decision({
+        verdict: 'needs-evidence',
+        reason: 'needs-evidence',
+        rationale: 'A second needs-evidence is not allowed.',
+        advocate_position: 'concede',
+      })),
+      /settled/,
+    );
+    assert.throws(
+      () => appendDecision(file, decision({
+        verdict: 'accept',
+        reason: 'reproduced',
+        rationale: 'A second final judge line without a reopen.',
+        advocate_position: 'concede',
+      })),
+      /settled/,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a rejection reason repeated three times is suggested as a by-design line', () => {
   const kept = tempDir();
   const keptFile = ledgerIn(kept);

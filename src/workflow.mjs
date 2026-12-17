@@ -4,8 +4,9 @@
  * Phase order and the artifact contract live here. Journey generation, ledger
  * commands, and the findings report call into this order. The advocate prompt
  * and case schema live in skills/autoqa/references/advocate.md and
- * src/advocate.mjs. The judge rubric is a later phase. Finding schema
- * validation lives in src/findings.mjs.
+ * src/advocate.mjs. The judge rubric lives in
+ * skills/autoqa/references/adjudicate.md and src/adjudicate.mjs. Finding
+ * schema validation lives in src/findings.mjs.
  */
 
 import fs from 'node:fs';

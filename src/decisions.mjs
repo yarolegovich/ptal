@@ -471,7 +471,16 @@ function assertCanAppend(existing, decision) {
   if ((action === 'override' || action === 'reopen') && !human) {
     throw new DecisionValidationError(['override and reopen require decided_by human:<name>']);
   }
-  if (actionOf(latest) !== 'reopen' && !human) {
+  // A judge may supersede its own needs-evidence line once with a final verdict
+  // after the single allowed retest. A second needs-evidence is not allowed.
+  const judgeRetestFollowup = !human
+    && decision.decided_by === 'judge'
+    && latest.decided_by === 'judge'
+    && latest.verdict === 'needs-evidence'
+    && actionOf(latest) !== 'reopen'
+    && decision.verdict !== 'needs-evidence'
+    && action === 'decide';
+  if (actionOf(latest) !== 'reopen' && !human && !judgeRetestFollowup) {
     const note = isFinalDecision(latest) ? ' is final and' : '';
     throw new DecisionValidationError([
       `${latest.id}${note} is settled by ${latest.decided_by}; only a human can override or reopen it`,

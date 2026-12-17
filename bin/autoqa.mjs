@@ -4,6 +4,7 @@
  */
 
 import fs from 'node:fs';
+import { cmdAdjudicate } from '../src/adjudicate.mjs';
 import { cmdAdvocate } from '../src/advocate.mjs';
 import { cmdBudget } from '../src/budget.mjs';
 import { cmdCapture } from '../src/capture.mjs';
@@ -164,6 +165,13 @@ Commands:
       read-only advocate slot and batches per screen. Does not append ledger lines.
       A case with no checkable evidence is rejected. Schema: skills/autoqa/references/advocate.md.
 
+  adjudicate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>] [--by-design <path>] [--json]
+      Judge each finding the advocate examined. Applies the ordered rubric,
+      appends one ledger line per verdict (decided_by judge), and updates
+      finding status. At most one reviewer rebuttal and one needs-evidence
+      retest. Human ledger lines are never overturned.
+      Schema: skills/autoqa/references/adjudicate.md.
+
   report [--config <path>] [--run-dir <path>] [--ledger <path>] [--findings] [--review] [--expect-no-new]
       Write report.md and a self-contained report.html from findings.jsonl.
       The table sorts and filters by severity, title, what happened, why it
@@ -253,6 +261,9 @@ try {
       break;
     case 'advocate':
       await cmdAdvocate(rest);
+      break;
+    case 'adjudicate':
+      await cmdAdjudicate(rest);
       break;
     case 'report':
       await cmdReport(rest);
