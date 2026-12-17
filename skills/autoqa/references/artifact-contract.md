@@ -164,6 +164,16 @@ The advocate and the judge must be separate subagents. The judge never wrote
 the finding and never wrote the advocate's case. The orchestrator dispatches
 them; it does not fill either role inside its own context.
 
+`autoqa advocate` is that advocate pass. It reads open findings, the ledger,
+`by-design.md`, and `app-model.md`. It does not append a ledger line. It writes
+`<runDir>/advocate.jsonl` (one case: `finding_id`, `position`, `argument`,
+`evidence`, `counter_cases`, optional `proposed_modification`, `confidence`)
+and copies `position`, `argument`, and `evidence` onto the finding. A case
+with no checkable evidence is invalid and is not written. The advocate's
+driver slot is `slots/advocate`, and it does not write the repo. Findings are
+batched by screen or nav-graph node. A finding that already has a case is not
+argued again. A current ledger line that is not a reopen is not argued again.
+
 ## Run controls
 
 `budget.json` in the run folder is written by `autoqa start` and

@@ -2,9 +2,10 @@
  * Resumable QA and design-review workflow.
  *
  * Phase order and the artifact contract live here. Journey generation, ledger
- * commands, the advocate prompt, and the judge rubric are later phases that
- * should call into this order. Finding schema validation lives in
- * src/findings.mjs. The findings report lives in src/findings-report.mjs.
+ * commands, and the findings report call into this order. The advocate prompt
+ * and case schema live in skills/autoqa/references/advocate.md and
+ * src/advocate.mjs. The judge rubric is a later phase. Finding schema
+ * validation lives in src/findings.mjs.
  */
 
 import fs from 'node:fs';

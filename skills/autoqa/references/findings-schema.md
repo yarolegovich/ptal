@@ -37,7 +37,11 @@ them.
 log lines such as `server.log:40` or `faults.jsonl:3`.
 
 `advocate.evidence` is a list of checkable refs. An advocate case without
-evidence is invalid.
+evidence is invalid. The advocate writes one position from
+[advocate.md](./advocate.md): `intentional`, `fix-regresses`,
+`not-reproducible`, `artifact`, `inconsistent`, `severity-overstated`,
+`cheaper-alternative`, or `concede`. A candidate becomes `contested` once that
+case is recorded. The judge has not verdicted it yet.
 
 ## Fingerprint
 
