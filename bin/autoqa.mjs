@@ -22,6 +22,7 @@ import {
   cmdStop,
 } from '../src/harness.mjs';
 import { cmdReport } from '../src/report.mjs';
+import { cmdScenarios } from '../src/scenarios.mjs';
 import { cmdSkills } from '../src/skills.mjs';
 import { cmdWorkflow } from '../src/workflow.mjs';
 
@@ -55,6 +56,14 @@ Commands:
       steps. Cover viewports, light/dark, and font scales. Capture empty
       (offline), loading (slow), and error (html-502) states. Send GET only.
       Write shots, a deduplicated design-review-shots/ bundle, and nav-graph.json.
+
+  scenarios [--config <path>] [--dir <path>] [--run-dir <path>] [--model <path>] [--force]
+      Read the app model and write journeys, personas, and ranked scenarios.
+      The output includes a multi-user interaction: actors, ordered steps per actor,
+      sync points, and the effect across users (A invites → B sees the invite).
+      Personas export defaultSlots() for start. Does not start a run. Edit the
+      files before autoqa start. Existing files stay unless they are the init
+      scaffold or you pass --force.
 
   start [--config <path>] [--fault-preset <preset>] [--viewport <preset|WxH>]
         [--locale <bcp47>] [--color-scheme <light|dark>] [--no-browsers]
@@ -146,6 +155,9 @@ try {
       break;
     case 'capture':
       await cmdCapture(rest);
+      break;
+    case 'scenarios':
+      await cmdScenarios(rest);
       break;
     case 'start':
       await cmdStart(rest);

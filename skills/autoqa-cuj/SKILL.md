@@ -47,7 +47,9 @@ Before dispatching tester subagents, read the target repository's AutoQA files
 
 - `autoqa.config.mjs` — target backend/frontend, API prefixes, viewport/locale
 - `<runDir>/scenarios.md` — journey charters for this run, when the orchestrator
-  has written them; otherwise use `.autoqa/journeys.md`
+  has written them; otherwise use `.autoqa/journeys.md`. A scenario can name
+  several actors, the ordered steps for each actor, sync points, and the effect
+  the other actor should observe. Follow the steps for your slot in that order.
 - `.autoqa/journeys.md` — journey charters and action variability menu
 - `.autoqa/by-design.md` — intentional behaviors & local-preview exclusions
 - [Triage, Deduplication & Report Template](./references/triage-rubric.md)
