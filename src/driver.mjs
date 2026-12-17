@@ -366,7 +366,7 @@ function browserInspectActiveLayer() {
   return results;
 }
 
-function browserAuditLayout(isMobileViewport) {
+export function browserAuditLayout(isMobileViewport) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const warnings = [];
@@ -387,14 +387,89 @@ function browserAuditLayout(isMobileViewport) {
     return r.width > 1 && r.height > 1 && r.right > 0 && r.left < vw;
   }
 
-  // 1. Page-level horizontal overflow
-  if (document.documentElement.scrollWidth > vw + 2) {
-    warnings.push({
+  // 1. Page-level horizontal overflow.
+  // On mobile, content wider than the device expands the layout viewport
+  // (window.innerWidth tracks that expanded width) or drops
+  // visualViewport.scale below 1. scrollWidth > innerWidth alone misses both,
+  // so compare against the device width and name the widest element past it.
+  const docEl = document.documentElement;
+  const scrollWidth = docEl.scrollWidth;
+  const clientWidth = docEl.clientWidth || vw;
+  const vv = window.visualViewport;
+  const scale = vv && Number.isFinite(vv.scale) && vv.scale > 0 ? vv.scale : 1;
+  const visualWidth = vv && Number.isFinite(vv.width) && vv.width > 0 ? vv.width : vw;
+  let deviceWidth = Math.min(clientWidth, visualWidth);
+  if (scale < 0.999) deviceWidth = Math.min(deviceWidth, vw * scale);
+  const pageOverflows =
+    scrollWidth > vw + 2 ||
+    scrollWidth > deviceWidth + 2 ||
+    vw > deviceWidth + 2 ||
+    scale < 0.999;
+
+  function elementName(el) {
+    if (!el || el === docEl || el === document.body) return 'documentElement';
+    const tag = el.tagName.toLowerCase();
+    const id = typeof el.id === 'string' ? el.id.trim() : '';
+    if (id) return `${tag}#${id}`;
+    const testid = (el.getAttribute('data-testid') || '').trim();
+    if (testid) return `${tag}[data-testid="${testid}"]`;
+    const aria = (el.getAttribute('aria-label') || '').trim().slice(0, 40);
+    if (aria) return `${tag} "${aria}"`;
+    const className =
+      typeof el.className === 'string' ? el.className.trim().split(/\s+/).filter(Boolean)[0] : '';
+    const text = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    if (className && text) return `${tag}.${className} "${text}"`;
+    if (text) return `${tag} "${text}"`;
+    if (className) return `${tag}.${className}`;
+    return tag;
+  }
+
+  function findWidestOffender(limit) {
+    const root = document.body;
+    if (!root) return null;
+    let best = null;
+    let bestWidth = 0;
+    for (const el of root.querySelectorAll('*')) {
+      const st = window.getComputedStyle(el);
+      if (st.display === 'none') continue;
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1 && rect.height < 1) continue;
+      const extendsPast = rect.right > limit + 2 || rect.left < -2;
+      const tooWide = rect.width > limit + 2;
+      if (!extendsPast && !tooWide) continue;
+      if (!best || rect.width > bestWidth + 0.5) {
+        best = el;
+        bestWidth = rect.width;
+      } else if (best.contains(el) && rect.width >= bestWidth - 0.5) {
+        // Same width: the inner node is the more specific offender.
+        best = el;
+        bestWidth = rect.width;
+      }
+    }
+    return best;
+  }
+
+  if (pageOverflows) {
+    const offender = findWidestOffender(deviceWidth);
+    const name = elementName(offender);
+    const rect = offender ? offender.getBoundingClientRect() : null;
+    const offenderWidth = rect ? Math.round(rect.width) : Math.round(scrollWidth);
+    const scaleNote = scale < 0.999 ? `, visualViewport scale ${Number(scale.toFixed(3))}` : '';
+    const warning = {
       rule: 'horizontal-overflow',
       severity: 'warn',
-      message: `Document scrollWidth (${document.documentElement.scrollWidth}px) exceeds viewport width (${vw}px)`,
-      element: 'documentElement',
-    });
+      message: `${name} is ${offenderWidth}px wide and overflows the ${Math.round(deviceWidth)}px device width (layout viewport ${Math.round(vw)}px, scrollWidth ${Math.round(scrollWidth)}px${scaleNote})`,
+      element: name,
+    };
+    if (rect) {
+      warning.rect = {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      };
+    }
+    warnings.push(warning);
   }
 
   // 2. Fixed/sticky bars (top header / bottom tab bar)
