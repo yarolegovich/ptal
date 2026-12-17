@@ -9,8 +9,9 @@
 
 ### Changed
 
-- README gains a Layout table and links into the docs site; further reading lists the Pages pages.
+- README is a short front door (~60 lines); detailed guides moved under `docs/` (`artifacts.md`, `vite-api.md`, `review-rounds.md`, `install.md`, `direct-mode.md`, `budget.md`, `layout.md`, `rename.md`).
 - Package `homepage` / `repository` URLs point at `yarolegovich/ptal` and `https://yarolegovich.github.io/ptal/`.
+- `AGENTS.md` requires README ≤ ~80 lines with detail only in `docs/`.
 
 ### Changed
 

@@ -226,10 +226,21 @@ test('package metadata installs the CLI, library, skills, and plugin manifest', 
   assert.equal(files.some((file) => file.startsWith('docs/')), false);
 });
 
-test('README install section documents the three-command fresh-repo setup', () => {
+test('docs install guide documents the three-command fresh-repo setup', () => {
   const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
-  const install = readme.split(/^## /m).find((section) => section.startsWith('Install\n'));
-  assert.ok(install, 'README has an Install section');
+  const quickstart = readme.split(/^## /m).find((section) => section.startsWith('Quickstart\n'));
+  assert.ok(quickstart, 'README has a Quickstart section');
+  const quickCmds = [...quickstart.matchAll(/^(?:npm i -D github:yarolegovich\/ptal|npx ptal skills install|npx ptal doctor)$/gm)].map(
+    (match) => match[0],
+  );
+  assert.deepEqual(quickCmds, [
+    'npm i -D github:yarolegovich/ptal',
+    'npx ptal skills install',
+    'npx ptal doctor',
+  ]);
+
+  const install = fs.readFileSync(path.join(repoRoot, 'docs/install.md'), 'utf8');
+  assert.match(install, /^# Install/m);
   const commands = [...install.matchAll(/^(?:npm i -D github:yarolegovich\/ptal|npx ptal skills install|npx ptal doctor)$/gm)].map(
     (match) => match[0],
   );

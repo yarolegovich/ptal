@@ -16,23 +16,36 @@ function section(markdown, heading) {
   return part;
 }
 
-test('README leads with the 10-minute workflow, then the artifact walkthrough', () => {
-  const readme = readRepo('README.md');
-  const firstH2 = readme.match(/^## .+$/m)?.[0];
-  assert.equal(firstH2, '## Run a QA pass / design review in your repo in 10 minutes');
+function heading1(markdown, title) {
+  assert.ok(markdown.startsWith(`# ${title}\n`) || markdown.includes(`\n# ${title}\n`), `missing H1 ${title}`);
+}
 
-  const lead = section(readme, 'Run a QA pass / design review in your repo in 10 minutes');
-  const installAt = lead.search(/install/i);
+test('README is a short front door with quickstart and docs links', () => {
+  const readme = readRepo('README.md');
+  const lines = readme.split('\n').length;
+  assert.ok(lines >= 40 && lines <= 80, `README should be ~40–80 lines, got ${lines}`);
+  assert.match(readme, /^# PTAL — Please Take Agentic Look/m);
+
+  const firstH2 = readme.match(/^## .+$/m)?.[0];
+  assert.equal(firstH2, '## Quickstart');
+
+  const lead = section(readme, 'Quickstart');
+  const installAt = lead.search(/npm i -D github:yarolegovich\/ptal/);
   const doctorAt = lead.indexOf('npx ptal doctor');
   const qaAt = lead.indexOf('/ptal qa');
   assert.ok(installAt >= 0 && doctorAt > installAt && qaAt > doctorAt);
 
-  const walkthroughAt = readme.indexOf('## Artifact walkthrough');
-  const leadAt = readme.indexOf(firstH2);
-  assert.ok(walkthroughAt > leadAt);
-  const between = readme.slice(leadAt, walkthroughAt);
-  assert.equal(between.includes('\n## '), false);
+  assert.match(readme, /https:\/\/yarolegovich\.github\.io\/ptal\//);
+  assert.match(readme, /docs\/cli\.md/);
+  assert.match(readme, /docs\/history\/SURVEY-AND-ARCHITECTURE\.md/);
+  assert.match(readme, /Rename from autoqa/);
+  assert.equal(readme.includes('## CLI Reference'), false);
+  assert.equal(fs.existsSync(path.join(repoRoot, 'docs/SURVEY-AND-ARCHITECTURE.md')), false);
+});
 
+test('artifact walkthrough and sample report live under docs/', () => {
+  const artifacts = readRepo('docs/artifacts.md');
+  heading1(artifacts, 'Artifact walkthrough');
   for (const file of [
     'app-model.md',
     'scenarios.md',
@@ -42,10 +55,10 @@ test('README leads with the 10-minute workflow, then the artifact walkthrough', 
     'report.html',
     '.ptal/decisions.jsonl',
   ]) {
-    assert.ok(readme.includes(file), `walkthrough missing ${file}`);
+    assert.ok(artifacts.includes(file), `artifacts.md missing ${file}`);
   }
-  assert.match(readme, /!\[[^\]]+\]\(docs\/samples\/report-findings\.png\)/);
-  assert.match(readme, /!\[[^\]]+\]\(docs\/samples\/report-decisions\.png\)/);
+  assert.match(artifacts, /!\[[^\]]+\]\(samples\/report-findings\.png\)/);
+  assert.match(artifacts, /!\[[^\]]+\]\(samples\/report-decisions\.png\)/);
   for (const image of ['docs/samples/report-findings.png', 'docs/samples/report-decisions.png']) {
     const bytes = fs.readFileSync(path.join(repoRoot, image));
     assert.equal(bytes.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${image} is a png`);
@@ -57,11 +70,7 @@ test('README leads with the 10-minute workflow, then the artifact walkthrough', 
   assert.doesNotMatch(sample, /<(?:img|script|link)\b[^>]+(?:src|href)="https?:/i);
 });
 
-test('CLI reference moved to docs/cli.md and the survey moved to docs/history', () => {
-  const readme = readRepo('README.md');
-  assert.equal(readme.includes('## CLI Reference'), false);
-  assert.equal(fs.existsSync(path.join(repoRoot, 'docs/SURVEY-AND-ARCHITECTURE.md')), false);
-
+test('CLI reference and survey stay under docs/', () => {
   const cli = readRepo('docs/cli.md');
   for (const command of [
     'ptal init',
@@ -87,13 +96,11 @@ test('CLI reference moved to docs/cli.md and the survey moved to docs/history', 
   assert.match(survey, /Surveyed Agents/);
   assert.match(survey, /Do not run writes against production/);
   assert.match(survey, /storageState/);
-  assert.match(readme, /docs\/history\/SURVEY-AND-ARCHITECTURE\.md/);
-  assert.match(readme, /docs\/cli\.md/);
 });
 
-test('README is enough to integrate a Vite app with an API', () => {
-  const readme = readRepo('README.md');
-  const vite = section(readme, 'Integrate a Vite + API app');
+test('Vite + API integrate guide lives in docs/vite-api.md', () => {
+  const vite = readRepo('docs/vite-api.md');
+  heading1(vite, 'Integrate a Vite + API app');
   for (const needle of [
     'npx ptal init',
     "mode: 'proxy'",
@@ -111,13 +118,13 @@ test('README is enough to integrate a Vite app with an API', () => {
     "host: '127.0.0.1'",
     'strictPort: true',
   ]) {
-    assert.ok(vite.includes(needle), `Vite section missing ${needle}`);
+    assert.ok(vite.includes(needle), `vite-api.md missing ${needle}`);
   }
 });
 
-test('README documents review rounds and decisions', () => {
-  const readme = readRepo('README.md');
-  const rounds = section(readme, 'Review rounds & decisions');
+test('review rounds & decisions live in docs/review-rounds.md', () => {
+  const rounds = readRepo('docs/review-rounds.md');
+  heading1(rounds, 'Review rounds & decisions');
   for (const needle of [
     '.ptal/decisions.jsonl',
     'human:',
@@ -130,21 +137,21 @@ test('README documents review rounds and decisions', () => {
     'append-only',
     'separate subagent',
   ]) {
-    assert.ok(rounds.toLowerCase().includes(needle.toLowerCase()), `review section missing ${needle}`);
+    assert.ok(rounds.toLowerCase().includes(needle.toLowerCase()), `review-rounds.md missing ${needle}`);
   }
 });
 
-test('README has a Layout table and AGENTS.md records doc conventions', () => {
-  const readme = readRepo('README.md');
-  const layout = section(readme, 'Layout');
+test('layout map and AGENTS.md record the short-README contract', () => {
+  const layout = readRepo('docs/layout.md');
   for (const needle of ['bin/ptal.mjs', 'src/', 'skills/', 'examples/', 'docs/', 'test/']) {
-    assert.ok(layout.includes(needle), `Layout missing ${needle}`);
+    assert.ok(layout.includes(needle), `layout.md missing ${needle}`);
   }
 
   const agents = readRepo('AGENTS.md');
   assert.match(agents, /a2a-serve/);
-  assert.match(agents, /README is the front door/i);
-  assert.match(agents, /Layout table/);
+  assert.match(agents, /short front door/i);
+  assert.match(agents, /80/);
+  assert.match(agents, /docs\//);
   assert.match(agents, /No third-party brand name-drops/);
 });
 
@@ -159,6 +166,14 @@ test('docs site landing and topic pages exist for GitHub Pages', () => {
     'docs/examples.html',
     'docs/assets/site.css',
     'docs/.nojekyll',
+    'docs/artifacts.md',
+    'docs/vite-api.md',
+    'docs/review-rounds.md',
+    'docs/install.md',
+    'docs/direct-mode.md',
+    'docs/budget.md',
+    'docs/layout.md',
+    'docs/rename.md',
   ]) {
     assert.ok(fs.existsSync(path.join(repoRoot, rel)), `missing ${rel}`);
   }

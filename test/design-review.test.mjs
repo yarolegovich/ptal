@@ -600,6 +600,8 @@ test('the design-review skill, contract, and CLI describe tactical and radical f
   assert.match(cliDoc, /ptal design-review/);
   assert.match(cliDoc, /design-findings\.json/);
   assert.match(readme, /design-findings\.json/);
+  const artifacts = fs.readFileSync(path.join(repoRoot, 'docs/artifacts.md'), 'utf8');
+  assert.match(artifacts, /design-findings\.json/);
   assert.equal(pkg.exports['./design-review'], './src/design-review.mjs');
 
   const help = spawnSync(process.execPath, [cli, 'help'], { cwd: repoRoot, encoding: 'utf8' });

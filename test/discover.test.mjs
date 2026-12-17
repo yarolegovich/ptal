@@ -287,6 +287,8 @@ test('init scaffolds the brand rubric and discover is on the CLI', async () => {
     const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
     assert.match(readme, /ptal discover/);
     assert.match(readme, /examples\/catalog/);
+    const artifacts = fs.readFileSync(path.join(repoRoot, 'docs/artifacts.md'), 'utf8');
+    assert.match(artifacts, /ptal discover/);
     const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
     assert.equal(pkg.exports['./discover'], './src/discover.mjs');
   } finally {
