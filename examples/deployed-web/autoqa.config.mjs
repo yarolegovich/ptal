@@ -3,6 +3,9 @@
 // (cookies + localStorage). This sample points at a public read-only page and
 // uses anonymous contexts.
 //
+// A slot with faultInjected: true applies presets and fail-next in the browser,
+// including cross-origin APIs such as https://api.example. The proxy is not used.
+//
 // Do not run writes against production. Point target.url at staging unless you
 // intend to modify real data, and prefer read-only journeys.
 

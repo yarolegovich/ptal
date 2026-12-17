@@ -9,6 +9,7 @@
  *   node src/driver.mjs serve --slot <id> --origin <url> --port <n> --token <t> \
  *     --shots <dir> [--viewport iphone-15] [--locale en-US] [--color-scheme light] \
  *     [--control-url http://127.0.0.1:8100] [--storage-state <file>] [--no-auto-audit]
+ *     [--fault-injected --fault-match <file>]
  *   node src/driver.mjs send --port <n> --token <t> -- <command> [args]
  *
  * Commands:
@@ -48,6 +49,18 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { createNavigationTracker } from './graph.mjs';
+import { isProxyApiPath } from './proxy.mjs';
+
+const NON_API_RESOURCE_TYPES = new Set([
+  'document',
+  'stylesheet',
+  'image',
+  'media',
+  'font',
+  'script',
+  'texttrack',
+  'manifest',
+]);
 
 const ACTION_TIMEOUT_MS = 10_000;
 const MAX_WAIT_MS = 15_000;
@@ -895,6 +908,187 @@ export function screenshotFaultMetadata(slotFaultStatus) {
   };
 }
 
+/**
+ * Whether a browser request should consult the fault engine.
+ * API paths match the proxy (any host). Cross-origin fetch/XHR to an `api.*`
+ * host — including `api.example` — is included so deployed targets can fault
+ * APIs that never pass through the local proxy. Documents, scripts, images,
+ * and styles on those hosts are left alone.
+ */
+export function shouldInterceptForFault(urlString, resourceType, options = {}) {
+  let url;
+  try {
+    url = new URL(urlString);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  if (
+    isProxyApiPath(url.pathname || '/', {
+      apiPrefixes: options.apiPrefixes,
+      healthPaths: options.healthPaths,
+      rewriteOriginPrefixes: options.rewriteOriginPrefixes,
+    })
+  ) {
+    return true;
+  }
+  let pageOrigin = '';
+  try {
+    pageOrigin = new URL(options.origin).origin;
+  } catch {
+    pageOrigin = '';
+  }
+  if (!pageOrigin || url.origin === pageOrigin) return false;
+  if (NON_API_RESOURCE_TYPES.has(resourceType)) return false;
+  return url.hostname === 'api.example' || url.hostname.startsWith('api.');
+}
+
+function faultCorsHeaders(headers, request) {
+  const origin = request?.headers?.()?.origin;
+  if (!headers['access-control-allow-origin'] && !headers['Access-Control-Allow-Origin']) {
+    headers['access-control-allow-origin'] = origin || '*';
+  }
+  if (origin && !headers['access-control-allow-credentials'] && !headers['Access-Control-Allow-Credentials']) {
+    headers['access-control-allow-credentials'] = 'true';
+  }
+  if (!headers['access-control-expose-headers'] && !headers['Access-Control-Expose-Headers']) {
+    headers['access-control-expose-headers'] = 'X-AutoQA-Fault, Content-Type';
+  }
+  return headers;
+}
+
+/** Applies a control-server fault result to a Playwright route. */
+export async function applyBrowserFaultResult(route, result) {
+  if (!result?.apply) {
+    await route.continue();
+    return;
+  }
+  if (result.action === 'drop') {
+    await route.abort('connectionreset');
+    return;
+  }
+  if (result.action === 'hang') {
+    await new Promise(() => {});
+    return;
+  }
+  if (result.action === 'delay') {
+    await new Promise((resolve) => setTimeout(resolve, Number(result.delayMs) || 0));
+    const response = await route.fetch();
+    const headers = faultCorsHeaders({ ...response.headers() }, route.request());
+    if (result.reason) headers['x-autoqa-fault'] = result.reason;
+    await route.fulfill({ response, headers });
+    return;
+  }
+  const headers = faultCorsHeaders({ ...(result.headers || {}) }, route.request());
+  await route.fulfill({
+    status: Number(result.status) || 500,
+    headers,
+    body: result.body ?? '',
+  });
+}
+
+function corsPreflightHeaders(request) {
+  const headers = request.headers();
+  return {
+    'access-control-allow-origin': headers.origin || '*',
+    'access-control-allow-methods': headers['access-control-request-method'] || 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
+    'access-control-allow-headers': headers['access-control-request-headers'] || 'Content-Type',
+    'access-control-max-age': '600',
+    ...(headers.origin ? { 'access-control-allow-credentials': 'true' } : {}),
+  };
+}
+
+async function installBrowserFaultRoutes(page, { controlUrl, slot, origin, match }) {
+  const base = String(controlUrl).replace(/\/+$/, '');
+  const handler = async (route) => {
+    const request = route.request();
+    let intercepted = false;
+    try {
+      intercepted = shouldInterceptForFault(request.url(), request.resourceType(), { origin, ...match });
+    } catch {
+      intercepted = false;
+    }
+    if (!intercepted) {
+      await route.continue();
+      return;
+    }
+    if (request.method() === 'OPTIONS') {
+      let preset = 'off';
+      let pending = false;
+      try {
+        const response = await fetch(`${base}/_autoqa/faults?slot=${encodeURIComponent(slot)}`, {
+          signal: AbortSignal.timeout(1500),
+        });
+        if (response.ok) {
+          const body = await response.json();
+          preset = body.activeFaultPreset || 'off';
+          pending = Array.isArray(body.pendingFailNextRules) && body.pendingFailNextRules.length > 0;
+        }
+      } catch {
+        preset = 'off';
+      }
+      let pageOrigin = '';
+      try {
+        pageOrigin = new URL(origin).origin;
+      } catch {
+        pageOrigin = '';
+      }
+      let requestOrigin = '';
+      try {
+        requestOrigin = new URL(request.url()).origin;
+      } catch {
+        requestOrigin = '';
+      }
+      const crossOrigin = !pageOrigin || requestOrigin !== pageOrigin;
+      if (crossOrigin && preset !== 'offline' && preset !== 'hang' && (preset !== 'off' || pending)) {
+        await route.fulfill({ status: 204, headers: corsPreflightHeaders(request) });
+        return;
+      }
+      if (crossOrigin && preset !== 'offline' && preset !== 'hang') {
+        await route.continue();
+        return;
+      }
+    }
+    let result = null;
+    try {
+      const url = new URL(request.url());
+      const response = await fetch(`${base}/_autoqa/faults/evaluate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ slot, method: request.method(), path: url.pathname || '/' }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      result = await response.json();
+    } catch (err) {
+      console.log(`[autoqa] fault evaluate failed for ${request.method()} ${request.url()}: ${err.message}`);
+      await route.continue();
+      return;
+    }
+    try {
+      await applyBrowserFaultResult(route, result);
+    } catch (err) {
+      console.log(`[autoqa] fault apply failed for ${request.method()} ${request.url()}: ${err.message}`);
+      try {
+        await route.abort('failed');
+      } catch {
+        // The route was already settled.
+      }
+    }
+  };
+
+  const context = typeof page.context === 'function' ? page.context() : null;
+  if (context && typeof context.route === 'function') {
+    await context.route('**/*', handler);
+    return;
+  }
+  if (typeof page.route === 'function') {
+    await page.route('**/*', handler);
+    return;
+  }
+  throw new Error('fault injection requires Playwright page.route or context.route');
+}
+
 /** Loads per-slot fault metadata from the control server. Failures record nulls. */
 export async function fetchScreenshotFaultMetadata(controlUrl, slotId) {
   if (!controlUrl || !slotId) return screenshotFaultMetadata(null);
@@ -928,6 +1122,8 @@ export async function startDriverServer(args, options = {}) {
   const colorScheme = argValue(args, '--color-scheme', 'light');
   const controlUrl = argValue(args, '--control-url', '');
   const storageStatePath = argValue(args, '--storage-state', '');
+  const faultInjected = args.includes('--fault-injected');
+  const faultMatchPath = argValue(args, '--fault-match', '');
   const autoAuditOnShot = !args.includes('--no-auto-audit');
 
   if (!slot || !origin || !Number.isInteger(port) || port < 0 || port > 65535 || !token) {
@@ -958,6 +1154,16 @@ export async function startDriverServer(args, options = {}) {
     page = await context.newPage();
   }
   page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+
+  if (faultInjected) {
+    if (!controlUrl) throw new Error(`slot ${slot} is fault-injected but has no --control-url`);
+    if (!faultMatchPath || !fs.existsSync(faultMatchPath)) {
+      throw new Error(`slot ${slot} is fault-injected but the fault match file is missing (${faultMatchPath || 'not set'})`);
+    }
+    const match = JSON.parse(fs.readFileSync(faultMatchPath, 'utf8'));
+    await installBrowserFaultRoutes(page, { controlUrl, slot, origin, match });
+    console.log(`[autoqa] in-browser fault injection enabled for ${slot}`);
+  }
 
   const errorLog = createErrorLog();
   const netlog = createNetlogBuffer();

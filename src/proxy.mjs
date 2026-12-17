@@ -96,6 +96,68 @@ function isHealthPath(urlPath, healthPaths) {
   return healthPaths.some((p) => urlPath === p || urlPath.endsWith(p));
 }
 
+/** Same API-path check the slot proxy uses, so browser routes and the proxy agree. */
+export function isProxyApiPath(urlPath, options = {}) {
+  const apiPrefixes = normalizePrefixes(options.apiPrefixes, DEFAULT_PROXY_OPTIONS.apiPrefixes);
+  const healthPaths = normalizePrefixes(options.healthPaths, DEFAULT_PROXY_OPTIONS.healthPaths);
+  const rewriteOriginPrefixes = Array.isArray(options.rewriteOriginPrefixes)
+    ? options.rewriteOriginPrefixes
+    : DEFAULT_PROXY_OPTIONS.rewriteOriginPrefixes;
+  return (
+    isHealthPath(urlPath, healthPaths) ||
+    matchesAnyPrefix(urlPath, apiPrefixes) ||
+    matchesAnyPrefix(urlPath, rewriteOriginPrefixes)
+  );
+}
+
+export function faultErrorBody(status, code, message, errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope) {
+  const fn = typeof errorEnvelope === 'function' ? errorEnvelope : DEFAULT_PROXY_OPTIONS.errorEnvelope;
+  return JSON.stringify(fn(status, code, message));
+}
+
+/**
+ * Turns a fault-engine decision into the HTTP result the proxy writes and the
+ * browser route fulfills. `null` means the decision is not an injectable result.
+ * Callers still log the decision before applying it.
+ */
+export function buildFaultHttpResult(decision, errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope) {
+  if (!decision) return null;
+  if (decision.action === 'drop') return { action: 'drop', reason: decision.reason || 'drop' };
+  if (decision.action === 'hang') return { action: 'hang', reason: decision.reason || 'hang' };
+  if (decision.action === 'delay') {
+    return { action: 'delay', delayMs: Number(decision.delayMs) || 0, reason: decision.reason || 'delay' };
+  }
+  if (decision.action === 'html') {
+    return {
+      action: 'html',
+      status: decision.status || 502,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'X-AutoQA-Fault': decision.reason,
+      },
+      body: decision.body || HTML_502_BODY,
+    };
+  }
+  if (decision.action === 'status') {
+    return {
+      action: 'status',
+      status: decision.status,
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'X-AutoQA-Fault': decision.reason,
+        ...(decision.headers || {}),
+      },
+      body: faultErrorBody(
+        decision.status,
+        decision.code || 'internal',
+        decision.message || 'Simulated error',
+        errorEnvelope,
+      ),
+    };
+  }
+  return null;
+}
+
 function buildOutcomeDecision(rule) {
   const outcome = String(rule.outcome ?? rule.status ?? '503').trim().toLowerCase();
   const reason = rule.reason || `fail-next-${outcome}`;
@@ -615,15 +677,9 @@ export function createSlotServer({
   };
   const backendOrigin = backendUrl ? new URL(backendUrl).origin : '';
 
-  const isApiPath = (urlPath) =>
-    isHealthPath(urlPath, healthPaths) ||
-    matchesAnyPrefix(urlPath, apiPrefixes) ||
-    matchesAnyPrefix(urlPath, rewriteOriginPrefixes);
+  const isApiPath = (urlPath) => isProxyApiPath(urlPath, { apiPrefixes, healthPaths, rewriteOriginPrefixes });
 
-  const buildErrorPayload = (status, code, message) => {
-    const fn = typeof errorEnvelope === 'function' ? errorEnvelope : DEFAULT_PROXY_OPTIONS.errorEnvelope;
-    return JSON.stringify(fn(status, code, message));
-  };
+  const buildErrorPayload = (status, code, message) => faultErrorBody(status, code, message, errorEnvelope);
 
   return http.createServer(async (req, res) => {
     const reqUrl = req.url || '/';
@@ -643,40 +699,24 @@ export function createSlotServer({
             delayMs: decision.delayMs || 0,
             reason: decision.reason,
           });
-          if (decision.action === 'drop') {
+          const faultHttp = buildFaultHttpResult(decision, errorEnvelope);
+          if (faultHttp?.action === 'drop') {
             req.socket.destroy();
             return;
           }
-          if (decision.action === 'hang') {
+          if (faultHttp?.action === 'hang') {
             hangingSockets.add(req.socket);
             req.socket.once('close', () => hangingSockets.delete(req.socket));
             return;
           }
-          if (decision.action === 'html') {
-            res.writeHead(decision.status || 502, {
-              'Content-Type': 'text/html; charset=utf-8',
-              'X-AutoQA-Fault': decision.reason,
-            });
-            res.end(decision.body || HTML_502_BODY);
+          if (faultHttp?.action === 'html' || faultHttp?.action === 'status') {
+            res.writeHead(faultHttp.status, faultHttp.headers);
+            res.end(faultHttp.body ?? '');
             return;
           }
-          if (decision.action === 'status') {
-            const payload = buildErrorPayload(
-              decision.status,
-              decision.code || 'internal',
-              decision.message || 'Simulated error',
-            );
-            res.writeHead(decision.status, {
-              'Content-Type': 'application/json; charset=utf-8',
-              'X-AutoQA-Fault': decision.reason,
-              ...(decision.headers || {}),
-            });
-            res.end(payload);
-            return;
-          }
-          if (decision.action === 'delay') {
-            delayedReason = decision.reason;
-            await new Promise((r) => setTimeout(r, decision.delayMs));
+          if (faultHttp?.action === 'delay') {
+            delayedReason = faultHttp.reason;
+            await new Promise((r) => setTimeout(r, faultHttp.delayMs));
           }
         }
       }
@@ -841,7 +881,13 @@ export function describeSlotFaults(slot, faultStatus) {
   };
 }
 
-export function createControlServer({ slots, backendUrl = '', backendHealthPath = '/healthz', faultEngine }) {
+export function createControlServer({
+  slots,
+  backendUrl = '',
+  backendHealthPath = '/healthz',
+  faultEngine,
+  errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope,
+}) {
   return http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     const urlPath = url.pathname;
@@ -866,7 +912,7 @@ export function createControlServer({ slots, backendUrl = '', backendHealthPath 
         backendHealthy,
         slots: slots.map((s) => ({
           id: s.id,
-          url: `http://127.0.0.1:${s.port}`,
+          url: s.url || `http://127.0.0.1:${s.port}`,
           email: s.email || '',
           role: s.role || '',
           seeded: Boolean(s.seeded),
@@ -896,6 +942,43 @@ export function createControlServer({ slots, backendUrl = '', backendHealthPath 
         return;
       }
       sendJson(200, faultEngine.getStatus());
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/_autoqa/faults/evaluate') {
+      try {
+        const raw = (await readRequestBody(req)).toString('utf8');
+        const body = raw ? JSON.parse(raw) : {};
+        const slot = slots.find((s) => s.id === body.slot);
+        if (!slot?.faultInjected) {
+          sendJson(200, { apply: false });
+          return;
+        }
+        const method = body.method || 'GET';
+        const requestPath = body.path || '/';
+        const decision = faultEngine.evaluate(method, requestPath);
+        if (!decision) {
+          sendJson(200, { apply: false });
+          return;
+        }
+        faultEngine.recordFault({
+          slot: slot.id,
+          method,
+          path: requestPath,
+          action: decision.action,
+          status: decision.status || 0,
+          delayMs: decision.delayMs || 0,
+          reason: decision.reason,
+        });
+        const faultHttp = buildFaultHttpResult(decision, errorEnvelope);
+        if (!faultHttp) {
+          sendJson(200, { apply: false });
+          return;
+        }
+        sendJson(200, { apply: true, ...faultHttp });
+      } catch (err) {
+        sendJson(400, { ok: false, error: err.message });
+      }
       return;
     }
 
@@ -964,7 +1047,7 @@ export async function startProxyCluster({
       srv.listen(port, '127.0.0.1', () => resolve(srv));
     });
 
-  const ctrl = createControlServer({ slots, backendUrl, backendHealthPath, faultEngine });
+  const ctrl = createControlServer({ slots, backendUrl, backendHealthPath, faultEngine, errorEnvelope });
   await listen(ctrl, controlPort);
   const actualControlPort = ctrl.address().port;
   servers.push(ctrl);
@@ -1009,6 +1092,53 @@ export async function startProxyCluster({
   };
 }
 
+function listenLocal(server, port) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, '127.0.0.1', () => resolve(server));
+  });
+}
+
+/**
+ * Fault control for direct mode: the same presets, fail-next rules, faults.jsonl
+ * ledger, and per-slot status as the proxy, without slot origins. Browser
+ * drivers apply decisions through Playwright page.route.
+ */
+export async function startDirectFaultControl({
+  slots,
+  controlPort = 8100,
+  faultPreset = 'off',
+  faultsLogPath = '',
+  targetUrl = '',
+  apiPrefixes = DEFAULT_PROXY_OPTIONS.apiPrefixes,
+  healthPaths = DEFAULT_PROXY_OPTIONS.healthPaths,
+  authPaths = DEFAULT_PROXY_OPTIONS.authPaths,
+  writeMethods = DEFAULT_PROXY_OPTIONS.writeMethods,
+  errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope,
+}) {
+  const faultEngine = createFaultEngine(faultPreset, {
+    faultsLogPath,
+    apiPrefixes,
+    healthPaths,
+    authPaths,
+    writeMethods,
+  });
+  const ctrl = createControlServer({
+    slots: slots.map((slot) => ({ ...slot, url: slot.url || targetUrl })),
+    backendUrl: '',
+    faultEngine,
+    errorEnvelope,
+  });
+  await listenLocal(ctrl, controlPort);
+  const actualControlPort = ctrl.address().port;
+  return {
+    controlPort: actualControlPort,
+    controlUrl: `http://127.0.0.1:${actualControlPort}`,
+    faultEngine,
+    close: () => new Promise((resolve) => ctrl.close(() => resolve())),
+  };
+}
+
 // Standalone daemon invocation (spawned by harness.mjs)
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const configPath = process.argv[2];
@@ -1027,14 +1157,19 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
       cfg.bootstrapStorage = raw.proxy.bootstrapStorage;
     }
   }
-  const cluster = await startProxyCluster(cfg);
-  console.log(
-    `AutoQA proxy cluster listening: control=${cluster.controlUrl}, slots=${cluster.slots
-      .map((s) => `${s.id}:${s.port}`)
-      .join(', ')} -> backend=${cfg.backendUrl || '(none)'}, frontend=${cfg.frontend.mode}:${
-      cfg.frontend.dir || cfg.frontend.url
-    }`,
-  );
+  const directFaults = cfg.mode === 'direct-faults';
+  const cluster = directFaults ? await startDirectFaultControl(cfg) : await startProxyCluster(cfg);
+  if (directFaults) {
+    console.log(`AutoQA direct fault control listening: ${cluster.controlUrl}`);
+  } else {
+    console.log(
+      `AutoQA proxy cluster listening: control=${cluster.controlUrl}, slots=${cluster.slots
+        .map((s) => `${s.id}:${s.port}`)
+        .join(', ')} -> backend=${cfg.backendUrl || '(none)'}, frontend=${cfg.frontend.mode}:${
+        cfg.frontend.dir || cfg.frontend.url
+      }`,
+    );
+  }
   const shutdown = async () => {
     await cluster.close();
     process.exit(0);

@@ -215,9 +215,15 @@ export default {
 };
 ```
 
+Fault-injected slots apply the same presets and `fail-next` rules in the
+browser through Playwright `page.route`, so cross-origin APIs (for example
+`https://api.example/...`) and the deployed origin's own API paths are covered.
+The local proxy stays in place for local setups. Both paths share `faults.jsonl`
+and the `X-AutoQA-Fault` header. The direct-mode default preset is `off`.
+
 **Do not run writes against production.** Direct mode has no fault-injection
-proxy. Form submits, deletes, and seed hooks change data on `target.url`.
-Prefer a staging URL and read-only journeys.
+proxy. Requests that are not faulted, including form submits, deletes, and seed
+hooks, change data on `target.url`. Prefer a staging URL and read-only journeys.
 
 ### Optional Future Enhancement: Thin MCP Server (`autoqa-mcp`)
 Wrapping the same driver HTTP API (or a workspace-readable Unix domain socket) in an optional MCP server allows agents to call `autoqa_inspect`, `autoqa_click`, `autoqa_batch`, `autoqa_shot`, and `autoqa_faults` natively without shell quoting or sandbox-bypass prompts.

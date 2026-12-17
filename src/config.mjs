@@ -84,7 +84,8 @@ export function directModeAdvisory(url) {
   }
   const lines = [
     'Direct mode drives this deployed site with no fault-injection proxy.',
-    'Writes (form submits, deletes, seed hooks, and POST/PUT/PATCH/DELETE) change data on that host.',
+    'Fault-injected slots apply the same presets and fail-next rules in the browser, including cross-origin APIs.',
+    'Writes (form submits, deletes, seed hooks, and POST/PUT/PATCH/DELETE) change data on that host when they are not faulted.',
     `${DIRECT_MODE_PRODUCTION_WARNING} Prefer a staging URL and read-only journeys.`,
   ];
   if (!NON_PROD_HOST.test(host)) {

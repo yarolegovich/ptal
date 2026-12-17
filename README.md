@@ -228,9 +228,9 @@ export default {
 
 `storageState` is a Playwright [storage state](https://playwright.dev/docs/auth) file or object (`cookies` plus `origins` / `localStorage`). Paths are resolved from the config file. Omit it for an anonymous context. A runnable sample pointed at a public page is in [examples/deployed-web/autoqa.config.mjs](examples/deployed-web/autoqa.config.mjs).
 
-`autoqa start` requires `target.url` to already be up. It opens that URL in one headless browser per slot. Cookies and `localStorage` are not shared across slots. `autoqa faults` refuses presets and `fail-next` rules in this mode. Combining `target.url` with `target.backend` or `target.frontend` is rejected. Use the [Vite + API config](#vite-api) when AutoQA should launch or proxy local processes.
+`autoqa start` requires `target.url` to already be up. It opens that URL in one headless browser per slot. Cookies and `localStorage` are not shared across slots. AutoQA does not start a proxy. Slots with `faultInjected: true` apply the same presets and `fail-next` rules in the browser, including cross-origin APIs such as `api.example`. `autoqa faults` updates that engine, appends `faults.jsonl`, and marks responses with `X-AutoQA-Fault`. Slots without `faultInjected` are unchanged, and the default preset is `off`. Combining `target.url` with `target.backend` or `target.frontend` is rejected. Use the [Vite + API config](#vite-api) when AutoQA should launch or proxy local processes.
 
-> **Do not run writes against production.** Direct mode drives a real deployed host. Form submits, deletes, checkouts, and seed hooks change data there. There is no fault proxy in front of those requests. Prefer a staging URL and read-only journeys. Point `target.url` at production only when you intend to modify real data.
+> **Do not run writes against production.** Direct mode drives a real deployed host. Form submits, deletes, checkouts, and seed hooks change data there. Requests that are not faulted still reach that host. Prefer a staging URL and read-only journeys. Point `target.url` at production only when you intend to modify real data.
 
 `autoqa start` prints that warning. Hosts whose names do not look like staging, dev, test, or local get an extra confirmation line.
 

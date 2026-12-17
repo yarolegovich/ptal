@@ -23,17 +23,22 @@ verified without restarting tabs or losing in-memory state.
 
 ## Deployed targets (direct mode)
 
-When `autoqa.config.mjs` sets `target: { url }`, AutoQA does not start the proxy
-and fault presets do not apply. `autoqa start` opens that URL in a separate
-Playwright context per slot. Auth comes from the slot's `storageState` (omit it
-for an anonymous session).
+When `autoqa.config.mjs` sets `target: { url }`, AutoQA does not start the proxy.
+`autoqa start` opens that URL in a separate Playwright context per slot. Auth
+comes from the slot's `storageState` (omit it for an anonymous session).
+
+Slots with `faultInjected: true` apply the same presets and `fail-next` rules
+in the browser, including cross-origin APIs such as `https://api.example/...`.
+`autoqa faults` switches them live. Injected responses carry `X-AutoQA-Fault`
+and are appended to `faults.jsonl`. Slots without `faultInjected` are unchanged.
+The direct-mode default preset is `off`.
 
 **Do not run writes against production.** Clicks that submit, delete, or check
-out mutate that deployed host. Prefer a staging URL and read-only journeys
-unless the user explicitly asked for production writes.
+out mutate that deployed host when the request is not faulted. Prefer a staging
+URL and read-only journeys unless the user explicitly asked for production writes.
 
-Smoke-test with `<runDir>/slots/<slot>/drive open /`. Direct mode has no
-`/_autoqa/status` control endpoint and `autoqa faults` will refuse.
+Smoke-test with `<runDir>/slots/<slot>/drive open /`. Direct mode exposes
+`/_autoqa/faults` on its fault-control port (not a proxy).
 
 ## Prerequisites & Project References
 

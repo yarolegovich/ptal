@@ -38,6 +38,7 @@ Commands:
       Start backend/frontend (or attach), the multi-origin proxy cluster, and per-slot browsers.
       When the config sets target.url, direct mode opens that deployed URL in one
       isolated Playwright context per slot (no proxy; auth from storageState).
+      Fault-injected slots apply presets in the browser, including cross-origin APIs.
       Do not run writes against production.
 
   status [--config <path>]
@@ -47,7 +48,8 @@ Commands:
   faults fail-next <METHOD|*> <PATH|*> <STATUS|drop|hang|html-502|delay> [--count N] [--delay MS]
   faults clear-rules
       Inspect or live-switch fault profiles on fault-injected slots without restarting browsers.
-      Direct mode has no proxy, so this command refuses to apply faults.
+      Direct mode applies the same presets and fail-next rules in the browser (page.route),
+      including cross-origin APIs, and records them in faults.jsonl with X-AutoQA-Fault.
 
   logs [--config <path>] [--tail 80] [--errors]
       Inspect backend logs and the injected faults.jsonl audit ledger.
