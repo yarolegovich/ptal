@@ -292,9 +292,18 @@ test('curateScreenshots deduplicates identical/near-identical PNGs and generates
   );
 
   fs.writeFileSync(path.join(slotDir, '02-home-dup.png'), homeImgDup);
+  // Same route, fault preset, and audit warnings as 01-home: a real duplicate still collapses.
   fs.writeFileSync(
     path.join(slotDir, '02-home-dup.meta.json'),
-    JSON.stringify({ slot: 'user-primary', route: '/home', viewport: { name: 'iphone-15' }, layoutAudit: [] }),
+    JSON.stringify({
+      slot: 'user-primary',
+      route: '/home',
+      viewport: { name: 'iphone-15' },
+      activeFaultPreset: 'off',
+      layoutAudit: [
+        { rule: 'mid-word-wrap', severity: 'error', message: 'Single word "PREMIUM" wrapped across 2 lines' },
+      ],
+    }),
   );
 
   fs.writeFileSync(path.join(slotDir, '03-settings.png'), settingsImg);
