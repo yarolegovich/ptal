@@ -102,6 +102,16 @@ an opposite proposal.
 not one of the six chain files above. One JSON object per filtered cluster,
 including the reason code, the affected slots, and `decision_ref`.
 
+Field rules, history, and human override lines are in
+[decisions-schema.md](./decisions-schema.md). `autoqa decisions` checks every
+write and rejects an invalid line without changing the file. The same id may
+appear on later lines. The last line is current, and earlier lines stay as
+history. A `decided_by` of `human:<name>` is final unless that latest line is
+a reopen. `computeFingerprint` in `src/decisions.mjs` is the stable fingerprint.
+A rejection reason that is current on 3 or more decisions is suggested as a
+new `by-design.md` line. `autoqa decisions list` and `export` print the
+suggestion. They do not edit `by-design.md`.
+
 A design pass also writes `design-review-shots/design-findings.json` and a
 one-page `design-review-shots/design-assessment.md` during capture. Those files
 are not extra links in the ordered chain above. Each design finding has `tier`

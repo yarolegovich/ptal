@@ -396,16 +396,27 @@ export function normalizeFinding(input) {
 }
 
 /**
+ * Canonical fingerprint object. The same fields in any key order produce the
+ * same object, including direction. Screen queries and claim text are kept
+ * after trimming, so `/` and `/?fix=lift-cta` stay distinct.
+ */
+export function normalizeFingerprint(input) {
+  const issues = [];
+  const normalized = collectFingerprint(input, issues);
+  if (issues.length || !normalized) {
+    throw new FindingValidationError(
+      issues.length ? issues : ['fingerprint is required (kind, screen, component, lens, claim, direction)'],
+    );
+  }
+  return normalized;
+}
+
+/**
  * Stable identity of a fingerprint, including direction.
  * The same fields in any key order produce the same string.
  */
 export function fingerprintKey(fingerprint) {
-  const issues = [];
-  const normalized = collectFingerprint(fingerprint, issues);
-  if (issues.length || !normalized) {
-    throw new FindingValidationError(issues.length ? issues : ['fingerprint is required (kind, screen, component, lens, claim, direction)']);
-  }
-  return JSON.stringify(normalized);
+  return JSON.stringify(normalizeFingerprint(fingerprint));
 }
 
 /**

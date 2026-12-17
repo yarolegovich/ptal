@@ -14,9 +14,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { loadConfig } from './config.mjs';
-import { DECISION_FIELDS, DECISIONS_ARTIFACT, VERDICTS } from './workflow.mjs';
+import { appendDecisions, normalizeDecision } from './decisions.mjs';
+import { FINGERPRINT_FIELDS, fingerprintKey, normalizeFingerprint } from './findings.mjs';
+import { DECISION_FIELDS, DECISIONS_ARTIFACT } from './workflow.mjs';
 
-export const FINGERPRINT_KEYS = ['kind', 'screen', 'component', 'lens', 'claim', 'direction'];
+export { fingerprintKey };
+export const FINGERPRINT_KEYS = FINGERPRINT_FIELDS;
 
 const REVIEW_SPEC = path.join('.autoqa', 'review.json');
 
@@ -29,14 +32,20 @@ function hasFlag(args, flag) {
   return args.includes(flag);
 }
 
-export function fingerprintKey(fingerprint) {
-  return FINGERPRINT_KEYS.map((key) => String(fingerprint?.[key] ?? '').trim()).join('\n');
-}
-
-function normalizeFingerprint(raw) {
-  const fingerprint = {};
-  for (const key of FINGERPRINT_KEYS) fingerprint[key] = String(raw?.[key] ?? '').trim();
-  return fingerprint;
+function fingerprintFromItem(item) {
+  try {
+    return normalizeFingerprint({
+      kind: item?.kind,
+      screen: item?.screen,
+      component: item?.component,
+      lens: item?.lens,
+      claim: item?.claim,
+      direction: item?.direction,
+    });
+  } catch (err) {
+    const detail = err?.issues?.join('; ') || err.message;
+    throw new Error(`review item ${item?.id || '(unnamed)'} has an invalid fingerprint (${detail})`);
+  }
 }
 
 function requireText(item, fields, label) {
@@ -54,10 +63,11 @@ export function loadReviewSpec(file) {
   const seen = new Set();
   for (const item of [...accept, ...reject]) {
     requireText(item, ['id', ...FINGERPRINT_KEYS], `review item ${item?.id || '(unnamed)'}`);
-    const key = fingerprintKey(normalizeFingerprint(item));
+    const fingerprint = fingerprintFromItem(item);
+    const key = fingerprintKey(fingerprint);
     if (seen.has(key)) throw new Error(`review item ${item.id} repeats a fingerprint`);
     seen.add(key);
-    item.fingerprint = normalizeFingerprint(item);
+    item.fingerprint = fingerprint;
   }
   for (const item of accept) {
     if (!item.detect || typeof item.detect !== 'object') {
@@ -330,23 +340,7 @@ function dedupProblems(spec, { indexText, dedupMetas }) {
 }
 
 export function validateDecision(entry) {
-  for (const field of DECISION_FIELDS) {
-    if (!Object.prototype.hasOwnProperty.call(entry, field)) {
-      throw new Error(`decision is missing ${field}`);
-    }
-  }
-  if (!VERDICTS.includes(entry.verdict)) throw new Error(`invalid verdict ${entry.verdict}`);
-  if (!entry.fingerprint || typeof entry.fingerprint !== 'object') {
-    throw new Error('decision fingerprint must be an object');
-  }
-  for (const key of FINGERPRINT_KEYS) {
-    if (!String(entry.fingerprint[key] || '').trim()) throw new Error(`fingerprint is missing ${key}`);
-  }
-  if (!Array.isArray(entry.evidence) || !Array.isArray(entry.code_refs) || !Array.isArray(entry.reopen_if)) {
-    throw new Error('evidence, code_refs, and reopen_if must be arrays');
-  }
-  if (!/^D-\d+$/.test(String(entry.id))) throw new Error(`invalid decision id ${entry.id}`);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entry.date))) throw new Error(`invalid decision date ${entry.date}`);
+  normalizeDecision(entry);
   return true;
 }
 
@@ -606,13 +600,7 @@ export function readLedger(file) {
 }
 
 export function appendLedger(file, entries) {
-  if (!entries.length) return;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (fs.existsSync(file)) {
-    const existing = fs.readFileSync(file);
-    if (existing.length && !existing.toString('utf8').endsWith('\n')) fs.appendFileSync(file, '\n');
-  }
-  fs.appendFileSync(file, entries.map((entry) => JSON.stringify(entry)).join('\n') + '\n');
+  appendDecisions(file, entries);
 }
 
 function gitCommit(cwd) {

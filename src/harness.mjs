@@ -38,6 +38,7 @@ import {
   readShotSidecars,
   writeDesignReview,
 } from './design-review.mjs';
+import { scaffoldLedger } from './decisions.mjs';
 import { BRAND_RUBRIC_TEMPLATE } from './discover.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
 import { NAV_GRAPH_FILENAME, buildNavGraph } from './graph.mjs';
@@ -635,6 +636,10 @@ Design Review agents filter them out instead of filing false positives.
     fs.writeFileSync(dest, f.content, 'utf8');
     created.push(dest);
   }
+
+  const ledger = scaffoldLedger(targetDir);
+  if (ledger.created) created.push(ledger.file);
+  else skipped.push(ledger.file);
 
   console.log('[autoqa] init complete');
   for (const p of created) console.log(`  created: ${p}`);
