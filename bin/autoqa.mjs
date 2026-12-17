@@ -33,7 +33,10 @@ Commands:
   start [--config <path>] [--fault-preset <preset>] [--viewport <preset|WxH>]
         [--locale <bcp47>] [--color-scheme <light|dark>] [--no-browsers]
         [--skip-seed] [--rebuild] [--run-dir <dir>]
-      Start backend/frontend (or attach), multi-origin proxy cluster, and per-slot browsers.
+      Start backend/frontend (or attach), the multi-origin proxy cluster, and per-slot browsers.
+      When the config sets target.url, direct mode opens that deployed URL in one
+      isolated Playwright context per slot (no proxy; auth from storageState).
+      Do not run writes against production.
 
   status [--config <path>]
       Check health of backend, proxy, fault engine, and browser drivers.
@@ -42,6 +45,7 @@ Commands:
   faults fail-next <METHOD|*> <PATH|*> <STATUS|drop|hang|html-502|delay> [--count N] [--delay MS]
   faults clear-rules
       Inspect or live-switch fault profiles on fault-injected slots without restarting browsers.
+      Direct mode has no proxy, so this command refuses to apply faults.
 
   logs [--config <path>] [--tail 80] [--errors]
       Inspect backend logs and the injected faults.jsonl audit ledger.

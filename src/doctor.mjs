@@ -172,6 +172,7 @@ function validateStructure(config, slots) {
     problems.push('at least one slot is required');
   } else {
     const ids = new Set();
+    const direct = config.target?.mode === 'direct';
     for (const slot of slots) {
       if (!slot || typeof slot !== 'object' || typeof slot.id !== 'string' || !slot.id.trim()) {
         problems.push('every slot needs a non-empty id');
@@ -179,6 +180,7 @@ function validateStructure(config, slots) {
       }
       if (ids.has(slot.id)) problems.push(`duplicate slot id "${slot.id}"`);
       ids.add(slot.id);
+      if (direct) continue;
       const port = Number(slot.port);
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
         problems.push(`slot "${slot.id}" has invalid port ${slot.port}`);
@@ -202,6 +204,11 @@ function validateStructure(config, slots) {
         `driver ports exceed 65535 (base ${config.proxy.driverBasePort}, ${slots.length} slots)`,
       );
     }
+  }
+
+  if (config.target?.mode === 'direct') {
+    if (!isHttpUrl(config.target.url)) problems.push(`target.url is invalid: ${config.target?.url}`);
+    return problems;
   }
 
   const backend = config.target.backend;
@@ -231,9 +238,10 @@ function validateSeed(config) {
 }
 
 function portBindings(config, slots) {
-  const bindings = [{ port: config.proxy.controlPort, label: 'control' }];
+  const direct = config.target?.mode === 'direct';
+  const bindings = direct ? [] : [{ port: config.proxy.controlPort, label: 'control' }];
   slots.forEach((slot, index) => {
-    bindings.push({ port: Number(slot.port), label: `slot:${slot.id}` });
+    if (!direct) bindings.push({ port: Number(slot.port), label: `slot:${slot.id}` });
     bindings.push({
       port: config.proxy.driverBasePort + index,
       label: `driver:${slot.id}`,
@@ -304,10 +312,13 @@ async function checkPorts(config, slots, probePort) {
     return check('ports', 'fail', detail);
   }
 
-  const slotPorts = slots.map((slot) => slot.port).join(', ');
   const driverStart = config.proxy.driverBasePort;
   const driverEnd = driverStart + slots.length - 1;
   const drivers = slots.length === 1 ? String(driverStart) : `${driverStart}-${driverEnd}`;
+  if (config.target?.mode === 'direct') {
+    return check('ports', 'pass', `drivers ${drivers} are free`);
+  }
+  const slotPorts = slots.map((slot) => slot.port).join(', ');
   return check('ports', 'pass', `control ${config.proxy.controlPort}, slots ${slotPorts}, drivers ${drivers} are free`);
 }
 
@@ -353,6 +364,15 @@ async function checkBackend(config, options) {
 }
 
 async function checkFrontend(config, options) {
+  if (config.target?.mode === 'direct') {
+    const url = config.target.url;
+    const probe = await probeHttp(url, { ...options, acceptAnyStatus: true });
+    if (probe.reachable) {
+      return check('frontend', 'pass', `direct target reachable at ${url} (${probe.status})`);
+    }
+    return check('frontend', 'fail', `direct target unreachable at ${url}${probe.error ? ` (${probe.error})` : ''}`);
+  }
+
   const frontend = config.target.frontend;
   if (frontend.mode === 'static') {
     const indexHtml = path.join(frontend.dir, 'index.html');

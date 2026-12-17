@@ -4,6 +4,8 @@
 
 `autoqa` runs multiple concurrent AI tester agents (or scripts) against **one real backend**, giving each slot its own isolated localhost origin (`127.0.0.1:8101..8199`) and its own token-scoped headless Chromium driver. Dedicated chaos slots sit behind a live fault-injection proxy so you can flip between `flaky`, `write-500`, `html-502`, `auth-401`, `hang`, `offline`, and deterministic `fail-next` rules **without restarting browsers or wiping client state**.
 
+A deployed site uses **direct mode**: set `target: { url: 'https://staging.example.com' }`. AutoQA does not start a proxy. Each slot is a separate Playwright context, and auth comes from that slot's `storageState`. **Do not run writes against production.**
+
 Every screenshot automatically captures a paired `.meta.json` sidecar with route, viewport, scroll container geometry, recent network calls (tagged with `X-AutoQA-Fault`), and zero-token passive DOM layout audit warnings (`mid-word-wrap`, `small-tap-target`, `horizontal-overflow`, `fixed-bar-occlusion`, `offscreen-alert`), then deduplicates into a clean `design-review-shots/` bundle + `INDEX.md`.
 
 > Read the full 8-agent usability survey and architecture blueprint in [docs/SURVEY-AND-ARCHITECTURE.md](./docs/SURVEY-AND-ARCHITECTURE.md).
@@ -69,7 +71,7 @@ npx autoqa dedup
 npx autoqa stop
 ```
 
-See [examples/basic-web/](./examples/basic-web/) for a complete starter configuration.
+See [examples/basic-web/](./examples/basic-web/) for a local starter configuration, and [examples/deployed-web/](./examples/deployed-web/) for direct mode against a deployed URL.
 
 ---
 
@@ -88,6 +90,47 @@ flowchart LR
 
 - **Zero app-specific hardcoding**: `apiPrefixes`, `healthPaths`, `authPaths`, `writeMethods`, `errorEnvelope`, `bootstrapStorage`, and `frontend` (`static` or `proxy` to Vite/Next/Expo) are all configured in `autoqa.config.mjs`.
 - **Survey-hardened driver**: Built directly from usability feedback across 8 QA & visual-review agents — active-layer `inspect` (`@1`, `@2`, …), `click @N` / `fill @N`, interactive-first matching with fail-fast `disabled`, non-draining `errors --all`, `netlog` ring buffer with `X-AutoQA-Fault` attribution, automatic DOM layout auditing on every `shot`, auto-refreshing `@N` refs after navigation, single-round-trip `batch`, and `double-click` / `click-then` race helpers.
+- **Direct mode for deployed targets**: `target: { url }` skips the proxy. Slots share that URL and stay isolated because each one has its own Playwright context, seeded from `storageState`.
+
+---
+
+## Deployed targets (direct mode)
+
+```js
+export default {
+  name: 'my-app',
+  target: { url: 'https://staging.example.com' },
+  slots: [
+    {
+      id: 'user-a',
+      storageState: './.autoqa/auth/user-a.json',
+      journey: 'Read-only browse as account A.',
+    },
+    {
+      id: 'user-b',
+      storageState: './.autoqa/auth/user-b.json',
+      journey: 'Read-only browse as account B.',
+    },
+  ],
+};
+```
+
+`storageState` is a Playwright [storage state](https://playwright.dev/docs/auth) file or object (`cookies` plus `origins` / `localStorage`). Paths are resolved from the config file. Omit it for an anonymous context. A runnable sample pointed at a public page is in [examples/deployed-web/autoqa.config.mjs](./examples/deployed-web/autoqa.config.mjs).
+
+```bash
+npx autoqa start
+```
+
+In this mode `start`:
+
+- Requires `target.url` to already be up. AutoQA does not launch the site, a backend, or a frontend.
+- Opens that URL in one headless browser per slot. Cookies and `localStorage` are not shared across slots.
+- Loads each slot's `storageState` into that slot's context before the first navigation.
+- Does not start the fault-injection proxy. `autoqa faults` refuses to apply presets or `fail-next` rules.
+
+> **Do not run writes against production.** Direct mode drives a real deployed host. Form submits, deletes, checkouts, and seed hooks change data there. There is no fault proxy in front of those requests. Prefer a staging URL and read-only journeys. Point `target.url` at production only when you intend to modify real data.
+
+`autoqa start` prints that warning. Hosts whose names do not look like staging, dev, test, or local get an extra confirmation line.
 
 ---
 
@@ -96,10 +139,10 @@ flowchart LR
 | Command | Description |
 |---|---|
 | `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md}` |
-| `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. |
-| `autoqa start [--config <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Start backend/frontend (or attach), multi-origin proxy cluster, optional seed hook, and per-slot browsers. Runs `doctor` first. |
+| `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. In direct mode, checks the deployed URL and the driver ports. |
+| `autoqa start [--config <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). |
 | `autoqa status` | Inspect process health, active slots, and live `/_autoqa/status` |
-| `autoqa faults <preset>` | Live-switch fault preset: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom` |
+| `autoqa faults <preset>` | Live-switch fault preset on the local proxy: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`. Refused in direct mode. |
 | `autoqa faults fail-next <METHOD\|*> <PATH\|*> <STATUS\|drop\|hang\|html-502\|delay> [--count N]` | Queue a deterministic one-shot fault rule (takes priority even when preset is `off`) |
 | `autoqa faults clear-rules` | Clear all pending `fail-next` rules |
 | `autoqa logs [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger |

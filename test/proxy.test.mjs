@@ -49,6 +49,10 @@ test('config and proxy defaults are app-agnostic with expected presets', () => {
 
   const cfg = normalizeConfig({ name: 'Demo App' }, '/tmp/demo');
   assert.equal(cfg.slug, 'demo-app');
+  assert.equal(cfg.target.mode, 'local');
+  assert.equal(cfg.target.backend, null);
+  assert.equal(cfg.target.frontend.mode, 'proxy');
+  assert.equal(cfg.target.frontend.url, 'http://127.0.0.1:3000');
   assert.equal(cfg.driver.viewport, 'iphone-15');
   assert.equal(cfg.driver.locale, 'en-US');
   assert.equal(cfg.driver.colorScheme, 'light');

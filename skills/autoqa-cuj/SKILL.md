@@ -16,6 +16,20 @@ origin (`127.0.0.1:8101..8199`), against **one shared real backend**. Dedicated
 chaos slots sit behind AutoQA's live fault-injection proxy so resilience is
 verified without restarting tabs or losing in-memory state.
 
+## Deployed targets (direct mode)
+
+When `autoqa.config.mjs` sets `target: { url }`, AutoQA does not start the proxy
+and fault presets do not apply. `autoqa start` opens that URL in a separate
+Playwright context per slot. Auth comes from the slot's `storageState` (omit it
+for an anonymous session).
+
+**Do not run writes against production.** Clicks that submit, delete, or check
+out mutate that deployed host. Prefer a staging URL and read-only journeys
+unless the user explicitly asked for production writes.
+
+Smoke-test with `<runDir>/slots/<slot>/drive open /`. Direct mode has no
+`/_autoqa/status` control endpoint and `autoqa faults` will refuse.
+
 ## Prerequisites & Project References
 
 Before dispatching tester subagents, read the target repository's AutoQA files

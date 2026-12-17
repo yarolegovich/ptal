@@ -8,7 +8,7 @@
  *
  *   node src/driver.mjs serve --slot <id> --origin <url> --port <n> --token <t> \
  *     --shots <dir> [--viewport iphone-15] [--locale en-US] [--color-scheme light] \
- *     [--control-url http://127.0.0.1:8100] [--no-auto-audit]
+ *     [--control-url http://127.0.0.1:8100] [--storage-state <file>] [--no-auto-audit]
  *   node src/driver.mjs send --port <n> --token <t> -- <command> [args]
  *
  * Commands:
@@ -890,10 +890,14 @@ export async function startDriverServer(args, options = {}) {
   const locale = argValue(args, '--locale', 'en-US');
   const colorScheme = argValue(args, '--color-scheme', 'light');
   const controlUrl = argValue(args, '--control-url', '');
+  const storageStatePath = argValue(args, '--storage-state', '');
   const autoAuditOnShot = !args.includes('--no-auto-audit');
 
   if (!slot || !origin || !Number.isInteger(port) || port < 0 || port > 65535 || !token) {
     throw new Error('serve needs --slot, --origin, --port and --token');
+  }
+  if (storageStatePath && !fs.existsSync(storageStatePath)) {
+    throw new Error(`storageState file not found at ${storageStatePath}`);
   }
   const viewport = resolveViewport(viewportSpec);
   fs.mkdirSync(shotsDir, { recursive: true });
@@ -912,6 +916,7 @@ export async function startDriverServer(args, options = {}) {
       hasTouch: viewport.hasTouch,
       locale,
       colorScheme,
+      ...(storageStatePath ? { storageState: storageStatePath } : {}),
     });
     page = await context.newPage();
   }
@@ -1374,7 +1379,9 @@ export async function startDriverServer(args, options = {}) {
       res.writeHead(status, { 'Content-Type': 'application/json', Connection: 'close' });
       res.end(JSON.stringify(body));
     };
-    if (req.method === 'GET' && req.url === '/health') return reply(200, { ok: true, slot, viewport });
+    if (req.method === 'GET' && req.url === '/health') {
+      return reply(200, { ok: true, slot, viewport, origin, storageState: Boolean(storageStatePath) });
+    }
     if (req.method !== 'POST' || req.url !== '/cmd') return reply(404, { ok: false, error: 'not found' });
     if (!tokensMatch(req.headers['x-autoqa-token'], token)) {
       return reply(403, { ok: false, error: 'invalid slot token' });
