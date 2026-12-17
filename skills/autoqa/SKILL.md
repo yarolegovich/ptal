@@ -219,11 +219,28 @@ candidate status. Mark `in-progress` before creating the file, then `complete`.
 
 ### timeline
 
-`qa` only. Input: `findings.jsonl`, plus `faults.jsonl`, driver logs, and
-`netlog`. Output: `<runDir>/timeline.jsonl`.
+`qa` only. Input: `findings.jsonl`, driver traces (`slots/<slot>/trace.jsonl`),
+`faults.jsonl`, and the server log. Output: `<runDir>/timeline.jsonl`.
+Candidate findings are appended to `findings.jsonl`.
 
-One JSON object per line, in time order, covering slot actions, injected
-faults, and finding ids. Mark `complete`.
+```bash
+npx autoqa timeline --run-dir <runDir>
+npx autoqa timeline analyze --run-dir <runDir>
+```
+
+`timeline` merges driver actions, netlog, console errors, the server log, and
+faults into one time-ordered stream. `--slot <id>` limits the printed stream
+to that slot; server lines that name no slot stay, because the backend is
+shared. `--json` prints the stream as JSON. The full stream is always written
+to `timeline.jsonl`.
+
+`timeline analyze` reads that stream and appends **candidate** findings only
+(`status` stays `candidate`, `decision_ref` and `advocate` stay null). It
+looks for slow actions (more than 1s with no feedback), silent failures,
+retry storms, errors from the real backend (not injected), and surprising
+redirects. These candidates are not a verdict. Merge-filter, ledger match,
+the solution advocate, and orchestrator adjudication still run. The checks
+are in [references/timeline.md](./references/timeline.md). Mark `complete`.
 
 ### merge-filter
 

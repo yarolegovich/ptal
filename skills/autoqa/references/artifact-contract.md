@@ -19,7 +19,11 @@ The run directory is temporary (`<workDir>/current`, created with
 | 6 | `report.html` | report | qa, design |
 
 `findings.jsonl` and `timeline.jsonl` are one JSON object per line. An empty
-file is a finished phase (no candidates, or no timeline events). `app-model.md`,
+file is a finished phase (no candidates, or no timeline events). `timeline.jsonl`
+is the merged stream from `autoqa timeline`: driver actions, netlog, console
+errors, the server log, faults, and finding ids, in time order.
+`autoqa timeline analyze` may append candidate lines to `findings.jsonl`; it
+does not verdict them. `app-model.md`,
 `scenarios.md`, `report.md`, and `report.html` must contain text.
 
 `autoqa discover` can write `app-model.md` for understand. It also writes

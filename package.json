@@ -31,7 +31,8 @@
     "./report": "./src/report.mjs",
     "./findings": "./src/findings.mjs",
     "./design-review": "./src/design-review.mjs",
-    "./verify": "./src/verify.mjs"
+    "./verify": "./src/verify.mjs",
+    "./timeline": "./src/timeline.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

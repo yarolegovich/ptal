@@ -32,7 +32,7 @@ A pass writes these files, in order. `npx autoqa workflow open` prints the run d
 | 1 | `app-model.md` | qa, design | What the product is, who it is for, the screens, entities, roles, permissions, and key states. `autoqa discover` writes it from a read-only crawl |
 | 2 | `scenarios.md` | qa | Critical journeys ranked by risk, value, and coverage, including one case where two actors interact. `autoqa scenarios` writes it from the app model |
 | 3 | `findings.jsonl` | qa, design | One JSON object per candidate line. Later phases update this file in place |
-| 4 | `timeline.jsonl` | qa | Slot actions, injected faults, and finding ids, in time order |
+| 4 | `timeline.jsonl` | qa | Time-ordered driver actions, requests, console errors, server log, faults, and finding ids. `autoqa timeline analyze` appends candidate UX findings |
 | 5 | `report.md` | qa, design | Accepted findings in the body, and an audit trail for everything else |
 | 6 | `report.html` | qa, design | The same report as one file you can open offline, with the screenshots in the page |
 
@@ -47,6 +47,7 @@ A pass writes these files, in order. `npx autoqa workflow open` prints the run d
   shots/<slot>/01-settings.png
   shots/<slot>/01-settings.meta.json
   slots/<slot>/drive
+  slots/<slot>/trace.jsonl
   design-review-shots/nav-graph.json
   design-review-shots/design-findings.json
   design-review-shots/design-assessment.md

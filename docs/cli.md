@@ -25,6 +25,8 @@ Requires **Node.js >= 22**.
 | `autoqa design-review [--run-dir <path>] [--out <dir>] [--threshold 0.98] [--check] [--file <path>]` | Review each screen and each graph edge. Writes `design-findings.json` (`tier` `tactical` or `radical`, each with `direction`) and a one-page `design-assessment.md`. Radical items go through the solution advocate. A taste-only dispute defaults to `defer-human`. `--check` validates an existing file against `nav-graph.json`. |
 | `autoqa finding add [--run-dir <dir>] [--slot <id>] [--json <object>]` | Append one candidate to `<runDir>/findings.jsonl`. Invalid findings are rejected and not written. Schema: `skills/autoqa/references/findings-schema.md`. |
 | `autoqa verify [--run-dir <dir>] [--scenarios <file>] [--json]` | Check each scenario's screenshots in order against the expected state (content, data from other users, error states). Append candidate findings with screenshot evidence. Does not write the decision ledger. |
+| `autoqa timeline [--run-dir <path>] [--slot <id>] [--json]` | Merge driver actions, netlog, console errors, the server log, and faults into one time-ordered stream. Writes `<runDir>/timeline.jsonl`. `--slot` prints that slot; server lines that name no slot stay. |
+| `autoqa timeline analyze [--run-dir <path>] [--slot <id>] [--json]` | Append candidate findings for slow actions (more than 1s with no feedback), silent failures, retry storms, real backend errors (not injected), and surprising redirects. Status stays `candidate`. |
 | `autoqa report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]` | Judge the run against `.autoqa/review.json`, write `report.md` and `report.html`, and append new verdicts to `.autoqa/decisions.jsonl`. `--expect-no-new` fails when a second run raises anything already decided. |
 | `autoqa stop [--config <path>]` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
 | `autoqa skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the `autoqa`, `autoqa-cuj`, `autoqa-verify`, and `autoqa-design-review` skills into `.claude/skills` and `.agents/skills` (both, unless `--target` is set). Re-running refreshes those skills and leaves any other skills in place. |
@@ -40,6 +42,15 @@ autoqa capture --scenarios <file> [--run-dir <path>]
 ```
 
 Default matrix: `iphone-15` and `desktop-1440`, `light` and `dark`, font scales `1` and `1.25` (16px and 20px). States: `ready` (`off`), `empty` (`offline`), `loading` (`slow`), `error` (`html-502`). Crawl edges are the GET link that first reached each page. `--scenarios` replays that file instead, and refuses `fill`, `submit`, and other writes.
+
+### `autoqa timeline`
+
+```text
+autoqa timeline [--run-dir <path>] [--slot <id>] [--json]
+autoqa timeline analyze [--run-dir <path>] [--slot <id>] [--json]
+```
+
+The driver appends actions, responses, and console errors to `<runDir>/slots/<slot>/trace.jsonl`. `timeline` merges that trace with `server.log` and `faults.jsonl`, writes `<runDir>/timeline.jsonl`, and prints the stream. `analyze` appends candidate findings only. The checks are in `skills/autoqa/references/timeline.md`. A planted slow endpoint (a request and its action each taking more than 1s, with no console error) becomes a `ux` candidate. It is not a verdict.
 
 ### `autoqa workflow`
 
