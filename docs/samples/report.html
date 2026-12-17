@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Example AutoQA report</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f3efe6;
+      --ink: #1c1915;
+      --muted: #5c564c;
+      --line: #e2d9cc;
+      --card: #fffdf8;
+      --accept: #1f6b4a;
+      --accept-bg: #e5f4ec;
+      --reject: #9a3412;
+      --reject-bg: #fde8df;
+      --defer: #854d0e;
+      --defer-bg: #fbf3d5;
+      --prior: #44403c;
+      --prior-bg: #ece7df;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--paper); color: var(--ink); }
+    body {
+      font: 15px/1.45 "Segoe UI", Helvetica, Arial, sans-serif;
+      padding: 28px 32px 40px;
+    }
+    header { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
+    .eyebrow {
+      margin: 0 0 4px;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+    h1 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
+    h2 { margin: 0 0 12px; font-size: 18px; }
+    .example {
+      border: 1px solid #c4b8a4;
+      background: #fff;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .meta { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+    .counts { display: flex; gap: 8px; margin: 20px 0 22px; flex-wrap: wrap; }
+    .count {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 8px 12px;
+      min-width: 132px;
+    }
+    .count b { display: block; font-size: 20px; letter-spacing: -0.03em; }
+    .count span { color: var(--muted); font-size: 12px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px;
+    }
+    .finding { display: grid; grid-template-columns: 1fr 230px; gap: 18px; align-items: center; }
+    .tag {
+      display: inline-block;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 12px;
+      font-weight: 650;
+      background: var(--accept-bg);
+      color: var(--accept);
+    }
+    .finding h2 { margin: 8px 0; }
+    .kv { margin: 0; color: var(--muted); font-size: 13px; }
+    .kv code, .row code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+    #audit { margin-top: 22px; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+    th, td { text-align: left; padding: 12px 14px; vertical-align: top; border-bottom: 1px solid var(--line); }
+    th { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 650; }
+    tr:last-child td { border-bottom: 0; }
+    .pill { border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 650; white-space: nowrap; }
+    .pill.prior { background: var(--prior-bg); color: var(--prior); }
+    .pill.reject { background: var(--reject-bg); color: var(--reject); }
+    .pill.defer { background: var(--defer-bg); color: var(--defer); }
+    footer { margin-top: 16px; color: var(--muted); font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">AutoQA · qa round</p>
+      <h1>report.html</h1>
+      <p class="meta">run-2026-12-17T00-00-00-000Z · example artifact, not a captured run</p>
+    </div>
+    <div class="example">Opens offline · screenshots included</div>
+  </header>
+
+  <div class="counts">
+    <div class="count"><b>1</b><span>Accepted</span></div>
+    <div class="count"><b>1</b><span>Rejected</span></div>
+    <div class="count"><b>1</b><span>Deferred</span></div>
+    <div class="count"><b>1</b><span>Previously decided</span></div>
+  </div>
+
+  <section id="findings">
+    <article class="card finding">
+      <div>
+        <span class="tag">Accepted · D-014</span>
+        <h2>F-014 Delete sits on Save</h2>
+        <p>On <code>/settings</code>, Delete account and Save share one row and are 8px apart. A miss-tap starts account deletion.</p>
+        <p class="kv">Slot <code>user-primary</code> · evidence <code>shots/user-primary/01-settings.png</code></p>
+        <p class="kv">Advocate conceded. Judge verdict <code>accept</code>.</p>
+      </div>
+      <svg viewBox="0 0 220 360" width="220" height="360" role="img" aria-label="Screenshot of Settings with Save and Delete 8 pixels apart">
+        <rect x="8" y="8" width="204" height="344" rx="28" fill="#111"/>
+        <rect x="18" y="18" width="184" height="324" rx="20" fill="#f7f4ee"/>
+        <text x="32" y="52" font-family="Georgia, serif" font-size="18" fill="#1c1915">Settings</text>
+        <text x="32" y="78" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#6b6560">Account</text>
+        <rect x="32" y="92" width="156" height="36" rx="8" fill="#fff" stroke="#e4ddd2"/>
+        <text x="44" y="114" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1c1915">Ada Lovelace</text>
+        <text x="32" y="156" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#6b6560">Profile</text>
+        <rect x="32" y="248" width="74" height="36" rx="8" fill="#1f6b4a"/>
+        <text x="52" y="271" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#fff">Save</text>
+        <rect x="114" y="248" width="74" height="36" rx="8" fill="#9a3412"/>
+        <text x="124" y="271" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#fff">Delete</text>
+        <path d="M106 266 H114" stroke="#9a3412" stroke-width="2"/>
+        <rect x="78" y="292" width="64" height="18" rx="9" fill="#fde8df"/>
+        <text x="96" y="305" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#9a3412">8px</text>
+      </svg>
+    </article>
+  </section>
+
+  <section id="audit">
+    <h2>Audit trail</h2>
+    <table>
+      <thead>
+        <tr><th>Outcome</th><th>Item</th><th>Reason</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><span class="pill prior">Previously decided</span></td>
+          <td>F-003 Offline banner copy<br><code>D-0007</code> · <code>human:ada</code></td>
+          <td>Held back. The ledger already rejected this, and the candidate stated no reopen condition.</td>
+        </tr>
+        <tr>
+          <td><span class="pill reject">Rejected</span></td>
+          <td>F-011 Move the title up<br><code>D-0011</code> · judge</td>
+          <td>Advocate position <code>fix-regresses</code>. The move hides the primary action at 375px wide.</td>
+        </tr>
+        <tr>
+          <td><span class="pill defer">Deferred</span></td>
+          <td>F-019 Empty search copy<br><code>D-0019</code> · <code>defer-human</code></td>
+          <td>Needs a product decision. No code change was accepted this round.</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+  <footer>Example of the file the report phase writes to <code>&lt;runDir&gt;/report.html</code>. Accepted findings stay in the main list. The ledger file is <code>.autoqa/decisions.jsonl</code> in the repo.</footer>
+</body>
+</html>
