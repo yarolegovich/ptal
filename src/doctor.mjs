@@ -239,7 +239,7 @@ function validateSeed(config) {
 
 function portBindings(config, slots) {
   const direct = config.target?.mode === 'direct';
-  const bindings = direct ? [] : [{ port: config.proxy.controlPort, label: 'control' }];
+  const bindings = [{ port: config.proxy.controlPort, label: 'control' }];
   slots.forEach((slot, index) => {
     if (!direct) bindings.push({ port: Number(slot.port), label: `slot:${slot.id}` });
     bindings.push({
@@ -316,7 +316,7 @@ async function checkPorts(config, slots, probePort) {
   const driverEnd = driverStart + slots.length - 1;
   const drivers = slots.length === 1 ? String(driverStart) : `${driverStart}-${driverEnd}`;
   if (config.target?.mode === 'direct') {
-    return check('ports', 'pass', `drivers ${drivers} are free`);
+    return check('ports', 'pass', `control ${config.proxy.controlPort}, drivers ${drivers} are free`);
   }
   const slotPorts = slots.map((slot) => slot.port).join(', ');
   return check('ports', 'pass', `control ${config.proxy.controlPort}, slots ${slotPorts}, drivers ${drivers} are free`);

@@ -40,7 +40,7 @@ function storageStateFor(user, token) {
   };
 }
 
-function writeDirectConfig(dir, { workDir, driverBasePort, slots }) {
+function writeDirectConfig(dir, { workDir, driverBasePort, controlPort, slots, targetUrl = PUBLIC_HTTPS }) {
   const docsDir = path.join(dir, '.autoqa');
   fs.mkdirSync(docsDir, { recursive: true });
   fs.writeFileSync(path.join(docsDir, 'journeys.md'), '# journeys\n', 'utf8');
@@ -49,13 +49,24 @@ function writeDirectConfig(dir, { workDir, driverBasePort, slots }) {
   const body = `export default {
   name: 'direct-public',
   workDir: ${JSON.stringify(workDir)},
-  target: { url: ${JSON.stringify(PUBLIC_HTTPS)} },
-  proxy: { driverBasePort: ${driverBasePort} },
+  target: { url: ${JSON.stringify(targetUrl)} },
+  proxy: { driverBasePort: ${driverBasePort}, controlPort: ${controlPort} },
   slots: ${JSON.stringify(slots)},
 };
 `;
   fs.writeFileSync(configPath, body, 'utf8');
   return configPath;
+}
+
+function reservePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
+    });
+  });
 }
 
 function canBind(port) {
@@ -213,12 +224,13 @@ test('init scaffold mentions direct mode and the production write warning', asyn
   }
 });
 
-test('direct mode start refuses faults and does not create a proxy', async () => {
+test('direct mode starts fault control without a proxy', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-direct-npx-'));
   const workDir = path.join(dir, 'work');
   const configPath = writeDirectConfig(dir, {
     workDir,
     driverBasePort: await reserveDriverBase(),
+    controlPort: await reservePort(),
     slots: [
       { id: 'slot-a', journey: 'anonymous A' },
       { id: 'slot-b', journey: 'anonymous B' },
@@ -230,16 +242,19 @@ test('direct mode start refuses faults and does not create a proxy', async () =>
     );
     const text = logs.join('\n');
     assert.match(text, /Do not run writes against production/);
-    assert.match(text, /--fault-preset is ignored in direct mode/);
+    assert.match(text, /not applied to browsers/);
+    assert.doesNotMatch(text, /--fault-preset is ignored/);
     assert.match(text, /example\.com/);
 
     const state = JSON.parse(fs.readFileSync(path.join(workDir, 'state.json'), 'utf8'));
     assert.equal(state.mode, 'direct');
     assert.equal(state.proxyPid, null);
-    assert.equal(state.controlUrl, null);
+    assert.equal(state.faultPreset, 'write-500');
+    assert.match(state.controlUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
     assert.equal(state.withBrowsers, false);
     assert.equal(state.faultsActive, false);
     assert.equal(fs.existsSync(path.join(state.runDir, 'proxy.log')), false);
+    assert.equal(fs.existsSync(state.faultsLogPath), true);
 
     const manifest = JSON.parse(fs.readFileSync(state.manifestPath, 'utf8'));
     assert.equal(manifest.slots.length, 2);
@@ -251,11 +266,19 @@ test('direct mode start refuses faults and does not create a proxy', async () =>
       manifest.slots.map((slot) => slot.id),
       ['slot-a', 'slot-b'],
     );
+    assert.equal(manifest.slots.every((slot) => slot.faultsActive === false), true);
 
-    await assert.rejects(() => cmdFaults(['--config', configPath, 'write-500']), /not available in direct mode/);
+    const armed = await (await fetch(`${state.controlUrl}/_autoqa/faults`)).json();
+    assert.equal(armed.config.preset, 'write-500');
+
+    const switched = await captureLogs(() => cmdFaults(['--config', configPath, 'off']));
+    const switchedBody = JSON.parse(switched.join('\n'));
+    assert.equal(switchedBody.ok, true);
+    assert.equal(switchedBody.config.preset, 'off');
 
     const logLines = await captureLogs(() => cmdLogs(['--config', configPath]));
     assert.match(logLines.join('\n'), /no backend log and no fault proxy log/);
+    assert.match(logLines.join('\n'), /faults\.jsonl/);
   } finally {
     await cmdStop(['--config', configPath]).catch(() => undefined);
     fs.rmSync(dir, { recursive: true, force: true });
@@ -270,6 +293,7 @@ test('start against a public HTTPS site works with 2 isolated slots', { timeout:
   const configPath = writeDirectConfig(dir, {
     workDir,
     driverBasePort: await reserveDriverBase(),
+    controlPort: await reservePort(),
     slots: [
       { id: 'slot-a', storageState: storageStateFor('alice', 'alice-token'), journey: 'Account A' },
       { id: 'slot-b', storageState: 'slot-b.json', journey: 'Account B' },
@@ -289,7 +313,8 @@ test('start against a public HTTPS site works with 2 isolated slots', { timeout:
     assert.equal(state.mode, 'direct');
     assert.equal(state.targetUrl, PUBLIC_HTTPS);
     assert.equal(state.proxyPid, null);
-    assert.equal(state.controlUrl, null);
+    assert.match(state.controlUrl, /^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.equal(state.faultsActive, false);
     assert.equal(fs.existsSync(path.join(state.runDir, 'proxy.log')), false);
     assert.equal(state.drivers.length, 2);
     assert.notEqual(state.drivers[0].pid, state.drivers[1].pid);
@@ -338,13 +363,16 @@ test('start against a public HTTPS site works with 2 isolated slots', { timeout:
     assert.equal(status.running, true);
     assert.equal(status.mode, 'direct');
     assert.equal(status.proxyAlive, false);
+    assert.equal(status.controlAlive, true);
     assert.equal(status.faultsActive, false);
     assert.equal(status.targetUrl, PUBLIC_HTTPS);
     assert.equal(status.browsers.length, 2);
     assert.equal(status.browsers.every((browser) => browser.alive), true);
 
+    const controlUrl = state.controlUrl;
     await stop();
     assert.equal(fs.existsSync(path.join(workDir, 'state.json')), false);
+    await assert.rejects(fetch(`${controlUrl}/_autoqa/status`));
     await assert.rejects(fetch(`http://127.0.0.1:${state.drivers[0].port}/health`));
     await assert.rejects(fetch(`http://127.0.0.1:${state.drivers[1].port}/health`));
   } finally {

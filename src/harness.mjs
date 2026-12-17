@@ -11,7 +11,8 @@
  *
  * Direct mode (`target: { url }`) skips the proxy. Each slot gets its own
  * Playwright context pointed at that deployed URL, with auth from the slot's
- * `storageState`. Fault presets are not applied in this mode.
+ * `storageState`. Fault-injected slots apply the same presets and fail-next
+ * rules in the browser, including cross-origin APIs.
  */
 
 import { execFileSync, execSync, spawn } from 'node:child_process';
@@ -216,6 +217,7 @@ function groupsFromState(state) {
   if (!state || typeof state !== 'object') return [];
   return normalizeGroups([
     { pid: state.proxyPid, groupPids: state.proxyGroupPids },
+    { pid: state.faultControlPid, groupPids: state.faultControlGroupPids },
     { pid: state.backendPid, groupPids: state.backendGroupPids },
     { pid: state.frontendPid, groupPids: state.frontendGroupPids },
     ...(state.drivers ?? []).map((driver) => ({ pid: driver.pid, groupPids: driver.groupPids })),
@@ -362,6 +364,7 @@ async function startDrivers(slots, {
   driverPath = DRIVER_PATH,
   readyTimeoutMs = 30_000,
   startedDrivers = null,
+  faultMatchPath = '',
 }) {
   const drivers = startedDrivers ?? [];
   const children = new Map();
@@ -403,6 +406,7 @@ async function startDrivers(slots, {
     ];
     if (controlUrl) driverArgs.push('--control-url', controlUrl);
     if (storageStatePath) driverArgs.push('--storage-state', storageStatePath);
+    if (slot.faultInjected && faultMatchPath) driverArgs.push('--fault-injected', '--fault-match', faultMatchPath);
     if (!autoAuditOnShot) driverArgs.push('--no-auto-audit');
 
     let child;
@@ -472,6 +476,7 @@ export async function cmdInit(args = []) {
     // Deployed site (direct mode, no proxy). Replace the backend/frontend block with:
     //   target: { url: 'https://staging.example.com' }
     // Each slot gets its own Playwright context. Auth is storageState: './.autoqa/auth/<slot>.json'.
+    // Slots with faultInjected: true apply presets and fail-next in the browser, including cross-origin APIs.
     // ${DIRECT_MODE_PRODUCTION_WARNING}
     // Local mode below attaches to an already-running backend, or add \`cmd\` to have AutoQA start it:
     backend: {
@@ -613,15 +618,13 @@ function beginRun(config, args) {
   return { stateFile, runId, runDir };
 }
 
-async function startDirect(config, args, slots, hooks = {}) {
+async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) {
   const targetUrl = config.target.url;
   for (const line of directModeAdvisory(targetUrl)) {
     console.log(`[autoqa] warning: ${line}`);
   }
-  if (args.includes('--fault-preset')) {
-    console.log('[autoqa] warning: --fault-preset is ignored in direct mode (there is no proxy).');
-  }
 
+  const faultPreset = getArg(args, '--fault-preset', 'off');
   const viewport = getArg(args, '--viewport', config.driver.viewport);
   const locale = getArg(args, '--locale', config.driver.locale);
   const colorScheme = getArg(args, '--color-scheme', config.driver.colorScheme);
@@ -630,7 +633,13 @@ async function startDirect(config, args, slots, hooks = {}) {
 
   const { stateFile, runId, runDir } = beginRun(config, args);
   const manifestPath = path.join(runDir, 'manifest.json');
+  const faultsLogPath = path.join(runDir, 'faults.jsonl');
+  const faultMatchPath = path.join(runDir, 'fault-match.json');
+  const faultControlLogPath = path.join(runDir, 'fault-control.log');
+  const faultControlCfgPath = path.join(runDir, 'fault-control.json');
   const startedDrivers = [];
+  let faultControlPid = null;
+  let faultControlGroupPids = [];
   let startupCommitted = false;
 
   try {
@@ -651,10 +660,10 @@ async function startDirect(config, args, slots, hooks = {}) {
     const faultSlots = slots.filter((s) => s.faultInjected);
     if (faultSlots.length) {
       console.log(
-        `[autoqa] warning: fault injection does not run in direct mode. These slots open ${targetUrl} with no faults: ${faultSlots
-          .map((s) => s.id)
-          .join(', ')}`,
+        `[autoqa] in-browser faults on ${faultSlots.map((s) => s.id).join(', ')} (preset ${faultPreset}). Cross-origin API calls are included.`,
       );
+    } else {
+      console.log('[autoqa] no fault-injected slots in direct mode; fault presets are not applied to browsers.');
     }
 
     const storageStatePaths = new Map();
@@ -681,6 +690,70 @@ async function startDirect(config, args, slots, hooks = {}) {
       });
     }
 
+    fs.writeFileSync(faultsLogPath, '', 'utf8');
+    fs.writeFileSync(
+      faultMatchPath,
+      JSON.stringify(
+        {
+          apiPrefixes: config.proxy.apiPrefixes,
+          healthPaths: config.proxy.healthPaths,
+          rewriteOriginPrefixes: config.proxy.rewriteOriginPrefixes,
+        },
+        null,
+        2,
+      ) + '\n',
+      'utf8',
+    );
+    fs.writeFileSync(
+      faultControlCfgPath,
+      JSON.stringify(
+        {
+          mode: 'direct-faults',
+          configPath: resolvedConfigPath,
+          slots: slots.map((s) => ({
+            id: s.id,
+            email: s.email || '',
+            role: s.role || '',
+            seeded: Boolean(s.seeded),
+            faultInjected: Boolean(s.faultInjected),
+            journey: s.journey || '',
+            url: targetUrl,
+          })),
+          controlPort: config.proxy.controlPort,
+          faultPreset,
+          faultsLogPath,
+          targetUrl,
+          apiPrefixes: config.proxy.apiPrefixes,
+          healthPaths: config.proxy.healthPaths,
+          authPaths: config.proxy.authPaths,
+          writeMethods: config.proxy.writeMethods,
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+
+    const controlUrl = `http://127.0.0.1:${config.proxy.controlPort}`;
+    const faultsActive = faultSlots.length > 0;
+    const faultLogFd = fs.openSync(faultControlLogPath, 'a');
+    const faultChild = spawn(process.execPath, [PROXY_PATH, faultControlCfgPath], {
+      cwd: config.baseDir,
+      detached: true,
+      stdio: ['ignore', faultLogFd, faultLogFd],
+    });
+    faultChild.unref();
+    fs.closeSync(faultLogFd);
+    faultControlPid = faultChild.pid;
+    if (!(await waitForSpawnedHttp(`${controlUrl}/_autoqa/status`, 15_000, false, faultChild))) {
+      faultControlGroupPids = captureGroupPids(faultControlPid);
+      throw startupFailure(
+        `Direct-mode fault control did not start. Check ${faultControlLogPath}`,
+        faultControlLogPath,
+      );
+    }
+    faultControlGroupPids = captureGroupPids(faultControlPid);
+
     const state = {
       name: config.name,
       mode: 'direct',
@@ -691,12 +764,14 @@ async function startDirect(config, args, slots, hooks = {}) {
       backendPid: null,
       frontendPid: null,
       proxyPid: null,
+      faultControlPid,
+      faultControlGroupPids,
       backendUrl: '',
       targetUrl,
       frontend: null,
-      controlUrl: null,
-      faultPreset: null,
-      faultsActive: false,
+      controlUrl,
+      faultPreset,
+      faultsActive,
       viewport,
       locale,
       colorScheme,
@@ -704,7 +779,8 @@ async function startDirect(config, args, slots, hooks = {}) {
       serverLogPath: null,
       frontendLogPath: null,
       proxyLogPath: null,
-      faultsLogPath: null,
+      faultControlLogPath,
+      faultsLogPath,
       manifestPath,
       drivers: [],
     };
@@ -721,10 +797,11 @@ async function startDirect(config, args, slots, hooks = {}) {
           viewport,
           locale,
           colorScheme,
-          controlUrl: '',
+          controlUrl,
           autoAuditOnShot: config.driver.autoAuditOnShot,
           originFor: () => targetUrl,
           storageStateFor: (slot) => storageStatePaths.get(slot.id) || '',
+          faultMatchPath,
           ...driverLaunchOptions(hooks),
           startedDrivers,
         });
@@ -745,7 +822,7 @@ async function startDirect(config, args, slots, hooks = {}) {
         role: s.role || '',
         seeded: Boolean(s.seeded),
         faultInjected: Boolean(s.faultInjected),
-        faultsActive: false,
+        faultsActive: Boolean(s.faultInjected),
         hasStorageState: storageStatePaths.has(s.id),
         journey: s.journey || '',
         driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
@@ -758,19 +835,31 @@ async function startDirect(config, args, slots, hooks = {}) {
     console.log(`\n[autoqa] environment ready (${config.name}) [direct]`);
     console.log(`  Run dir:  ${runDir}`);
     console.log(`  Target:   ${targetUrl}`);
-    console.log('  Proxy:    none (separate Playwright context per slot; fault injection is off)');
+    console.log('  Proxy:    none (separate Playwright context per slot)');
+    console.log(
+      `  Faults:   ${faultsActive ? `in-browser (${faultPreset}), including cross-origin APIs` : 'not applied (no fault-injected slots)'}`,
+    );
+    console.log(`  Control:  ${controlUrl}/_autoqa/faults`);
     console.log(`  Manifest: ${manifestPath}`);
     console.log('\n  Isolated slots:');
     for (const s of manifest.slots) {
-      const auth = s.hasStorageState ? 'storageState' : 'anonymous';
-      console.log(`    ${s.id.padEnd(16)} ${s.url}  [${auth}]`);
+      const flags = [s.hasStorageState ? 'storageState' : 'anonymous', s.faultInjected ? `FAULT:${faultPreset}` : 'normal'].join(
+        ', ',
+      );
+      console.log(`    ${s.id.padEnd(16)} ${s.url}  [${flags}]`);
       if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
     }
     console.log('');
     console.log(`[autoqa] warning: ${DIRECT_MODE_PRODUCTION_WARNING}`);
     startupCommitted = true;
   } catch (err) {
-    if (!startupCommitted) rollbackStartup(stateFile, startedDrivers, err);
+    if (!startupCommitted) {
+      rollbackStartup(
+        stateFile,
+        [{ pid: faultControlPid, groupPids: faultControlGroupPids }, ...startedDrivers],
+        err,
+      );
+    }
     throw err;
   }
 }
@@ -810,7 +899,7 @@ export async function cmdStart(args = [], hooks = {}) {
   const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'autoqa.config.mjs');
 
   if (config.target.mode === 'direct') {
-    await startDirect(config, args, slots, hooks);
+    await startDirect(config, args, slots, resolvedConfigPath, hooks);
     return;
   }
 
@@ -1074,14 +1163,25 @@ export async function cmdStatus(args = []) {
     process.exit(1);
   }
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  if (state.mode === 'direct') {
+    if (state.mode === 'direct') {
     const browsers = (state.drivers ?? []).map((d) => ({
       slot: d.id,
       alive: isGroupAlive(d.pid, d.groupPids),
       script: d.script,
       viewport: d.viewport,
     }));
-    const running = state.withBrowsers === true && browsers.length > 0 && browsers.every((b) => b.alive);
+    const browsersOk = state.withBrowsers === true && browsers.length > 0 && browsers.every((b) => b.alive);
+    const controlAlive = isGroupAlive(state.faultControlPid, state.faultControlGroupPids);
+    let liveStatus = null;
+    if (controlAlive && state.controlUrl) {
+      try {
+        const r = await fetch(`${state.controlUrl}/_autoqa/status`);
+        if (r.ok) liveStatus = await r.json();
+      } catch {
+        // ignore
+      }
+    }
+    const running = browsersOk && controlAlive;
     console.log(
       JSON.stringify(
         {
@@ -1089,11 +1189,13 @@ export async function cmdStatus(args = []) {
           mode: 'direct',
           targetUrl: state.targetUrl,
           proxyAlive: false,
-          faultsActive: false,
+          controlAlive,
+          faultsActive: Boolean(state.faultsActive),
+          faultPreset: liveStatus?.faults?.config?.preset ?? state.faultPreset ?? null,
           browsers,
           runDir: state.runDir,
           manifestPath: state.manifestPath,
-          liveStatus: null,
+          liveStatus,
         },
         null,
         2,
@@ -1159,11 +1261,13 @@ export async function cmdFaults(args = []) {
       }
     }
     if (config.target.mode === 'direct' || state?.mode === 'direct') {
-      throw new Error(
-        'Fault injection is not available in direct mode (there is no proxy). Slots open the deployed URL in separate Playwright contexts; presets and fail-next are not applied.',
-      );
-    }
-    if (!controlUrl) {
+      if (!controlUrl) controlUrl = state?.controlUrl || '';
+      if (!controlUrl) {
+        throw new Error(
+          'Direct mode fault control is not running. Start the run before applying presets or fail-next rules.',
+        );
+      }
+    } else if (!controlUrl) {
       controlUrl = state?.controlUrl || `http://127.0.0.1:${config.proxy.controlPort}`;
     }
   }
@@ -1251,6 +1355,12 @@ export async function cmdLogs(args = []) {
   if (state?.mode === 'direct' || (!state && config.target.mode === 'direct')) {
     const targetUrl = state?.targetUrl || config.target.url;
     console.log(`[autoqa] direct mode has no backend log and no fault proxy log. Target: ${targetUrl}`);
+    const faultsLog = state?.faultsLogPath || path.join(runDir, 'faults.jsonl');
+    if (fs.existsSync(faultsLog)) {
+      const flines = fs.readFileSync(faultsLog, 'utf8').trim().split('\n').filter(Boolean);
+      console.log(`\n=== ${faultsLog} (${flines.length} injected faults, showing last ${Math.min(20, flines.length)}) ===`);
+      if (flines.length) console.log(flines.slice(-20).join('\n'));
+    }
     const driverLogs = fs.readdirSync(runDir).filter((name) => name.startsWith('driver-') && name.endsWith('.log'));
     if (!driverLogs.length) {
       console.log('No per-slot driver logs in this run.');
