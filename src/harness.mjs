@@ -10,7 +10,7 @@
  * teardown.
  */
 
-import { execSync, spawn } from 'node:child_process';
+import { execFileSync, execSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -37,14 +37,202 @@ function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
+function readProcStat(pid) {
+  if (!pid || process.platform === 'win32') return null;
+  try {
+    const raw = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const closeParen = raw.lastIndexOf(')');
+    if (closeParen < 0) return null;
+    const fields = raw.slice(closeParen + 2).trim().split(/\s+/);
+    if (fields.length < 3) return null;
+    return {
+      state: fields[0],
+      pgrp: Number(fields[2]),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function isPidAlive(pid) {
   if (!pid || typeof pid !== 'number') return false;
+  const stat = readProcStat(pid);
+  // Zombies are not running children; init reaps them after the group is killed.
+  if (stat) return stat.state !== 'Z' && stat.state !== 'X';
   try {
     process.kill(pid, 0);
     return true;
   } catch (err) {
     return err?.code === 'EPERM';
   }
+}
+
+function orderGroupPids(leaderPid, pids) {
+  if (pids.includes(leaderPid)) return [leaderPid, ...pids.filter((pid) => pid !== leaderPid)];
+  return pids;
+}
+
+function listProcessGroupPidsFromProc(leaderPid) {
+  let entries;
+  try {
+    entries = fs.readdirSync('/proc');
+  } catch {
+    return [];
+  }
+  const pids = [];
+  for (const entry of entries) {
+    if (!/^\d+$/.test(entry)) continue;
+    const pid = Number(entry);
+    const stat = readProcStat(pid);
+    if (stat?.pgrp === leaderPid) pids.push(pid);
+  }
+  return pids;
+}
+
+function listProcessGroupPids(leaderPid) {
+  if (!leaderPid || typeof leaderPid !== 'number' || leaderPid <= 0) return [];
+  if (process.platform === 'win32') return isPidAlive(leaderPid) ? [leaderPid] : [];
+
+  if (process.platform === 'linux') {
+    const fromProc = listProcessGroupPidsFromProc(leaderPid);
+    if (fromProc.length || !isPidAlive(leaderPid)) return orderGroupPids(leaderPid, fromProc);
+  }
+
+  try {
+    const out = execFileSync('ps', ['-o', 'pid=', '-g', String(leaderPid)], {
+      encoding: 'utf8',
+      timeout: 2000,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const pids = [];
+    for (const line of out.split('\n')) {
+      const pid = Number(line.trim());
+      if (Number.isInteger(pid) && pid > 0 && !pids.includes(pid)) pids.push(pid);
+    }
+    if (!pids.length && isPidAlive(leaderPid)) return [leaderPid];
+    return orderGroupPids(leaderPid, pids);
+  } catch {
+    const fromProc = listProcessGroupPidsFromProc(leaderPid);
+    if (fromProc.length) return orderGroupPids(leaderPid, fromProc);
+    return isPidAlive(leaderPid) ? [leaderPid] : [];
+  }
+}
+
+/** PIDs currently in `leaderPid`'s process group, leader first when it is still a member. */
+function captureGroupPids(leaderPid) {
+  if (!leaderPid) return [];
+  const pids = listProcessGroupPids(leaderPid).filter((pid) => pid === leaderPid || isPidAlive(pid));
+  if (!pids.includes(leaderPid)) pids.unshift(leaderPid);
+  return pids;
+}
+
+function isGroupAlive(leaderPid, recordedPids = []) {
+  if (!leaderPid || typeof leaderPid !== 'number') return false;
+  if (isPidAlive(leaderPid)) return true;
+  if (listProcessGroupPids(leaderPid).some((pid) => isPidAlive(pid))) return true;
+  for (const pid of recordedPids || []) {
+    if (!pid || pid === leaderPid || !isPidAlive(pid)) continue;
+    const stat = readProcStat(pid);
+    // No /proc (or a still-matching group): treat the recorded pid as ours.
+    // A live pid whose group changed was reused or daemonized out from under us.
+    if (!stat || stat.pgrp === leaderPid) return true;
+  }
+  return false;
+}
+
+function signalTarget(target, signal, labelPid) {
+  try {
+    process.kill(target, signal);
+    return true;
+  } catch (err) {
+    if (err?.code === 'EPERM') {
+      const error = new Error(`Cannot stop process ${labelPid}: permission denied`);
+      error.code = 'EPERM';
+      throw error;
+    }
+    if (err?.code === 'ESRCH' || err?.code === 'EINVAL') return false;
+    throw err;
+  }
+}
+
+/**
+ * Signal a detached child and every process still in its group.
+ * `kill(-pid)` is the group; the leader pid alone is only the shell wrapper.
+ */
+function signalGroup(leaderPid, signal, recordedPids = []) {
+  if (!leaderPid || typeof leaderPid !== 'number' || leaderPid <= 1) return false;
+  let signaled = false;
+  if (process.platform !== 'win32') {
+    const stat = readProcStat(leaderPid);
+    // Detached spawns are group leaders. Once the leader has exited, members
+    // keep its pgid, so -pid still reaches them.
+    if (!stat || stat.pgrp === leaderPid) {
+      signaled = signalTarget(-leaderPid, signal, leaderPid) || signaled;
+    }
+  }
+  signaled = signalTarget(leaderPid, signal, leaderPid) || signaled;
+  for (const pid of recordedPids || []) {
+    if (!pid || pid === leaderPid || pid <= 1 || !isPidAlive(pid)) continue;
+    const stat = readProcStat(pid);
+    if (stat && stat.pgrp !== leaderPid) continue;
+    signaled = signalTarget(pid, signal, pid) || signaled;
+  }
+  return signaled;
+}
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function normalizeGroups(entries) {
+  const groups = [];
+  const seen = new Set();
+  for (const entry of entries) {
+    if (!entry) continue;
+    const pid = typeof entry === 'number' ? entry : entry.pid;
+    if (!pid || typeof pid !== 'number' || seen.has(pid)) continue;
+    seen.add(pid);
+    const recorded = typeof entry === 'number' ? [] : entry.groupPids;
+    groups.push({
+      pid,
+      groupPids: Array.isArray(recorded) && recorded.length ? recorded : [pid],
+    });
+  }
+  return groups;
+}
+
+function groupsFromState(state) {
+  if (!state || typeof state !== 'object') return [];
+  return normalizeGroups([
+    { pid: state.proxyPid, groupPids: state.proxyGroupPids },
+    { pid: state.backendPid, groupPids: state.backendGroupPids },
+    { pid: state.frontendPid, groupPids: state.frontendGroupPids },
+    ...(state.drivers ?? []).map((driver) => ({ pid: driver.pid, groupPids: driver.groupPids })),
+  ]);
+}
+
+function terminatePids(entries, timeoutMs = 5000) {
+  const groups = normalizeGroups(entries);
+  let stoppedAny = false;
+  for (const group of groups) {
+    if (!isGroupAlive(group.pid, group.groupPids)) continue;
+    if (signalGroup(group.pid, 'SIGTERM', group.groupPids)) stoppedAny = true;
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && groups.some((group) => isGroupAlive(group.pid, group.groupPids))) {
+    sleepMs(100);
+  }
+
+  for (const group of groups) {
+    if (!isGroupAlive(group.pid, group.groupPids)) continue;
+    try {
+      if (signalGroup(group.pid, 'SIGKILL', group.groupPids)) stoppedAny = true;
+    } catch {
+      // SIGTERM already reported permission errors. SIGKILL is best-effort.
+    }
+  }
+  return stoppedAny;
 }
 
 async function waitForHttp(url, timeoutMs = 20_000, acceptAnyStatus = false) {
@@ -63,6 +251,8 @@ async function waitForHttp(url, timeoutMs = 20_000, acceptAnyStatus = false) {
 
 function spawnShellProcess(cmd, { cwd, env, logPath }) {
   const fd = fs.openSync(logPath, 'a');
+  // detached: the shell is the process-group leader. `shell: true` otherwise
+  // leaves the real server as a child of a wrapper that `kill(pid)` does not reap.
   const child = spawn(cmd, {
     cwd,
     env: { ...process.env, ...env },
@@ -84,44 +274,23 @@ function stopRunning(stateFile) {
     return false;
   }
 
-  let stoppedAny = false;
-  const pids = [
-    state.proxyPid,
-    state.backendPid,
-    state.frontendPid,
-    ...(state.drivers ?? []).map((d) => d.pid),
-  ].filter(Boolean);
-
-  for (const pid of pids) {
-    if (isPidAlive(pid)) {
-      try {
-        process.kill(pid, 'SIGTERM');
-        stoppedAny = true;
-      } catch (err) {
-        if (err?.code === 'EPERM') {
-          throw new Error(`Cannot stop process ${pid}: permission denied`);
-        }
-      }
-    }
-  }
-
-  const deadline = Date.now() + 5000;
-  while (Date.now() < deadline && pids.some(isPidAlive)) {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
-  }
-
-  for (const pid of pids) {
-    if (isPidAlive(pid)) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch {
-        // ignore
-      }
-    }
-  }
-
+  const stoppedAny = terminatePids(groupsFromState(state));
   fs.rmSync(stateFile, { force: true });
   return stoppedAny;
+}
+
+function releaseStartupProcesses(stateFile, groups) {
+  let recorded = [];
+  if (stateFile && fs.existsSync(stateFile)) {
+    try {
+      recorded = groupsFromState(JSON.parse(fs.readFileSync(stateFile, 'utf8')));
+    } catch {
+      recorded = [];
+    }
+  }
+  // Throws EPERM so a half-started harness keeps state.json and can be stopped again.
+  terminatePids([...recorded, ...groups]);
+  if (stateFile) fs.rmSync(stateFile, { force: true });
 }
 
 async function startDrivers(slots, { runDir, driverBasePort, viewport, locale, colorScheme, controlUrl, autoAuditOnShot }) {
@@ -183,13 +352,31 @@ async function startDrivers(slots, { runDir, driverBasePort, viewport, locale, c
       ].join('\n'),
       { mode: 0o700 },
     );
-    drivers.push({ id: slot.id, pid: child.pid, port, script, shotsDir, viewport: slotViewport });
+    drivers.push({
+      id: slot.id,
+      pid: child.pid,
+      groupPids: [child.pid],
+      port,
+      script,
+      shotsDir,
+      viewport: slotViewport,
+    });
   }
 
-  for (const d of drivers) {
-    if (!(await waitForHttp(`http://127.0.0.1:${d.port}/health`, 30_000))) {
-      throw new Error(`Browser for ${d.id} did not start. Check ${path.join(runDir, `driver-${d.id}.log`)}`);
+  try {
+    for (const d of drivers) {
+      if (!(await waitForHttp(`http://127.0.0.1:${d.port}/health`, 30_000))) {
+        throw new Error(`Browser for ${d.id} did not start. Check ${path.join(runDir, `driver-${d.id}.log`)}`);
+      }
+      d.groupPids = captureGroupPids(d.pid);
     }
+  } catch (err) {
+    try {
+      terminatePids(drivers);
+    } catch {
+      // Preserve the original driver startup error.
+    }
+    throw err;
   }
   return drivers;
 }
@@ -389,190 +576,208 @@ export async function cmdStart(args = [], hooks = {}) {
 
   let backendPid = null;
   let frontendPid = null;
+  let proxyPid = null;
+  let backendGroupPids = [];
+  let frontendGroupPids = [];
+  let proxyGroupPids = [];
+  let startupCommitted = false;
   const backendUrl = config.target.backend?.url || '';
   const backendHealthPath = config.target.backend?.health || '/healthz';
 
-  // 1. Backend: spawn if cmd configured, else verify running URL.
-  if (config.target.backend) {
-    if (config.target.backend.cmd) {
-      console.log(`[autoqa] starting backend: ${config.target.backend.cmd}`);
-      const child = spawnShellProcess(config.target.backend.cmd, {
-        cwd: config.target.backend.cwd,
-        env: config.target.backend.env,
-        logPath: serverLogPath,
-      });
-      backendPid = child.pid;
+  try {
+    // 1. Backend: spawn if cmd configured, else verify running URL.
+    if (config.target.backend) {
+      if (config.target.backend.cmd) {
+        console.log(`[autoqa] starting backend: ${config.target.backend.cmd}`);
+        const child = spawnShellProcess(config.target.backend.cmd, {
+          cwd: config.target.backend.cwd,
+          env: config.target.backend.env,
+          logPath: serverLogPath,
+        });
+        backendPid = child.pid;
+      }
+      const healthUrl = `${backendUrl.replace(/\/+$/, '')}${backendHealthPath}`;
+      const ready = await waitForHttp(healthUrl, config.target.backend.readyTimeoutMs);
+      if (!ready) {
+        throw new Error(`Backend not healthy at ${healthUrl}. Check ${serverLogPath}`);
+      }
+      if (backendPid) backendGroupPids = captureGroupPids(backendPid);
     }
-    const healthUrl = `${backendUrl.replace(/\/+$/, '')}${backendHealthPath}`;
-    const ready = await waitForHttp(healthUrl, config.target.backend.readyTimeoutMs);
-    if (!ready) {
-      if (backendPid && isPidAlive(backendPid)) process.kill(backendPid, 'SIGTERM');
-      throw new Error(`Backend not healthy at ${healthUrl}. Check ${serverLogPath}`);
+
+    // 2. Frontend: static build (optional) OR live dev server proxy.
+    if (config.target.frontend.mode === 'static') {
+      const indexHtml = path.join(config.target.frontend.dir, 'index.html');
+      if (config.target.frontend.buildCmd && (rebuild || !fs.existsSync(indexHtml))) {
+        console.log(`[autoqa] building frontend: ${config.target.frontend.buildCmd}`);
+        execSync(config.target.frontend.buildCmd, {
+          cwd: config.target.frontend.buildCwd,
+          env: { ...process.env, ...config.target.frontend.buildEnv },
+          stdio: 'inherit',
+        });
+      }
+      if (!fs.existsSync(indexHtml)) {
+        throw new Error(`Static frontend index.html not found at ${indexHtml}`);
+      }
+    } else if (config.target.frontend.mode === 'proxy') {
+      if (config.target.frontend.cmd) {
+        console.log(`[autoqa] starting frontend dev server: ${config.target.frontend.cmd}`);
+        const child = spawnShellProcess(config.target.frontend.cmd, {
+          cwd: config.target.frontend.cwd,
+          env: config.target.frontend.env,
+          logPath: frontendLogPath,
+        });
+        frontendPid = child.pid;
+      }
+      const feHealthUrl = `${config.target.frontend.url.replace(/\/+$/, '')}${config.target.frontend.health}`;
+      const ready = await waitForHttp(feHealthUrl, config.target.frontend.readyTimeoutMs, true);
+      if (!ready) {
+        throw new Error(`Frontend dev server not reachable at ${feHealthUrl}. Check ${frontendLogPath}`);
+      }
+      if (frontendPid) frontendGroupPids = captureGroupPids(frontendPid);
     }
+
+    // 3. Run optional seed hook. Slots were resolved during preflight.
+    let seedSummary = null;
+    const seedFn = await resolveSeedFn(config);
+    if (seedFn && !skipSeed) {
+      console.log('[autoqa] running seed hook...');
+      seedSummary = await seedFn(slots, { config, backendUrl, runDir });
+    }
+
+    // 4. Start multi-origin proxy + fault-injection cluster.
+    const controlPort = config.proxy.controlPort;
+    const controlUrl = `http://127.0.0.1:${controlPort}`;
+    const proxyCfgPath = path.join(runDir, 'proxy-config.json');
+    fs.writeFileSync(
+      proxyCfgPath,
+      JSON.stringify(
+        {
+          configPath: resolvedConfigPath,
+          slots,
+          backendUrl,
+          backendHealthPath,
+          frontend: config.target.frontend,
+          controlPort,
+          faultPreset,
+          faultsLogPath,
+          runId,
+          apiPrefixes: config.proxy.apiPrefixes,
+          healthPaths: config.proxy.healthPaths,
+          authPaths: config.proxy.authPaths,
+          writeMethods: config.proxy.writeMethods,
+          rewriteOriginPrefixes: config.proxy.rewriteOriginPrefixes,
+          bootstrapStorage:
+            typeof config.proxy.bootstrapStorage === 'function' ? {} : config.proxy.bootstrapStorage,
+        },
+        null,
+        2,
+      ),
+      'utf8',
+    );
+
+    const proxyLogFd = fs.openSync(proxyLogPath, 'a');
+    const proxyChild = spawn(process.execPath, [PROXY_PATH, proxyCfgPath], {
+      cwd: config.baseDir,
+      detached: true,
+      stdio: ['ignore', proxyLogFd, proxyLogFd],
+    });
+    proxyChild.unref();
+    fs.closeSync(proxyLogFd);
+    proxyPid = proxyChild.pid;
+
+    if (!(await waitForHttp(`${controlUrl}/_autoqa/status`, 15_000))) {
+      throw new Error(`AutoQA proxy cluster did not start. Check ${proxyLogPath}`);
+    }
+    proxyGroupPids = captureGroupPids(proxyPid);
+
+    const state = {
+      name: config.name,
+      startedAt: new Date().toISOString(),
+      workDir: config.workDir,
+      runDir,
+      backendPid,
+      backendGroupPids,
+      frontendPid,
+      frontendGroupPids,
+      proxyPid,
+      proxyGroupPids,
+      backendUrl,
+      frontend: config.target.frontend,
+      controlUrl,
+      faultPreset,
+      viewport,
+      locale,
+      colorScheme,
+      serverLogPath,
+      frontendLogPath,
+      proxyLogPath,
+      faultsLogPath,
+      manifestPath,
+      drivers: [],
+    };
+    fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
+
+    // 5. Start one isolated Playwright browser driver per slot.
+    if (withBrowsers) {
+      console.log(`[autoqa] starting ${slots.length} headless browser(s) (${viewport}, ${locale}, ${colorScheme})...`);
+      try {
+        state.drivers = await startDrivers(slots, {
+          runDir,
+          driverBasePort: config.proxy.driverBasePort,
+          viewport,
+          locale,
+          colorScheme,
+          controlUrl,
+          autoAuditOnShot: config.driver.autoAuditOnShot,
+        });
+      } finally {
+        fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
+      }
+    }
+
+    const manifest = {
+      ...state,
+      docs: config.docs,
+      seedSummary,
+      slots: slots.map((s) => ({
+        id: s.id,
+        url: `http://127.0.0.1:${s.port}`,
+        email: s.email || '',
+        role: s.role || '',
+        seeded: Boolean(s.seeded),
+        faultInjected: Boolean(s.faultInjected),
+        journey: s.journey || '',
+        driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
+        shotsDir: state.drivers.find((d) => d.id === s.id)?.shotsDir ?? null,
+        viewport: state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport,
+      })),
+    };
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+    console.log(`\n[autoqa] environment ready (${config.name})`);
+    console.log(`  Run dir:  ${runDir}`);
+    if (backendUrl) console.log(`  Backend:  ${backendUrl}`);
+    console.log(`  Frontend: ${config.target.frontend.mode} (${config.target.frontend.dir || config.target.frontend.url})`);
+    console.log(`  Control:  ${controlUrl}/_autoqa/status`);
+    console.log(`  Manifest: ${manifestPath}`);
+    console.log('\n  Isolated Slots:');
+    for (const s of manifest.slots) {
+      const flags = [s.role || 'user', s.faultInjected ? `FAULT:${faultPreset}` : 'normal'].join(', ');
+      console.log(`    ${s.id.padEnd(16)} ${s.url.padEnd(24)} [${flags}]`);
+      if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
+    }
+    console.log('');
+    startupCommitted = true;
+  } catch (err) {
+    if (!startupCommitted) {
+      releaseStartupProcesses(stateFile, [
+        { pid: proxyPid, groupPids: proxyGroupPids },
+        { pid: frontendPid, groupPids: frontendGroupPids },
+        { pid: backendPid, groupPids: backendGroupPids },
+      ]);
+    }
+    throw err;
   }
-
-  // 2. Frontend: static build (optional) OR live dev server proxy.
-  if (config.target.frontend.mode === 'static') {
-    const indexHtml = path.join(config.target.frontend.dir, 'index.html');
-    if (config.target.frontend.buildCmd && (rebuild || !fs.existsSync(indexHtml))) {
-      console.log(`[autoqa] building frontend: ${config.target.frontend.buildCmd}`);
-      execSync(config.target.frontend.buildCmd, {
-        cwd: config.target.frontend.buildCwd,
-        env: { ...process.env, ...config.target.frontend.buildEnv },
-        stdio: 'inherit',
-      });
-    }
-    if (!fs.existsSync(indexHtml)) {
-      throw new Error(`Static frontend index.html not found at ${indexHtml}`);
-    }
-  } else if (config.target.frontend.mode === 'proxy') {
-    if (config.target.frontend.cmd) {
-      console.log(`[autoqa] starting frontend dev server: ${config.target.frontend.cmd}`);
-      const child = spawnShellProcess(config.target.frontend.cmd, {
-        cwd: config.target.frontend.cwd,
-        env: config.target.frontend.env,
-        logPath: frontendLogPath,
-      });
-      frontendPid = child.pid;
-    }
-    const feHealthUrl = `${config.target.frontend.url.replace(/\/+$/, '')}${config.target.frontend.health}`;
-    const ready = await waitForHttp(feHealthUrl, config.target.frontend.readyTimeoutMs, true);
-    if (!ready) {
-      if (frontendPid && isPidAlive(frontendPid)) process.kill(frontendPid, 'SIGTERM');
-      if (backendPid && isPidAlive(backendPid)) process.kill(backendPid, 'SIGTERM');
-      throw new Error(`Frontend dev server not reachable at ${feHealthUrl}. Check ${frontendLogPath}`);
-    }
-  }
-
-  // 3. Run optional seed hook. Slots were resolved during preflight.
-  let seedSummary = null;
-  const seedFn = await resolveSeedFn(config);
-  if (seedFn && !skipSeed) {
-    console.log('[autoqa] running seed hook...');
-    seedSummary = await seedFn(slots, { config, backendUrl, runDir });
-  }
-
-  // 4. Start multi-origin proxy + fault-injection cluster.
-  const controlPort = config.proxy.controlPort;
-  const controlUrl = `http://127.0.0.1:${controlPort}`;
-  const proxyCfgPath = path.join(runDir, 'proxy-config.json');
-  fs.writeFileSync(
-    proxyCfgPath,
-    JSON.stringify(
-      {
-        configPath: resolvedConfigPath,
-        slots,
-        backendUrl,
-        backendHealthPath,
-        frontend: config.target.frontend,
-        controlPort,
-        faultPreset,
-        faultsLogPath,
-        runId,
-        apiPrefixes: config.proxy.apiPrefixes,
-        healthPaths: config.proxy.healthPaths,
-        authPaths: config.proxy.authPaths,
-        writeMethods: config.proxy.writeMethods,
-        rewriteOriginPrefixes: config.proxy.rewriteOriginPrefixes,
-        bootstrapStorage:
-          typeof config.proxy.bootstrapStorage === 'function' ? {} : config.proxy.bootstrapStorage,
-      },
-      null,
-      2,
-    ),
-    'utf8',
-  );
-
-  const proxyLogFd = fs.openSync(proxyLogPath, 'a');
-  const proxyChild = spawn(process.execPath, [PROXY_PATH, proxyCfgPath], {
-    cwd: config.baseDir,
-    detached: true,
-    stdio: ['ignore', proxyLogFd, proxyLogFd],
-  });
-  proxyChild.unref();
-  fs.closeSync(proxyLogFd);
-
-  if (!(await waitForHttp(`${controlUrl}/_autoqa/status`, 15_000))) {
-    if (isPidAlive(proxyChild.pid)) process.kill(proxyChild.pid, 'SIGTERM');
-    if (backendPid && isPidAlive(backendPid)) process.kill(backendPid, 'SIGTERM');
-    if (frontendPid && isPidAlive(frontendPid)) process.kill(frontendPid, 'SIGTERM');
-    throw new Error(`AutoQA proxy cluster did not start. Check ${proxyLogPath}`);
-  }
-
-  const state = {
-    name: config.name,
-    startedAt: new Date().toISOString(),
-    workDir: config.workDir,
-    runDir,
-    backendPid,
-    frontendPid,
-    proxyPid: proxyChild.pid,
-    backendUrl,
-    frontend: config.target.frontend,
-    controlUrl,
-    faultPreset,
-    viewport,
-    locale,
-    colorScheme,
-    serverLogPath,
-    frontendLogPath,
-    proxyLogPath,
-    faultsLogPath,
-    manifestPath,
-    drivers: [],
-  };
-  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
-
-  // 5. Start one isolated Playwright browser driver per slot.
-  if (withBrowsers) {
-    console.log(`[autoqa] starting ${slots.length} headless browser(s) (${viewport}, ${locale}, ${colorScheme})...`);
-    try {
-      state.drivers = await startDrivers(slots, {
-        runDir,
-        driverBasePort: config.proxy.driverBasePort,
-        viewport,
-        locale,
-        colorScheme,
-        controlUrl,
-        autoAuditOnShot: config.driver.autoAuditOnShot,
-      });
-    } finally {
-      fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
-    }
-  }
-
-  const manifest = {
-    ...state,
-    docs: config.docs,
-    seedSummary,
-    slots: slots.map((s) => ({
-      id: s.id,
-      url: `http://127.0.0.1:${s.port}`,
-      email: s.email || '',
-      role: s.role || '',
-      seeded: Boolean(s.seeded),
-      faultInjected: Boolean(s.faultInjected),
-      journey: s.journey || '',
-      driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
-      shotsDir: state.drivers.find((d) => d.id === s.id)?.shotsDir ?? null,
-      viewport: state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport,
-    })),
-  };
-  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
-
-  console.log(`\n[autoqa] environment ready (${config.name})`);
-  console.log(`  Run dir:  ${runDir}`);
-  if (backendUrl) console.log(`  Backend:  ${backendUrl}`);
-  console.log(`  Frontend: ${config.target.frontend.mode} (${config.target.frontend.dir || config.target.frontend.url})`);
-  console.log(`  Control:  ${controlUrl}/_autoqa/status`);
-  console.log(`  Manifest: ${manifestPath}`);
-  console.log('\n  Isolated Slots:');
-  for (const s of manifest.slots) {
-    const flags = [s.role || 'user', s.faultInjected ? `FAULT:${faultPreset}` : 'normal'].join(', ');
-    console.log(`    ${s.id.padEnd(16)} ${s.url.padEnd(24)} [${flags}]`);
-    if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
-  }
-  console.log('');
 }
 
 async function resolveStateFile(args) {
@@ -588,9 +793,9 @@ export async function cmdStatus(args = []) {
     process.exit(1);
   }
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-  const proxyAlive = isPidAlive(state.proxyPid);
-  const backendAlive = state.backendPid ? isPidAlive(state.backendPid) : true;
-  const frontendAlive = state.frontendPid ? isPidAlive(state.frontendPid) : true;
+  const proxyAlive = isGroupAlive(state.proxyPid, state.proxyGroupPids);
+  const backendAlive = state.backendPid ? isGroupAlive(state.backendPid, state.backendGroupPids) : true;
+  const frontendAlive = state.frontendPid ? isGroupAlive(state.frontendPid, state.frontendGroupPids) : true;
   let liveStatus = null;
   if (proxyAlive) {
     try {
@@ -609,7 +814,7 @@ export async function cmdStatus(args = []) {
         frontendAlive,
         browsers: (state.drivers ?? []).map((d) => ({
           slot: d.id,
-          alive: isPidAlive(d.pid),
+          alive: isGroupAlive(d.pid, d.groupPids),
           script: d.script,
           viewport: d.viewport,
         })),
