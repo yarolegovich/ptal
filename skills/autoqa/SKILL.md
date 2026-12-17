@@ -355,14 +355,30 @@ not completion.
 
 ### report
 
-Inputs: `findings.jsonl`, `.autoqa/decisions.jsonl`, and `timeline.jsonl` on a
-qa pass.
+Inputs: `findings.jsonl`, `.autoqa/decisions.jsonl`, `filtered.jsonl` when it
+exists, and `timeline.jsonl` on a qa pass.
 Outputs: `<runDir>/report.md` and `<runDir>/report.html`.
 
-The main report lists accepted findings and points at evidence files. Put
-rejected, deferred, and previously decided items in an audit trail, with the
-reason. `report.html` is a single self-contained file that can be opened
-offline. On a qa pass, use the finding sections of the autoqa-cuj
+Run:
+
+```bash
+npx autoqa report --run-dir <runDir>
+```
+
+When `findings.jsonl` holds schema findings, the command writes both files and
+does not append ledger lines. `report.html` is a single self-contained file
+that opens offline in a browser. Its main table is sortable and filterable,
+with columns for severity, title, what happened, why it matters, fix, risks,
+and decision. A contested finding shows a contested badge. Expanding a row
+shows the repro steps, the screenshot strip (with a lightbox), netlog and log
+excerpts, the scenario context, the advocate's case, and the judge's
+rationale. Rows link to evidence files. Every finding includes what happened,
+why it matters, the fix, and the risks.
+
+The main table lists accepted findings, contested findings, and findings still
+pending a verdict. Put rejected items (with the reason), deferred-to-human
+items, and previously decided items in their own sections. Filtered-out items
+stay in an appendix. On a qa pass, use the finding sections of the autoqa-cuj
 [triage rubric](../autoqa-cuj/references/triage-rubric.md) for severity and
 evidence, after adjudication rather than instead of it. Mark `complete`.
 

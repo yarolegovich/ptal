@@ -2,9 +2,9 @@
  * Resumable QA and design-review workflow.
  *
  * Phase order and the artifact contract live here. Journey generation, ledger
- * commands, the advocate prompt, the judge rubric, and report rendering are
- * later phases that should call into this order. Finding schema validation
- * lives in src/findings.mjs.
+ * commands, the advocate prompt, and the judge rubric are later phases that
+ * should call into this order. Finding schema validation lives in
+ * src/findings.mjs. The findings report lives in src/findings-report.mjs.
  */
 
 import fs from 'node:fs';
@@ -242,7 +242,7 @@ export const PHASES = [
   {
     id: 'report',
     title: 'Write the report',
-    summary: 'Write report.md and report.html. The main body lists accepted findings only.',
+    summary: 'Write report.md and a self-contained report.html. The main table lists actionable findings; rejected, deferred, and previously decided stay in their own sections.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,
