@@ -32,7 +32,15 @@ screens, with how often it was captured.
 4. `.autoqa/by-design.md` when it exists, and `.autoqa/brand-rubric.md` when
    it exists.
 
-If those files are missing:
+`autoqa capture` writes this bundle without QA testers. It crawls or replays scenarios across viewports, light/dark, and font scales, and records empty, loading, and error states with the fault presets.
+
+If those files are missing, run:
+
+```bash
+npx autoqa capture --run-dir <runDir>
+```
+
+When screenshots already exist, rebuild the bundle and the graph, then the structural pass:
 
 ```bash
 npx autoqa dedup --run-dir <runDir>

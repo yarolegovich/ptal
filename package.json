@@ -23,6 +23,7 @@
     "./driver": "./src/driver.mjs",
     "./dedup": "./src/dedup.mjs",
     "./discover": "./src/discover.mjs",
+    "./capture": "./src/capture.mjs",
     "./workflow": "./src/workflow.mjs",
     "./graph": "./src/graph.mjs",
     "./budget": "./src/budget.mjs",

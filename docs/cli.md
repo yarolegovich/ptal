@@ -10,6 +10,7 @@ Requires **Node.js >= 22**.
 |---|---|
 | `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}` |
 | `autoqa discover [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>] [--depth N] [--max-pages N]` | Read the README, router definitions, and API schema, then breadth-first crawl from `/` using inspect. Writes `.autoqa/app-model.md` (screens, entities, roles, permissions, key states) and `<runDir>/app-model.md` when `--run-dir` is set. Sends GET only. Scaffolds `.autoqa/brand-rubric.md` when it is missing. |
+| `autoqa capture [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>] [--scenarios <path>] [--viewports <list>] [--themes light,dark] [--font-scales 1,1.25] [--states ready,empty,loading,error] [--depth N] [--max-pages N]` | Design sweep without QA testers. Crawls from `/`, or replays `open` and GET `click` steps from a scenario file. Covers viewports, light/dark, and font scales. Empty, loading, and error states use the fault presets `offline`, `slow`, and `html-502`. Sends GET only. Writes `shots/`, a deduplicated `design-review-shots/` bundle, and `nav-graph.json`. |
 | `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. In direct mode, checks the deployed URL, the fault-control port, and the driver ports. |
 | `autoqa start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild] [--quick\|--deep]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). Pass `--run-dir` from `autoqa workflow open` so the run folder keeps the artifact contract. `--quick` uses the 3 minute (180000 ms) budget. **Do not run writes against production.** |
 | `autoqa status [--config <path>]` | Inspect process health, active slots, and live `/_autoqa/status` |
@@ -29,6 +30,15 @@ Requires **Node.js >= 22**.
 | `autoqa workflow` | Show the run-folder artifact contract (`app-model.md` through `report.md` / `report.html`) and the append-only `.autoqa/decisions.jsonl` ledger. Subcommands below resume `/autoqa qa` or `/autoqa design`. The advocate and the judge are separate subagents. |
 | `autoqa budget [show\|plan\|summary]` | Resolve the quick or deep run budget. Caps are max subagents, screenshots per slot, wall-clock time, an advocate severity threshold, and advocate calls per run. `summary` writes `durationMs`, `screenshotCount`, and `findingCount`. |
 | `autoqa help`, `autoqa --version` | Print help, or the package version. |
+
+### `autoqa capture`
+
+```text
+autoqa capture [--config <path>] [--run-dir <path>] [--url <url>]
+autoqa capture --scenarios <file> [--run-dir <path>]
+```
+
+Default matrix: `iphone-15` and `desktop-1440`, `light` and `dark`, font scales `1` and `1.25` (16px and 20px). States: `ready` (`off`), `empty` (`offline`), `loading` (`slow`), `error` (`html-502`). Crawl edges are the GET link that first reached each page. `--scenarios` replays that file instead, and refuses `fill`, `submit`, and other writes.
 
 ### `autoqa workflow`
 
