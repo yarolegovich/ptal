@@ -4,7 +4,9 @@
  *
  * harness.mjs starts one driver per slot and writes that slot's token-scoped
  * command script (`<run>/slots/<slot>/drive`). Each agent only gets its own
- * script and token, preventing cross-slot interference.
+ * script and token, preventing cross-slot interference. With `--run-dir`,
+ * actions, network responses, and console errors are appended to
+ * `<run>/slots/<slot>/trace.jsonl` for `autoqa timeline`.
  *
  *   node src/driver.mjs serve --slot <id> --origin <url> --port <n> --token <t> \
  *     --shots <dir> [--viewport iphone-15] [--locale en-US] [--color-scheme light] \
@@ -56,6 +58,7 @@ import { assertScreenshotAllowed } from './budget.mjs';
 import { FindingValidationError, appendFinding, parseFindingJson } from './findings.mjs';
 import { createNavigationTracker } from './graph.mjs';
 import { isProxyApiPath } from './proxy.mjs';
+import { appendSlotTrace } from './timeline.mjs';
 
 const NON_API_RESOURCE_TYPES = new Set([
   'document',
@@ -1204,16 +1207,90 @@ export async function startDriverServer(args, options = {}) {
   const requestStartTimes = new WeakMap();
   const pendingNetwork = new Set();
   let lastAction = null;
+  let traceSeq = 0;
   const navigation = createNavigationTracker();
   const rememberAction = (entry) => {
     lastAction = entry;
     navigation.note(entry);
   };
 
+  function reserveTraceSeq() {
+    if (!runDir) return null;
+    traceSeq += 1;
+    return traceSeq;
+  }
+
+  function slotTrace(event) {
+    if (!runDir) return;
+    const seq = Number.isInteger(event.seq) ? event.seq : reserveTraceSeq();
+    appendSlotTrace(runDir, slot, { ...event, seq });
+  }
+
+  function currentUrl() {
+    try {
+      return page.url();
+    } catch {
+      return '';
+    }
+  }
+
+  function traceRequest(record) {
+    slotTrace({
+      ts: record.ts,
+      kind: 'request',
+      source: 'netlog',
+      id: record.id,
+      method: record.method,
+      url: record.url,
+      status: record.status,
+      durationMs: record.durationMs,
+      injected: record.injected,
+      faultReason: record.faultReason,
+      errorPreview: record.errorPreview,
+    });
+  }
+
+  function traceAction({ seq, action, args, ok, startedAt, urlBefore, result }) {
+    slotTrace({
+      seq,
+      ts: new Date(startedAt).toISOString(),
+      kind: 'action',
+      source: 'driver',
+      action,
+      args: Array.isArray(args) ? args : [],
+      ok: Boolean(ok),
+      durationMs: Math.max(0, Date.now() - startedAt),
+      urlBefore: urlBefore || '',
+      url: currentUrl(),
+    });
+    if (!ok || action !== 'note' || typeof result !== 'string') return;
+    try {
+      const finding = JSON.parse(result);
+      if (!finding || typeof finding.id !== 'string') return;
+      slotTrace({
+        kind: 'finding',
+        source: 'finding',
+        id: finding.id,
+        category: finding.category ?? null,
+        severity: finding.severity ?? null,
+        status: finding.status || 'candidate',
+      });
+    } catch {
+      // note can fail before it returns a finding object.
+    }
+  }
+
   page.on('console', (msg) => {
-    if (msg.type() === 'error') errorLog.push(`console: ${msg.text()}`);
+    if (msg.type() !== 'error') return;
+    const message = `console: ${msg.text()}`;
+    errorLog.push(message);
+    slotTrace({ kind: 'console', source: 'console', message });
   });
-  page.on('pageerror', (err) => errorLog.push(`page error: ${err.message}`));
+  page.on('pageerror', (err) => {
+    const message = `page error: ${err.message}`;
+    errorLog.push(message);
+    slotTrace({ kind: 'console', source: 'console', message });
+  });
   page.on('request', (req) => {
     requestStartTimes.set(req, Date.now());
   });
@@ -1267,7 +1344,7 @@ export async function startDriverServer(args, options = {}) {
     } else if (isWrite && status >= 200 && status < 300) {
       json = await readWriteJson(res, headers);
     }
-    netlog.push({
+    traceRequest(netlog.push({
       method,
       url: res.url(),
       status,
@@ -1276,7 +1353,7 @@ export async function startDriverServer(args, options = {}) {
       faultReason,
       errorPreview,
       json,
-    });
+    }));
   }
 
   page.on('response', (res) => {
@@ -1287,7 +1364,7 @@ export async function startDriverServer(args, options = {}) {
     const durationMs = Math.max(0, Date.now() - started);
     const errText = req.failure()?.errorText || 'request failed';
     errorLog.push(`failed ${req.method()} ${req.url()}: ${errText}`);
-    netlog.push({
+    traceRequest(netlog.push({
       method: req.method(),
       url: req.url(),
       status: 0,
@@ -1295,7 +1372,7 @@ export async function startDriverServer(args, options = {}) {
       injected: false,
       faultReason: null,
       errorPreview: errText,
-    });
+    }));
   });
 
   const pick = async (loc, flags) => {
@@ -1678,13 +1755,37 @@ export async function startDriverServer(args, options = {}) {
       const entries = [];
       for (const argv of steps) {
         const step = parseCommand(argv);
+        const stepStarted = Date.now();
+        const stepSeq = reserveTraceSeq();
+        let stepUrlBefore = '';
+        try {
+          stepUrlBefore = page.url();
+        } catch {
+          stepUrlBefore = '';
+        }
         if (step.action === 'batch') {
           entries.push({ ok: false, command: argv, error: 'batch cannot contain nested batch' });
+          traceAction({
+            seq: stepSeq,
+            action: step.action,
+            args: argv.slice(1),
+            ok: false,
+            startedAt: stepStarted,
+            urlBefore: stepUrlBefore,
+          });
           break;
         }
         const stepFn = commands[step.action];
         if (!stepFn) {
           entries.push({ ok: false, command: argv, error: `unknown command "${step.action}"` });
+          traceAction({
+            seq: stepSeq,
+            action: step.action,
+            args: argv.slice(1),
+            ok: false,
+            startedAt: stepStarted,
+            urlBefore: stepUrlBefore,
+          });
           break;
         }
         try {
@@ -1698,6 +1799,15 @@ export async function startDriverServer(args, options = {}) {
               ok: true,
             });
           }
+          traceAction({
+            seq: stepSeq,
+            action: step.action,
+            args: argv.slice(1),
+            ok: true,
+            startedAt: stepStarted,
+            urlBefore: stepUrlBefore,
+            result,
+          });
           console.log(`[${new Date().toISOString()}] batch:${step.action} ok`);
         } catch (err) {
           const message = String(err?.message || err);
@@ -1707,6 +1817,14 @@ export async function startDriverServer(args, options = {}) {
             args: argv.slice(1),
             ts: new Date().toISOString(),
             ok: false,
+          });
+          traceAction({
+            seq: stepSeq,
+            action: step.action,
+            args: argv.slice(1),
+            ok: false,
+            startedAt: stepStarted,
+            urlBefore: stepUrlBefore,
           });
           console.log(`[${new Date().toISOString()}] batch:${step.action} failed: ${message.split('\n')[0]}`);
           break;
@@ -1764,6 +1882,15 @@ export async function startDriverServer(args, options = {}) {
         }
         const fn = commands[cmd.action];
         if (!fn) return reply(400, { ok: false, error: `unknown command "${cmd.action}"` });
+        const startedAt = Date.now();
+        const actionSeq = cmd.action === 'batch' ? null : reserveTraceSeq();
+        let urlBefore = '';
+        try {
+          urlBefore = page.url();
+        } catch {
+          urlBefore = '';
+        }
+        const actionArgs = parsed.argv?.slice(1) ?? [];
         try {
           const result = await fn(cmd);
           if (
@@ -1774,9 +1901,20 @@ export async function startDriverServer(args, options = {}) {
           ) {
             rememberAction({
               action: cmd.action,
-              args: parsed.argv?.slice(1) ?? [],
+              args: actionArgs,
               ts: new Date().toISOString(),
               ok: true,
+            });
+          }
+          if (cmd.action !== 'batch') {
+            traceAction({
+              seq: actionSeq,
+              action: cmd.action,
+              args: actionArgs,
+              ok: true,
+              startedAt,
+              urlBefore,
+              result,
             });
           }
           console.log(`[${new Date().toISOString()}] ${cmd.action} ok`);
@@ -1785,9 +1923,17 @@ export async function startDriverServer(args, options = {}) {
           if (cmd.action !== 'batch') {
             rememberAction({
               action: cmd.action,
-              args: parsed.argv?.slice(1) ?? [],
+              args: actionArgs,
               ts: new Date().toISOString(),
               ok: false,
+            });
+            traceAction({
+              seq: actionSeq,
+              action: cmd.action,
+              args: actionArgs,
+              ok: false,
+              startedAt,
+              urlBefore,
             });
           }
           const rawMessage = String(err?.message || err);

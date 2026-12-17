@@ -158,7 +158,7 @@ export const PHASES = [
   {
     id: 'timeline',
     title: 'Record the run timeline',
-    summary: 'Append ordered slot, fault, and finding events to timeline.jsonl.',
+    summary: 'Run autoqa timeline, then autoqa timeline analyze. Analyze appends candidate findings only and does not verdict them.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,

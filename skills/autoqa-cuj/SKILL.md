@@ -194,8 +194,10 @@ schema. Free prose is rejected. Also return screenshot paths, sidecar audit
 warnings, `netlog` lines, `errors --all`, and backend log refs. The
 orchestrator then runs the screenshot verifier, which walks those screenshots
 in scenario order and appends more candidates. It does not adjudicate. The
-orchestrator records `timeline.jsonl`, then runs merge-filter, ledger-match,
-the solution advocate, and the judge.
+orchestrator runs `npx autoqa timeline` and `npx autoqa timeline analyze`
+to record `timeline.jsonl` and append candidate UX findings. Those candidates
+are not a verdict. It then runs merge-filter, ledger-match, the solution
+advocate, and the judge.
 
 Use [triage-rubric.md](./references/triage-rubric.md) and `.autoqa/by-design.md`
 as the evidence checklist for what testers must attach. Filtering,

@@ -9,6 +9,7 @@ import { cmdCapture } from '../src/capture.mjs';
 import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import { cmdFinding } from '../src/findings.mjs';
+import { cmdTimeline } from '../src/timeline.mjs';
 import { cmdVerify } from '../src/verify.mjs';
 import {
   cmdDedup,
@@ -114,6 +115,16 @@ Commands:
       (content, data from other users, error states). Append candidate findings
       with screenshot evidence. Does not write the decision ledger.
 
+  timeline [--run-dir <dir>] [--slot <id>] [--json]
+      Merge driver actions, netlog, console errors, the server log, and faults into
+      one time-ordered stream. Writes <runDir>/timeline.jsonl.
+      --slot prints that slot; server lines that name no slot stay.
+
+  timeline analyze [--run-dir <dir>] [--slot <id>] [--json]
+      Append candidate findings for slow actions (more than 1s with no feedback),
+      silent failures, retry storms, real backend errors (not injected), and
+      surprising redirects. Candidates only; this pass does not verdict.
+
   report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]
       Judge the run against .autoqa/review.json. Writes report.md and report.html.
       Appends new verdicts to .autoqa/decisions.jsonl. --expect-no-new fails when a
@@ -185,6 +196,9 @@ try {
       break;
     case 'verify':
       await cmdVerify(rest);
+      break;
+    case 'timeline':
+      await cmdTimeline(rest);
       break;
     case 'report':
       await cmdReport(rest);
