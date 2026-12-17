@@ -17,28 +17,31 @@ Requires **Node.js >= 22**.
 ```bash
 # 1. Install dependencies & Chromium
 npm install
-npx playwright install chromium
+npx playwright install --with-deps chromium
 
 # 2. Initialize autoqa.config.mjs and .autoqa/ templates in your project
 npx autoqa init
 
-# 3. Start the multi-origin proxy cluster & per-slot browsers
+# 3. Preflight Node, Chromium + system libraries, ports, config, servers, and docs
+npx autoqa doctor
+
+# 4. Start the multi-origin proxy cluster & per-slot browsers
 npx autoqa start
 
-# 4. Drive an isolated slot from any shell or agent
+# 5. Drive an isolated slot from any shell or agent
 /tmp/autoqa-<app>/current/slots/user-primary/drive open /
 /tmp/autoqa-<app>/current/slots/user-primary/drive fill @1 "ada@example.com"
 /tmp/autoqa-<app>/current/slots/user-primary/drive click @2
 /tmp/autoqa-<app>/current/slots/user-primary/drive batch '[["open","/"],["fill","@1","ada@example.com"],["click","@2"]]'
 /tmp/autoqa-<app>/current/slots/user-primary/drive shot 01-home
 
-# 5. Live-switch network faults on chaos slots (no browser restart)
+# 6. Live-switch network faults on chaos slots (no browser restart)
 npx autoqa faults write-500
 npx autoqa faults fail-next POST /api/orders html-502
 npx autoqa faults offline
 npx autoqa faults off
 
-# 6. Inspect backend + fault logs, deduplicate screenshots, and stop
+# 7. Inspect backend + fault logs, deduplicate screenshots, and stop
 npx autoqa logs --errors --tail 100
 npx autoqa dedup
 npx autoqa stop
@@ -71,7 +74,8 @@ flowchart LR
 | Command | Description |
 |---|---|
 | `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md}` |
-| `autoqa start [--config <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Start backend/frontend (or attach), multi-origin proxy cluster, optional seed hook, and per-slot browsers |
+| `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. |
+| `autoqa start [--config <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Start backend/frontend (or attach), multi-origin proxy cluster, optional seed hook, and per-slot browsers. Runs `doctor` first. |
 | `autoqa status` | Inspect process health, active slots, and live `/_autoqa/status` |
 | `autoqa faults <preset>` | Live-switch fault preset: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom` |
 | `autoqa faults fail-next <METHOD\|*> <PATH\|*> <STATUS\|drop\|hang\|html-502\|delay> [--count N]` | Queue a deterministic one-shot fault rule (takes priority even when preset is `off`) |

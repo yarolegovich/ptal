@@ -105,7 +105,7 @@ A code audit showed that **~85% of the browser driver and fault proxy was alread
 |---|---|---|
 | **Browser Driver + Layout Auditor** | `src/driver.mjs` — 100% app-agnostic | Viewport / locale / theme matrix in `autoqa.config.mjs` |
 | **Multi-Origin Proxy + Fault Engine** | `src/proxy.mjs` — route prefixes, auth paths, write methods, error envelope, bootstrapStorage all configurable | `apiPrefixes`, `authPaths`, `writeMethods`, `bootstrapStorage` |
-| **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `bin/autoqa.mjs` (`init`, `start`, `status`, `faults`, `logs`, `dedup`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path) |
+| **Orchestrator, Lifecycle & Manifest** | `src/harness.mjs` + `bin/autoqa.mjs` (`init`, `doctor`, `start`, `status`, `faults`, `logs`, `dedup`, `stop`) | `target` build/start adapter (command, URL, healthcheck, log path) |
 | **Screenshot Dedup & Report Pipeline** | `src/dedup.mjs` — exact + perceptual dedup, `INDEX.md`, sidecar telemetry | `by-design.md` (intentional behaviors & exclusions), brand rubric |
 | **Personas, Seeding & AI Mocking** | Pluggable interfaces (`slots`, optional `seed(ctx)` hook) | `personas.mjs`, `seed.mjs`, `journeys.md`, optional recorded fixtures |
 | **Agent Skills (QA + Design Review)** | Ships **two** portable skills: `skills/autoqa-cuj` & `skills/autoqa-design-review` | Project-specific brand voice, safety rules & journey charters |

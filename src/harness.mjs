@@ -2,11 +2,12 @@
 /**
  * Generalized AutoQA orchestrator.
  *
- * Loads `autoqa.config.mjs`, manages optional backend & frontend startup (or
- * attaches to already-running URLs), runs optional persona seeding, launches
- * the multi-origin fault-injection proxy cluster, starts isolated per-slot
- * Playwright browser drivers, and provides status, live fault switching, log
- * inspection, screenshot deduplication, and clean teardown.
+ * Loads `autoqa.config.mjs`, runs `doctor` preflight, manages optional backend
+ * & frontend startup (or attaches to already-running URLs), runs optional
+ * persona seeding, launches the multi-origin fault-injection proxy cluster,
+ * starts isolated per-slot Playwright browser drivers, and provides status,
+ * live fault switching, log inspection, screenshot deduplication, and clean
+ * teardown.
  */
 
 import { execSync, spawn } from 'node:child_process';
@@ -15,8 +16,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { loadConfig, resolveSeedFn, resolveSlots } from './config.mjs';
+import { loadConfig, resolveSeedFn } from './config.mjs';
 import { curateScreenshots } from './dedup.mjs';
+import { formatDoctorReport, runDoctor } from './doctor.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DRIVER_PATH = path.join(__dirname, 'driver.mjs');
@@ -327,25 +329,49 @@ Design Review agents filter them out instead of filing false positives.
   for (const p of skipped) console.log(`  skipped (exists): ${p}`);
 }
 
-export async function cmdStart(args = []) {
+export async function cmdStart(args = [], hooks = {}) {
   const configPathArg = getArg(args, '--config', '');
-  const config = await loadConfig(configPathArg || undefined);
+  const withBrowsers = !hasFlag(args, '--no-browsers');
+
+  // Release ports held by a previous run before doctor checks that they are free.
+  try {
+    const existing = await loadConfig(configPathArg || undefined);
+    const previousState = path.join(existing.workDir, 'state.json');
+    if (stopRunning(previousState)) {
+      console.log('[autoqa] stopped previous running instance');
+    }
+  } catch {
+    // Doctor reports an invalid or missing config below.
+  }
+
+  const report = await runDoctor({
+    configPath: configPathArg || undefined,
+    withBrowsers,
+    launchChromium: hooks.launchChromium,
+    nodeVersion: hooks.nodeVersion,
+    nodeRange: hooks.nodeRange,
+    probePort: hooks.probePort,
+    fetchImpl: hooks.fetchImpl,
+    probeTimeoutMs: hooks.probeTimeoutMs,
+  });
+  console.log(formatDoctorReport(report));
+  if (!report.ok) {
+    throw new Error('preflight checks failed');
+  }
+
+  const config = report.config;
+  const slots = report.slots;
   const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'autoqa.config.mjs');
 
   const faultPreset = getArg(args, '--fault-preset', 'flaky');
   const viewport = getArg(args, '--viewport', config.driver.viewport);
   const locale = getArg(args, '--locale', config.driver.locale);
   const colorScheme = getArg(args, '--color-scheme', config.driver.colorScheme);
-  const withBrowsers = !hasFlag(args, '--no-browsers');
   const skipSeed = hasFlag(args, '--skip-seed');
   const rebuild = hasFlag(args, '--rebuild');
 
   fs.mkdirSync(config.workDir, { recursive: true });
   const stateFile = path.join(config.workDir, 'state.json');
-
-  if (stopRunning(stateFile)) {
-    console.log('[autoqa] stopped previous running instance');
-  }
 
   const runId = new Date().toISOString().replace(/[:.]/g, '-');
   const runDir = path.resolve(getArg(args, '--run-dir', path.join(config.workDir, `run-${runId}`)));
@@ -418,8 +444,7 @@ export async function cmdStart(args = []) {
     }
   }
 
-  // 3. Resolve slots & run optional seed hook.
-  const slots = await resolveSlots(config);
+  // 3. Run optional seed hook. Slots were resolved during preflight.
   let seedSummary = null;
   const seedFn = await resolveSeedFn(config);
   if (seedFn && !skipSeed) {
