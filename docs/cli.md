@@ -22,9 +22,10 @@ Requires **Node.js >= 22**.
 | `autoqa graph [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate, then write `design-review-shots/nav-graph.json`. Edges are labelled with the transition action and its frequency. Entry points and dead ends are flagged. |
 | `autoqa design-review [--run-dir <path>] [--out <dir>] [--threshold 0.98] [--check] [--file <path>]` | Review each screen and each graph edge. Writes `design-findings.json` (`tier` `tactical` or `radical`, each with `direction`) and a one-page `design-assessment.md`. Radical items go through the solution advocate. A taste-only dispute defaults to `defer-human`. `--check` validates an existing file against `nav-graph.json`. |
 | `autoqa finding add [--run-dir <dir>] [--slot <id>] [--json <object>]` | Append one candidate to `<runDir>/findings.jsonl`. Invalid findings are rejected and not written. Schema: `skills/autoqa/references/findings-schema.md`. |
+| `autoqa verify [--run-dir <dir>] [--scenarios <file>] [--json]` | Check each scenario's screenshots in order against the expected state (content, data from other users, error states). Append candidate findings with screenshot evidence. Does not write the decision ledger. |
 | `autoqa report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]` | Judge the run against `.autoqa/review.json`, write `report.md` and `report.html`, and append new verdicts to `.autoqa/decisions.jsonl`. `--expect-no-new` fails when a second run raises anything already decided. |
 | `autoqa stop [--config <path>]` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
-| `autoqa skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the `autoqa`, `autoqa-cuj`, and `autoqa-design-review` skills into `.claude/skills` and `.agents/skills` (both, unless `--target` is set). Re-running refreshes those skills and leaves any other skills in place. |
+| `autoqa skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the `autoqa`, `autoqa-cuj`, `autoqa-verify`, and `autoqa-design-review` skills into `.claude/skills` and `.agents/skills` (both, unless `--target` is set). Re-running refreshes those skills and leaves any other skills in place. |
 | `autoqa workflow` | Show the run-folder artifact contract (`app-model.md` through `report.md` / `report.html`) and the append-only `.autoqa/decisions.jsonl` ledger. Subcommands below resume `/autoqa qa` or `/autoqa design`. The advocate and the judge are separate subagents. |
 | `autoqa budget [show\|plan\|summary]` | Resolve the quick or deep run budget. Caps are max subagents, screenshots per slot, wall-clock time, an advocate severity threshold, and advocate calls per run. `summary` writes `durationMs`, `screenshotCount`, and `findingCount`. |
 | `autoqa help`, `autoqa --version` | Print help, or the package version. |
@@ -41,7 +42,7 @@ autoqa workflow mark <phase> <pending|in-progress|complete|skipped> --mode qa|de
       [--config <path>] [--dir <path>] [--run-dir <path>] [--note <text>]
 ```
 
-`qa` runs understand → scenarios → execute → findings → timeline → merge-filter → ledger-match → advocate → adjudicate → report.
+`qa` runs understand → scenarios → execute → verify → findings → timeline → merge-filter → ledger-match → advocate → adjudicate → report.
 
 `design` runs understand → capture → findings → merge-filter → ledger-match → advocate → adjudicate → report.
 
@@ -61,7 +62,7 @@ Pass the printed run directory to `autoqa start --run-dir`. A qa pass does not m
 | `batch [json] [--json]` | Run many commands in one round trip. Pass a JSON list, or pipe JSON / one command per line on stdin |
 | `press <key>` / `scroll [dy]` / `back` / `reload` | Keyboard, nested-scroll-container-aware scrolling, and navigation |
 | `wait <ms> \| --text <t> \| --gone <t> \| --idle` | Bounded wait primitives |
-| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings, `prevShot`, and the transition action). `activeFaultPreset` and `pendingFailNextRules` are set only on fault-injected slots. Refuses when the slot's screenshot cap is already used or the run deadline has passed. |
+| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings, `prevShot`, and the transition action). A successful write stores a capped JSON body on `recentNetwork[].json`. `activeFaultPreset` and `pendingFailNextRules` are set only on fault-injected slots. Refuses when the slot's screenshot cap is already used or the run deadline has passed. |
 | `audit` | Run the passive DOM layout and chaos auditor on the current view |
 | `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-AutoQA-Fault` attribution, and capped error preview |
 | `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |

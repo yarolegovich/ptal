@@ -1,7 +1,8 @@
 # Findings schema
 
 `findings.jsonl` in the run directory is one JSON object per line. Testers append
-a candidate with `drive note --json` or `autoqa finding add`. Free prose is
+a candidate with `drive note --json` or `autoqa finding add`. The screenshot
+verifier appends candidates for screenshot mismatches the same way. Free prose is
 rejected and is not written. An invalid object is rejected with an error that
 names the bad field, and the file is left unchanged.
 

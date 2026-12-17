@@ -28,7 +28,8 @@
     "./budget": "./src/budget.mjs",
     "./report": "./src/report.mjs",
     "./findings": "./src/findings.mjs",
-    "./design-review": "./src/design-review.mjs"
+    "./design-review": "./src/design-review.mjs",
+    "./verify": "./src/verify.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

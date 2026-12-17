@@ -17,7 +17,7 @@ export const SKILLS_HELP = `autoqa skills — install the bundled AutoQA agent s
 Usage:
   autoqa skills install [--target .claude/skills|.agents/skills] [--dir <path>]
 
-Copies the bundled skills (autoqa, autoqa-cuj, and autoqa-design-review) into
+Copies the bundled skills (autoqa, autoqa-cuj, autoqa-verify, and autoqa-design-review) into
 the project so agents can see them.
 
   --target <path>   .claude/skills (Claude Code) or .agents/skills (Agent Skills).

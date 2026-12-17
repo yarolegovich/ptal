@@ -31,6 +31,7 @@
  *                                      activeFaultPreset and pendingFailNextRules are set only
  *                                      for fault-injected slots; both are null on normal slots.
  *                                      alerts and visibleText are recorded for screenshot dedup.
+ *                                      A successful write stores a capped JSON body on recentNetwork.json.
  *                                      Refuses when --max-shots is already used or --deadline has passed.
  *   audit                              run DOM layout & chaos invariants audit on current view
  *   netlog [limit] [--errors] [--json] inspect recent HTTP requests (includes X-AutoQA-Fault flag)
@@ -72,6 +73,7 @@ const MAX_WAIT_MS = 15_000;
 const MAX_TEXT_CHARS = 12_000;
 const NETLOG_CAPACITY = 200;
 const ERROR_PREVIEW_CHARS = 300;
+const WRITE_JSON_CHARS = 2000;
 
 export const VIEWPORT_PRESETS = {
   'iphone-se': {
@@ -368,6 +370,17 @@ export function formatBatchReport(entries, elapsedMs, { json = false, planned } 
   return lines.join('\n');
 }
 
+function storedJson(value) {
+  if (value == null || typeof value !== 'object' || Array.isArray(value)) return null;
+  try {
+    const text = JSON.stringify(value);
+    if (!text || text.length > WRITE_JSON_CHARS) return null;
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 /** Bounded ring buffer of recent network requests with X-AutoQA-Fault attribution. */
 export function createNetlogBuffer(capacity = NETLOG_CAPACITY) {
   const entries = [];
@@ -387,6 +400,7 @@ export function createNetlogBuffer(capacity = NETLOG_CAPACITY) {
         errorPreview: entry.errorPreview
           ? String(entry.errorPreview).slice(0, ERROR_PREVIEW_CHARS)
           : null,
+        json: storedJson(entry.json),
       };
       entries.push(record);
       if (entries.length > capacity) entries.shift();
@@ -1188,6 +1202,7 @@ export async function startDriverServer(args, options = {}) {
   const errorLog = createErrorLog();
   const netlog = createNetlogBuffer();
   const requestStartTimes = new WeakMap();
+  const pendingNetwork = new Set();
   let lastAction = null;
   const navigation = createNavigationTracker();
   const rememberAction = (entry) => {
@@ -1202,14 +1217,43 @@ export async function startDriverServer(args, options = {}) {
   page.on('request', (req) => {
     requestStartTimes.set(req, Date.now());
   });
-  page.on('response', async (res) => {
+  function trackNetwork(job) {
+    const tracked = Promise.resolve(job).then(() => undefined, () => undefined);
+    pendingNetwork.add(tracked);
+    tracked.finally(() => pendingNetwork.delete(tracked));
+  }
+
+  async function settleNetwork() {
+    while (pendingNetwork.size > 0) {
+      await Promise.all([...pendingNetwork]);
+    }
+  }
+
+  async function readWriteJson(res, headers) {
+    const type = String(headers['content-type'] || '');
+    if (type && !type.includes('json') && !type.includes('text/plain')) return null;
+    try {
+      const raw = await res.text();
+      if (!raw || raw.length > WRITE_JSON_CHARS) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  async function recordResponse(res) {
     const req = res.request();
     const started = requestStartTimes.get(req) ?? Date.now();
     const durationMs = Math.max(0, Date.now() - started);
     const headers = res.headers();
     const faultReason = headers['x-autoqa-fault'] || null;
     const status = res.status();
+    const method = String(req.method() || 'GET').toUpperCase();
+    const isWrite = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
     let errorPreview = null;
+    let json = null;
     if (status >= 400) {
       try {
         errorPreview = (await res.text()).slice(0, ERROR_PREVIEW_CHARS);
@@ -1218,18 +1262,25 @@ export async function startDriverServer(args, options = {}) {
       }
       const tag = faultReason ? ` [injected:${faultReason}]` : '';
       errorLog.push(
-        `${status} ${req.method()} ${res.url()}${tag}${errorPreview ? ` :: ${errorPreview.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`,
+        `${status} ${method} ${res.url()}${tag}${errorPreview ? ` :: ${errorPreview.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`,
       );
+    } else if (isWrite && status >= 200 && status < 300) {
+      json = await readWriteJson(res, headers);
     }
     netlog.push({
-      method: req.method(),
+      method,
       url: res.url(),
       status,
       durationMs,
       injected: Boolean(faultReason),
       faultReason,
       errorPreview,
+      json,
     });
+  }
+
+  page.on('response', (res) => {
+    trackNetwork(recordResponse(res));
   });
   page.on('requestfailed', (req) => {
     const started = requestStartTimes.get(req) ?? Date.now();
@@ -1516,6 +1567,7 @@ export async function startDriverServer(args, options = {}) {
     },
 
     async shot({ words, flags }) {
+      await settleNetwork();
       assertScreenshotAllowed({ shotsDir, maxShots, deadline });
       const name = (words[0] || `shot-${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, '_').replace(/\.png$/, '');
       const file = path.join(shotsDir, `${name}.png`);
@@ -1565,6 +1617,7 @@ export async function startDriverServer(args, options = {}) {
     },
 
     async netlog({ words, flags }) {
+      await settleNetwork();
       const limit = Number(words[0]) || 20;
       const list = netlog.list({ limit, errorsOnly: Boolean(flags.errors) });
       if (flags.json) return JSON.stringify(list, null, 2);

@@ -74,6 +74,7 @@ test('CLI reference moved to docs/cli.md and the survey moved to docs/history', 
     'nav-graph.json',
     'autoqa skills install',
     'autoqa workflow',
+    'autoqa verify',
     'ledger-match',
     'drive',
   ]) {

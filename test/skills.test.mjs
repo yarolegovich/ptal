@@ -73,7 +73,7 @@ test('skills install copies every bundled skill and can target one directory', (
     );
 
     for (const target of ALLOWED_SKILL_TARGETS) {
-      for (const name of ['autoqa', 'autoqa-cuj', 'autoqa-design-review']) {
+      for (const name of ['autoqa', 'autoqa-cuj', 'autoqa-design-review', 'autoqa-verify']) {
         const dest = path.join(project, target, name, 'SKILL.md');
         const src = path.join(repoRoot, 'skills', name, 'SKILL.md');
         assert.equal(fs.readFileSync(dest, 'utf8'), fs.readFileSync(src, 'utf8'));
@@ -107,10 +107,11 @@ test('CLI skills install defaults to both targets and honors --target and --dir'
   try {
     const both = runCli(['skills', 'install', '--dir', project], repoRoot);
     assert.equal(both.status, 0, both.stderr);
-    assert.match(both.stdout, /installed 3 skills into \.claude\/skills/);
+    assert.match(both.stdout, /installed 4 skills into \.claude\/skills/);
     assert.match(both.stdout, /\.claude\/skills\/autoqa$/m);
     assert.match(both.stdout, /\.claude\/skills\/autoqa-cuj/);
-    assert.match(both.stdout, /installed 3 skills into \.agents\/skills/);
+    assert.match(both.stdout, /installed 4 skills into \.agents\/skills/);
+    assert.match(both.stdout, /\.agents\/skills\/autoqa-verify/);
     assert.match(both.stdout, /\.agents\/skills\/autoqa-design-review/);
 
     const only = tempProject();
@@ -172,7 +173,7 @@ test('Claude Code plugin manifest bundles the packaged skills', () => {
   const skills = listBundledSkills(path.join(repoRoot, 'skills'));
   assert.deepEqual(
     skills.map((skill) => skill.name),
-    ['autoqa', 'autoqa-cuj', 'autoqa-design-review'],
+    ['autoqa', 'autoqa-cuj', 'autoqa-design-review', 'autoqa-verify'],
   );
   for (const skill of skills) {
     assert.equal(fs.existsSync(path.join(skill.path, 'SKILL.md')), true);
@@ -209,6 +210,8 @@ test('package metadata installs the CLI, library, skills, and plugin manifest', 
     'skills/autoqa-cuj/SKILL.md',
     'skills/autoqa-cuj/references/triage-rubric.md',
     'skills/autoqa-design-review/SKILL.md',
+    'skills/autoqa-verify/SKILL.md',
+    'src/verify.mjs',
     '.claude-plugin/plugin.json',
   ]) {
     assert.equal(files.includes(required), true, `tarball missing ${required}`);

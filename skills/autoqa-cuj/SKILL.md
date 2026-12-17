@@ -190,6 +190,8 @@ with `drive note --json`. If the orchestrator still needs to record one, it
 uses `npx autoqa finding add --run-dir <runDir> --json '<object>'` and the same
 schema. Free prose is rejected. Also return screenshot paths, sidecar audit
 warnings, `netlog` lines, `errors --all`, and backend log refs. The
+orchestrator then runs the screenshot verifier, which walks those screenshots
+in scenario order and appends more candidates. It does not adjudicate. The
 orchestrator records `timeline.jsonl`, then runs merge-filter, ledger-match,
 the solution advocate, and the judge.
 

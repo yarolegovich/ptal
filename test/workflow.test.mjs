@@ -142,6 +142,24 @@ test('resume walks qa and design in order and does not infer adjudication from a
   assert.equal(design.phases.find((phase) => phase.id === 'adjudicate').status, 'pending');
 });
 
+test('verify sits between execute and findings and is not part of design', () => {
+  const ctx = ctxFor(tempDir());
+  completeUntil('qa', ctx, 'verify');
+  const next = nextPhase('qa', ctx);
+  assert.equal(next.phase.id, 'verify');
+  assert.equal(next.phase.role, 'verifier');
+  assert.equal(next.phase.skill, 'autoqa-verify');
+  assert.equal(next.phase.separateSubagent, true);
+  assert.equal(next.phase.freshContext, true);
+  assert.equal(next.phase.writesFindings, true);
+  assert.equal(next.phase.completion, 'marker');
+  assert.equal(next.phase.writes.includes('decisions'), false);
+  assert.equal(phasesFor('design').some((phase) => phase.id === 'verify'), false);
+  assert.equal(nextPhase('design', ctx).phase.id, 'capture');
+  markPhase('verify', 'complete', { runDir: ctx.runDir, mode: 'qa' });
+  assert.equal(nextPhase('qa', ctx).phase.id, 'findings');
+});
+
 test('mark rejects a phase outside the mode, a bad status, and a corrupt marker', () => {
   const ctx = ctxFor(tempDir());
   assert.throws(
@@ -204,6 +222,7 @@ test('router skill and artifact reference match the workflow contract', () => {
   }
   for (const verdict of VERDICTS) assert.ok(skill.includes(verdict), verdict);
   assert.match(skill, /autoqa-cuj/);
+  assert.match(skill, /autoqa-verify/);
   assert.match(skill, /autoqa-design-review/);
 
   assert.match(cuj, /not the entry point/i);

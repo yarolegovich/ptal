@@ -8,6 +8,7 @@ import { cmdBudget } from '../src/budget.mjs';
 import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import { cmdFinding } from '../src/findings.mjs';
+import { cmdVerify } from '../src/verify.mjs';
 import {
   cmdDedup,
   cmdFaults,
@@ -89,6 +90,11 @@ Commands:
       the object on stdin. Invalid findings are rejected and not written. Free prose
       is rejected. Schema: skills/autoqa/references/findings-schema.md.
 
+  verify [--run-dir <dir>] [--scenarios <file>] [--json]
+      Check each scenario's screenshots in order against the expected state
+      (content, data from other users, error states). Append candidate findings
+      with screenshot evidence. Does not write the decision ledger.
+
   report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]
       Judge the run against .autoqa/review.json. Writes report.md and report.html.
       Appends new verdicts to .autoqa/decisions.jsonl. --expect-no-new fails when a
@@ -151,6 +157,9 @@ try {
       break;
     case 'finding':
       await cmdFinding(rest);
+      break;
+    case 'verify':
+      await cmdVerify(rest);
       break;
     case 'report':
       await cmdReport(rest);
