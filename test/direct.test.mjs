@@ -188,7 +188,10 @@ test('materializeStorageState resolves a file path and writes an object without 
 
 test('docs warn about running writes against production in direct mode', () => {
   const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
-  const architecture = fs.readFileSync(new URL('../docs/SURVEY-AND-ARCHITECTURE.md', import.meta.url), 'utf8');
+  const architecture = fs.readFileSync(
+    new URL('../docs/history/SURVEY-AND-ARCHITECTURE.md', import.meta.url),
+    'utf8',
+  );
   const skill = fs.readFileSync(new URL('../skills/autoqa-cuj/SKILL.md', import.meta.url), 'utf8');
   for (const text of [readme, architecture, skill]) {
     assert.match(text, /Do not run writes against production/);

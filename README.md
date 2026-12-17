@@ -1,16 +1,187 @@
 # AutoQA
 
-**Auto-QA & Principal Design Reviewer** — Multi-user isolated CUJ testing, live fault-injection proxy, automated DOM layout auditing, screenshot deduplication, and multi-agent QA / Design Review.
+AutoQA runs a multi-user QA pass or a principal design review against a real web app. Each slot gets its own browser and its own localhost origin, and those browsers share one backend. On a local app, a fault-injection proxy can fail that backend's API without restarting the page.
 
-`autoqa` runs multiple concurrent AI tester agents (or scripts) against **one real backend**, giving each slot its own isolated localhost origin (`127.0.0.1:8101..8199`) and its own token-scoped headless Chromium driver. Dedicated chaos slots sit behind a live fault-injection proxy so you can flip between `flaky`, `write-500`, `html-502`, `auth-401`, `hang`, `offline`, and deterministic `fail-next` rules **without restarting browsers or wiping client state**.
+## Run a QA pass / design review in your repo in 10 minutes
 
-A deployed site uses **direct mode**: set `target: { url: 'https://staging.example.com' }`. AutoQA does not start a proxy. Each slot is a separate Playwright context, and auth comes from that slot's `storageState`. **Do not run writes against production.**
+Install the package and skills, run `npx autoqa doctor`, then ask your agent for `/autoqa qa` (a functional and resilience pass) or `/autoqa design` (a design review).
 
-Every screenshot automatically captures a paired `.meta.json` sidecar with route, viewport, scroll container geometry, recent network calls (tagged with `X-AutoQA-Fault`), the previous shot, and the action that opened this screen, plus zero-token passive DOM layout audit warnings (`mid-word-wrap`, `small-tap-target`, `horizontal-overflow`, `fixed-bar-occlusion`, `offscreen-alert`). Dedup writes a `design-review-shots/` bundle + `INDEX.md`. `autoqa graph` turns those unique screens into `nav-graph.json`: action-labelled edges with frequency, entry points, and dead ends.
+```bash
+npm i -D github:yarolegovich/autoqa
+npx autoqa skills install
+npx autoqa doctor
+```
 
-> Read the full 8-agent usability survey and architecture blueprint in [docs/SURVEY-AND-ARCHITECTURE.md](./docs/SURVEY-AND-ARCHITECTURE.md).
+Requires **Node.js >= 22**. Doctor checks Node, Chromium, ports, `autoqa.config.mjs`, the Vite app and the API (or that `start` will launch them), and `.autoqa/journeys.md` plus `.autoqa/by-design.md`. A Vite app needs the config in [Integrate a Vite + API app](#vite-api) before those checks can pass. `npx autoqa init` writes the config and those files.
 
----
+When doctor prints `[autoqa] all checks passed`, start a round from the agent that can see the installed skills:
+
+```text
+/autoqa qa
+```
+
+The `autoqa` router runs the phases in order, starts the harness, and writes `report.html` in the run directory. Ask for `/autoqa design` when you want a screen review of the same app. The [artifact walkthrough](#artifact-walkthrough) is what that round leaves on disk. Command details are in [docs/cli.md](docs/cli.md).
+
+<a id="artifact-walkthrough"></a>
+## Artifact walkthrough
+
+A pass writes these files, in order. `npx autoqa workflow open` prints the run directory. Pass that path to `npx autoqa start --run-dir <runDir>` so the harness and the report share one folder. `/autoqa qa` and `/autoqa design` do this for you.
+
+| Order | File | Mode | What it contains |
+|---|---|---|---|
+| 1 | `app-model.md` | qa, design | What the product is, who it is for, the primary surfaces, and the trust boundaries |
+| 2 | `scenarios.md` | qa | Critical journeys, including one case where two actors interact |
+| 3 | `findings.jsonl` | qa, design | One JSON object per candidate line. Later phases update this file in place |
+| 4 | `timeline.jsonl` | qa | Slot actions, injected faults, and finding ids, in time order |
+| 5 | `report.md` | qa, design | Accepted findings in the body, and an audit trail for everything else |
+| 6 | `report.html` | qa, design | The same report as one file you can open offline, with the screenshots in the page |
+
+```text
+<runDir>/
+  app-model.md
+  scenarios.md
+  findings.jsonl
+  timeline.jsonl
+  report.md
+  report.html
+  shots/<slot>/01-settings.png
+  shots/<slot>/01-settings.meta.json
+  slots/<slot>/drive
+.autoqa/decisions.jsonl
+```
+
+`.autoqa/decisions.jsonl` is not inside the run directory. It lives in the repo and is still there for the next round. Each screenshot is a PNG plus a `.meta.json` sidecar (route, viewport, scroll, recent network, layout audit, `prevShot`, and the transition action that opened the screen). A design pass also runs `npx autoqa dedup`, which writes `design-review-shots/` and `INDEX.md` inside the run directory. `npx autoqa graph` deduplicates first, then writes `design-review-shots/nav-graph.json`: one node per unique screen, edges labelled with the transition action and its frequency, plus entry points and dead ends.
+
+`report.html` lists accepted findings with those screenshots. Rejected, deferred, and previously decided items sit in an audit trail with the reason. The pictures below are an example of that page (a made-up settings screen, so you can see the shape before your first run). The same page is [docs/samples/report.html](docs/samples/report.html).
+
+![Example report.html: an accepted finding and the screenshot it cites](docs/samples/report-findings.png)
+
+![Example report.html: the audit trail of previously decided, rejected, and deferred items](docs/samples/report-decisions.png)
+
+<a id="vite-api"></a>
+## Integrate a Vite + API app
+
+These steps are enough to point AutoQA at a Vite frontend and a separate API. Run them in the app repo.
+
+1. Scaffold the files doctor requires:
+
+```bash
+npx autoqa init
+```
+
+2. Replace the generated `autoqa.config.mjs` with this. `cmd` is what `autoqa start` launches. The URLs are what doctor and the proxy call. Change the script names if your `package.json` differs.
+
+```js
+export default {
+  name: 'my-app',
+  target: {
+    backend: {
+      cmd: 'npm run dev:api',
+      url: 'http://127.0.0.1:8080',
+      health: '/healthz',
+      logFile: 'server.log',
+    },
+    frontend: {
+      mode: 'proxy',
+      cmd: 'npm run dev',
+      url: 'http://127.0.0.1:5173',
+      health: '/',
+    },
+  },
+  proxy: {
+    // Paths the slot proxy forwards to the API. Everything else is the Vite app.
+    apiPrefixes: ['/api/'],
+    healthPaths: ['/healthz'],
+    // Sign-in routes. The auth-401 preset leaves these alone; write-500 does not fail them.
+    authPaths: ['/api/auth'],
+    writeMethods: ['POST', 'PUT', 'PATCH', 'DELETE'],
+    // Make injected faults use your API's error JSON.
+    errorEnvelope: (status, code, message) => ({ error: { code, message } }),
+    bootstrapStorage: {
+      // Uncomment when the client reads its API origin from localStorage.
+      // Keys are written only when missing. {{slot.origin}} is http://127.0.0.1:<slot port>.
+      // 'app.apiBaseUrl': '{{slot.origin}}',
+    },
+  },
+  driver: {
+    viewport: 'iphone-15',
+    locale: 'en-US',
+    colorScheme: 'light',
+    autoAuditOnShot: true,
+    dedupThreshold: 0.98,
+  },
+  slots: './.autoqa/personas.mjs',
+  docs: {
+    journeys: './.autoqa/journeys.md',
+    byDesign: './.autoqa/by-design.md',
+  },
+};
+```
+
+3. Bind Vite to the URL in `frontend.url`:
+
+```js
+// vite.config.js
+import { defineConfig } from 'vite';
+
+export default defineConfig({
+  server: {
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true,
+  },
+});
+```
+
+4. Call the API on the page's own origin. The browser opens a slot such as `http://127.0.0.1:8101`, and that origin's proxy forwards `/api/` to `http://127.0.0.1:8080`.
+
+```js
+export function api(path, options) {
+  return fetch(path, { credentials: 'same-origin', ...options });
+}
+
+await api('/api/items');
+```
+
+If the client today uses `VITE_API_URL`, leave that variable empty during an AutoQA run so `fetch(\`${import.meta.env.VITE_API_URL}/api/items\`)` stays on the slot origin. A client that calls `http://127.0.0.1:8080` talks to the API directly, so slot isolation and fault injection do not apply to those requests.
+
+The proxy sets `Host` to the API host and forwards the browser's `Origin` (the slot). If the API checks `Origin`, allow the slot origins from `.autoqa/personas.mjs` (`http://127.0.0.1:8101`, `http://127.0.0.1:8102`, and `http://127.0.0.1:8199` in the scaffold). Store session cookies without a `Domain` attribute so they stick to the slot host. The proxy forwards the `Cookie` header.
+
+5. Make the API listen on `127.0.0.1:8080` and return a 2xx from `/healthz` (or set `backend.health` to a path that does). `healthPaths` are extra paths the slot proxy sends to the API instead of Vite. Keep frontend routes out of that list.
+
+```json
+{
+  "scripts": {
+    "dev": "vite",
+    "dev:api": "node server.js"
+  }
+}
+```
+
+6. `npx autoqa init` wrote `.autoqa/personas.mjs`, `.autoqa/journeys.md`, and `.autoqa/by-design.md`. Doctor fails when the two Markdown files are missing. The scaffold slots are `user-primary` (`8101`), `user-power` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about and `by-design.md` with intentional behavior the review should leave alone.
+
+7. Run `npx autoqa doctor`. With `cmd` set, a stopped Vite process and a stopped API still pass: the check says `start` will launch them. Then `/autoqa qa`.
+
+`start` prints a run directory, `manifest.json`, the control URL `http://127.0.0.1:8100/_autoqa/status`, and one `drive` script per slot at `<runDir>/slots/<slot>/drive`. The slot pages load Vite over HTTP through the proxy. The proxy does not upgrade WebSocket connections, so reload the slot page to see source edits.
+
+To attach to servers you already started, delete both `cmd` lines. Doctor then requires `http://127.0.0.1:5173/` and `http://127.0.0.1:8080/healthz` to be up. A runnable local sample in this repo is [examples/basic-web/autoqa.config.mjs](examples/basic-web/autoqa.config.mjs).
+
+<a id="review-rounds"></a>
+## Review rounds & decisions
+
+`/autoqa qa` and `/autoqa design` are rounds. The run directory is temporary. Decisions stay in the repo.
+
+Each round ends in the same three steps:
+
+1. **Ledger match.** Open candidates are compared with `.autoqa/decisions.jsonl`. A candidate a prior decision already covers is held back and listed as previously decided, unless that candidate states a reopen condition. A missing ledger holds nothing back. A line whose `decided_by` starts with `human:` is never overturned.
+2. **Solution advocate.** A separate subagent with a fresh context sees each remaining finding and its evidence, not the reviewer's private notes. It argues for the current behavior with checkable evidence, or it concedes. One pass. It does not file new findings. Testers and the design reviewer do not take this role.
+3. **Adjudication.** A different subagent, the judge, also with a fresh context, appends one verdict line to `.autoqa/decisions.jsonl`. The judge did not write the finding and did not write the advocate's case. Verdicts are `accept`, `accept-modified`, `reject`, `defer-human`, and `needs-evidence`. At most one reviewer rebuttal and one `needs-evidence` retest, then a final verdict other than `needs-evidence`.
+
+The ledger is append-only. The next round adds a line and leaves earlier lines as they are. Each line carries a fingerprint (`kind`, `screen`, `component`, `lens`, `claim`) and `direction`, which records which way the change would move the product, so a later round can see an opposite proposal. `reopen_if` records when that later round should look again (for example `code_refs_changed`). `commit` and `code_refs` name the code the verdict cited.
+
+`report.html` keeps accepted findings in the main list, with their screenshots. Rejected, deferred, and previously decided items go in the audit trail with the reason.
+
+Resume an unfinished round with `npx autoqa workflow status --mode qa` and `npx autoqa workflow next --mode qa`. Markers are stored per mode, so a finished qa pass does not skip a design pass. The line shape is in [skills/autoqa/references/artifact-contract.md](skills/autoqa/references/artifact-contract.md).
 
 ## Install
 
@@ -30,73 +201,11 @@ npm i -D autoqa --registry https://your-private-registry.example
 
 `npx autoqa skills install` copies the `autoqa` router and the `autoqa-cuj` and `autoqa-design-review` sub-skills into `.claude/skills` and `.agents/skills` of the current project (pass `--dir` for another root). Limit the copy with `--target .claude/skills` or `--target .agents/skills`. Re-running it refreshes those skills and leaves any other skills in place. The package root is also a Claude Code plugin (`.claude-plugin/plugin.json`). Claude Code loads skills from the default `skills/` directory, including from a checkout or from `node_modules/autoqa` via `--plugin-dir`.
 
-`npx autoqa doctor` runs the preflight check before `autoqa start`.
-
----
-
-## Quickstart
-
-Requires **Node.js >= 22**.
-
-```bash
-# 1. Install dependencies & Chromium
-npm install
-npx playwright install --with-deps chromium
-
-# 2. Initialize autoqa.config.mjs and .autoqa/ templates in your project
-npx autoqa init
-
-# 3. Preflight Node, Chromium + system libraries, ports, config, servers, and docs
-npx autoqa doctor
-
-# 4. Start the multi-origin proxy cluster & per-slot browsers
-npx autoqa start
-
-# 5. Drive an isolated slot from any shell or agent
-/tmp/autoqa-<app>/current/slots/user-primary/drive open /
-/tmp/autoqa-<app>/current/slots/user-primary/drive fill @1 "ada@example.com"
-/tmp/autoqa-<app>/current/slots/user-primary/drive click @2
-/tmp/autoqa-<app>/current/slots/user-primary/drive batch '[["open","/"],["fill","@1","ada@example.com"],["click","@2"]]'
-/tmp/autoqa-<app>/current/slots/user-primary/drive shot 01-home
-
-# 6. Live-switch network faults on chaos slots (no browser restart)
-npx autoqa faults write-500
-npx autoqa faults fail-next POST /api/orders html-502
-npx autoqa faults offline
-npx autoqa faults off
-
-# 7. Inspect backend + fault logs, deduplicate screenshots, build the nav graph, and stop
-npx autoqa logs --errors --tail 100
-npx autoqa dedup
-npx autoqa graph
-npx autoqa stop
-```
-
-See [examples/basic-web/](./examples/basic-web/) for a local starter configuration, and [examples/deployed-web/](./examples/deployed-web/) for direct mode against a deployed URL.
-
----
-
-## Architecture Overview
-
-```mermaid
-flowchart LR
-    Cfg["autoqa.config.mjs\n+ .autoqa/"] --> Harness["Harness Orchestrator\n(src/harness.mjs)"]
-    Harness --> Proxy["Multi-Origin + Fault Proxy\n(src/proxy.mjs)"]
-    Proxy --> Backend["Single Real Backend"]
-    Proxy --> Frontend["Static Dist OR Live Dev Server"]
-    Proxy --> Drivers["Per-Slot Playwright Drivers\n(src/driver.mjs + DOM Audit)"]
-    Drivers --> Dedup["Screenshot Curator\n(src/dedup.mjs -> INDEX.md)"]
-    Dedup --> Graph["Navigation Graph\n(nav-graph.json)"]
-    Graph --> Skills["Router skill autoqa\n+ cuj & design-review sub-skills"]
-```
-
-- **Zero app-specific hardcoding**: `apiPrefixes`, `healthPaths`, `authPaths`, `writeMethods`, `errorEnvelope`, `bootstrapStorage`, and `frontend` (`static` or `proxy` to Vite/Next/Expo) are all configured in `autoqa.config.mjs`.
-- **Survey-hardened driver**: Built directly from usability feedback across 8 QA & visual-review agents — active-layer `inspect` (`@1`, `@2`, …), `click @N` / `fill @N`, interactive-first matching with fail-fast `disabled`, non-draining `errors --all`, `netlog` ring buffer with `X-AutoQA-Fault` attribution, automatic DOM layout auditing on every `shot`, auto-refreshing `@N` refs after navigation, single-round-trip `batch`, and `double-click` / `click-then` race helpers.
-- **Direct mode for deployed targets**: `target: { url }` skips the proxy. Slots share that URL and stay isolated because each one has its own Playwright context, seeded from `storageState`.
-
----
+`npx autoqa doctor` runs the preflight check before `autoqa start`. When the playwright check fails, its output names `npx playwright install --with-deps chromium`. Run that, then run doctor again.
 
 ## Deployed targets (direct mode)
+
+A deployed site uses `target.url` on its own. That is direct mode: AutoQA does not start a proxy, a backend, or Vite. Each slot is a separate Playwright context, and auth comes from that slot's `storageState`.
 
 ```js
 export default {
@@ -117,81 +226,21 @@ export default {
 };
 ```
 
-`storageState` is a Playwright [storage state](https://playwright.dev/docs/auth) file or object (`cookies` plus `origins` / `localStorage`). Paths are resolved from the config file. Omit it for an anonymous context. A runnable sample pointed at a public page is in [examples/deployed-web/autoqa.config.mjs](./examples/deployed-web/autoqa.config.mjs).
+`storageState` is a Playwright [storage state](https://playwright.dev/docs/auth) file or object (`cookies` plus `origins` / `localStorage`). Paths are resolved from the config file. Omit it for an anonymous context. A runnable sample pointed at a public page is in [examples/deployed-web/autoqa.config.mjs](examples/deployed-web/autoqa.config.mjs).
 
-```bash
-npx autoqa start
-```
-
-In this mode `start`:
-
-- Requires `target.url` to already be up. AutoQA does not launch the site, a backend, or a frontend.
-- Opens that URL in one headless browser per slot. Cookies and `localStorage` are not shared across slots.
-- Loads each slot's `storageState` into that slot's context before the first navigation.
-- Does not start the fault-injection proxy. `autoqa faults` refuses to apply presets or `fail-next` rules.
+`autoqa start` requires `target.url` to already be up. It opens that URL in one headless browser per slot. Cookies and `localStorage` are not shared across slots. `autoqa faults` refuses presets and `fail-next` rules in this mode. Combining `target.url` with `target.backend` or `target.frontend` is rejected. Use the [Vite + API config](#vite-api) when AutoQA should launch or proxy local processes.
 
 > **Do not run writes against production.** Direct mode drives a real deployed host. Form submits, deletes, checkouts, and seed hooks change data there. There is no fault proxy in front of those requests. Prefer a staging URL and read-only journeys. Point `target.url` at production only when you intend to modify real data.
 
 `autoqa start` prints that warning. Hosts whose names do not look like staging, dev, test, or local get an extra confirmation line.
 
----
+## Further reading
 
-## CLI Reference
-
-| Command | Description |
-|---|---|
-| `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md}` |
-| `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. In direct mode, checks the deployed URL and the driver ports. |
-| `autoqa start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). Pass `--run-dir` from `autoqa workflow open` so the run folder keeps the artifact contract. |
-| `autoqa status` | Inspect process health, active slots, and live `/_autoqa/status` |
-| `autoqa faults <preset>` | Live-switch fault preset on the local proxy: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`. Refused in direct mode. |
-| `autoqa faults fail-next <METHOD\|*> <PATH\|*> <STATUS\|drop\|hang\|html-502\|delay> [--count N]` | Queue a deterministic one-shot fault rule (takes priority even when preset is `off`) |
-| `autoqa faults clear-rules` | Clear all pending `fail-next` rules |
-| `autoqa logs [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger |
-| `autoqa dedup [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate screenshots (exact + perceptual hash) and emit `design-review-shots/` + `INDEX.md` |
-| `autoqa graph [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Build `nav-graph.json` from unique screens. Edges carry the transition action and its frequency. Entry points and dead ends are flagged. |
-| `autoqa stop` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
-| `autoqa workflow` | Show the run-folder artifact contract (`app-model.md` through `report.md` / `report.html`) and the append-only `.autoqa/decisions.jsonl` ledger. `open`, `status`, `next`, and `mark` resume `/autoqa qa` or `/autoqa design`. The advocate and the judge are separate subagents. |
-
-### Per-Slot Driver Commands (`<runDir>/slots/<slot>/drive`)
-
-| Command | Description |
-|---|---|
-| `open <path>` | Navigate to a path on the slot's isolated origin and silently refresh `@N` refs |
-| `inspect [--json]` | List visible active-layer interactive controls with `@1`, `@2`, … ref handles, roles, labels, placeholders, values, `disabled`/`selected`, and rects |
-| `text [maxChars]` | Extract visible active-layer text (filtering hidden SPA tabs/modals) |
-| `click <@ref\|text> [--exact] [--role <r>] [--nth n]` | Click by `@ref`, interactive role, text, `--testid`, or `--css` (fails fast on `disabled`) |
-| `double-click <@ref\|text> [--gap-ms n]` | Click twice, `n` milliseconds apart (default 50), for double-tap races |
-| `click-then <@ref\|text> [--after-ms n] <@ref\|text>` | Click the first target, wait `n` ms (default 150), then click the second |
-| `fill <@ref\|label\|ph> <value>` | Fill an input/textarea by `@ref`, label/placeholder, `--testid`, or `--css` |
-| `batch [json] [--json]` | Run many commands in one round trip. Pass a JSON list, or pipe JSON / one command per line on stdin |
-| `press <key>` / `scroll [dy]` / `back` / `reload` | Keyboard, nested-ScrollView-aware scrolling, and navigation |
-| `wait <ms> \| --text <t> \| --gone <t> \| --idle` | Bounded wait primitives |
-| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings, `prevShot`, and the transition action) |
-| `audit` | Run the passive DOM layout & chaos auditor on the current view |
-| `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-AutoQA-Fault` attribution, and capped error preview |
-| `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |
-| `eval <js>` / `where` | Evaluate JS in page / print current URL and title |
-
-`open`, `back`, `reload`, and any click that changes the URL silently re-run `inspect`, so `open /` followed by `fill @1` targets the current layer. A stale `@N` returns that refreshed list together with the error.
-
-`batch` accepts a JSON array of argv lists (`[["open","/"],["fill","@1","hi"]]`), command strings, `{cmd,args}` objects, or stdin (the same JSON, or one command per line). Add `--json` to print the step report as JSON. `double-click @3 --gap-ms 50` and `click-then @3 --after-ms 150 @2` issue the two clicks inside one command so the gap stays under a CLI round trip.
-
-### Viewport Presets
-
-`iphone-se` (`375×667`), `iphone-15` (`390×844`, default), `pixel-8` (`412×915`), `desktop-1440` (`1440×900`), or any custom `WxH` (e.g. `1280x800`).
-
----
-
-## Portable Agent Skills
-
-`autoqa` ships a router skill and two sub-skills under `skills/`:
-
-- **[skills/autoqa/SKILL.md](./skills/autoqa/SKILL.md)** — Entry point (`/autoqa qa`, `/autoqa design`). Runs the phases in order, including ledger-match, advocate, and adjudicate, and owns the artifact contract.
-- **[skills/autoqa-cuj/SKILL.md](./skills/autoqa-cuj/SKILL.md)** — Execute phase: multi-user CUJ and chaos testing, with [triage-rubric.md](./skills/autoqa-cuj/references/triage-rubric.md).
-- **[skills/autoqa-design-review/SKILL.md](./skills/autoqa-design-review/SKILL.md)** — Capture phase: principal design review of deduplicated screens and DOM audit telemetry across 6 design dimensions, with concrete **Before → After** specs.
-
----
+- [docs/cli.md](docs/cli.md) — commands, per-slot `drive`, viewport presets, and `autoqa workflow`
+- [skills/autoqa/SKILL.md](skills/autoqa/SKILL.md) — `/autoqa qa` and `/autoqa design`
+- [skills/autoqa-cuj/SKILL.md](skills/autoqa-cuj/SKILL.md) — the execute phase
+- [skills/autoqa-design-review/SKILL.md](skills/autoqa-design-review/SKILL.md) — the capture phase
+- [docs/history/SURVEY-AND-ARCHITECTURE.md](docs/history/SURVEY-AND-ARCHITECTURE.md) — the original 8-agent usability survey and architecture blueprint
 
 ## Testing
 

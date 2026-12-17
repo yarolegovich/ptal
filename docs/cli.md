@@ -1,0 +1,73 @@
+# AutoQA CLI
+
+Command reference for the `autoqa` binary. The 10-minute workflow, the Vite + API setup, and review rounds are in the [README](../README.md).
+
+Requires **Node.js >= 22**.
+
+## Commands
+
+| Command | Description |
+|---|---|
+| `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md}` |
+| `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. In direct mode, checks the deployed URL and the driver ports. |
+| `autoqa start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). Pass `--run-dir` from `autoqa workflow open` so the run folder keeps the artifact contract. **Do not run writes against production.** |
+| `autoqa status [--config <path>]` | Inspect process health, active slots, and live `/_autoqa/status` |
+| `autoqa faults [status]` | Show the live fault preset and pending `fail-next` rules. Refused in direct mode. |
+| `autoqa faults <preset>` | Live-switch the fault preset on fault-injected slots: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`. Refused in direct mode. `custom` accepts `--rate`, `--status`, `--delay`, `--path`, `--methods`, `--drop`, `--hang`, and `--html`. |
+| `autoqa faults fail-next <METHOD\|*> <PATH\|*> <STATUS\|drop\|hang\|html-502\|delay> [--count N] [--delay MS]` | Queue a deterministic one-shot fault rule. It takes priority even when the preset is `off`. |
+| `autoqa faults clear-rules` | Clear all pending `fail-next` rules |
+| `autoqa logs [--config <path>] [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger. In direct mode, tail per-slot driver logs. |
+| `autoqa dedup [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate screenshots (exact + perceptual hash) and emit `design-review-shots/` + `INDEX.md` |
+| `autoqa graph [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate, then write `design-review-shots/nav-graph.json`. Edges are labelled with the transition action and its frequency. Entry points and dead ends are flagged. |
+| `autoqa stop [--config <path>]` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
+| `autoqa skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the `autoqa`, `autoqa-cuj`, and `autoqa-design-review` skills into `.claude/skills` and `.agents/skills` (both, unless `--target` is set). Re-running refreshes those skills and leaves any other skills in place. |
+| `autoqa workflow` | Show the run-folder artifact contract (`app-model.md` through `report.md` / `report.html`) and the append-only `.autoqa/decisions.jsonl` ledger. Subcommands below resume `/autoqa qa` or `/autoqa design`. The advocate and the judge are separate subagents. |
+| `autoqa help`, `autoqa --version` | Print help, or the package version. |
+
+### `autoqa workflow`
+
+```text
+autoqa workflow
+autoqa workflow phases [--mode qa|design]
+autoqa workflow open [--config <path>] [--dir <path>] [--run-dir <path>]
+autoqa workflow status --mode qa|design [--config <path>] [--dir <path>] [--run-dir <path>] [--json]
+autoqa workflow next --mode qa|design [--config <path>] [--dir <path>] [--run-dir <path>] [--json]
+autoqa workflow mark <phase> <pending|in-progress|complete|skipped> --mode qa|design
+      [--config <path>] [--dir <path>] [--run-dir <path>] [--note <text>]
+```
+
+`qa` runs understand → scenarios → execute → findings → timeline → merge-filter → ledger-match → advocate → adjudicate → report.
+
+`design` runs understand → capture → findings → merge-filter → ledger-match → advocate → adjudicate → report.
+
+Pass the printed run directory to `autoqa start --run-dir`. A qa pass does not mark the design pass complete.
+
+### Per-slot driver commands (`<runDir>/slots/<slot>/drive`)
+
+| Command | Description |
+|---|---|
+| `open <path>` | Navigate to a path on the slot's isolated origin and silently refresh `@N` refs |
+| `inspect [--json]` | List visible active-layer interactive controls with `@1`, `@2`, … ref handles, roles, labels, placeholders, values, `disabled`/`selected`, and rects |
+| `text [maxChars]` | Extract visible active-layer text (filtering hidden SPA tabs/modals) |
+| `click <@ref\|text> [--exact] [--role <r>] [--nth n]` | Click by `@ref`, interactive role, text, `--testid`, or `--css` (fails fast on `disabled`) |
+| `double-click <@ref\|text> [--gap-ms n]` | Click twice, `n` milliseconds apart (default 50), for double-tap races |
+| `click-then <@ref\|text> [--after-ms n] <@ref\|text>` | Click the first target, wait `n` ms (default 150), then click the second |
+| `fill <@ref\|label\|ph> <value>` | Fill an input/textarea by `@ref`, label/placeholder, `--testid`, or `--css` |
+| `batch [json] [--json]` | Run many commands in one round trip. Pass a JSON list, or pipe JSON / one command per line on stdin |
+| `press <key>` / `scroll [dy]` / `back` / `reload` | Keyboard, nested-scroll-container-aware scrolling, and navigation |
+| `wait <ms> \| --text <t> \| --gone <t> \| --idle` | Bounded wait primitives |
+| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings, `prevShot`, and the transition action). `activeFaultPreset` and `pendingFailNextRules` are set only on fault-injected slots. |
+| `audit` | Run the passive DOM layout and chaos auditor on the current view |
+| `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-AutoQA-Fault` attribution, and capped error preview |
+| `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |
+| `eval <js>` / `where` | Evaluate JS in the page / print current URL and title |
+
+`open`, `back`, `reload`, and any click that changes the URL silently re-run `inspect`, so `open /` followed by `fill @1` targets the current layer. A stale `@N` returns that refreshed list together with the error.
+
+`batch` accepts a JSON array of argv lists (`[["open","/"],["fill","@1","hi"]]`), command strings, `{cmd,args}` objects, or stdin (the same JSON, or one command per line). Add `--json` to print the step report as JSON. `double-click @3 --gap-ms 50` and `click-then @3 --after-ms 150 @2` issue the two clicks inside one command so the gap stays under a CLI round trip.
+
+Screenshots are written to `<runDir>/shots/<slot>/`.
+
+### Viewport presets
+
+`iphone-se` (`375×667`), `iphone-15` (`390×844`, default), `pixel-8` (`412×915`), `desktop-1440` (`1440×900`), or any custom `WxH` (e.g. `1280x800`).

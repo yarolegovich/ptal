@@ -1,5 +1,7 @@
 # Auto-QA & Principal Design Reviewer — Tool Usability Survey & Generalization Blueprint
 
+> **Historical.** This is the 2026-12-17 usability survey and generalization blueprint. Current usage is the [README](../../README.md). The command reference is [cli.md](../cli.md).
+
 - **Date**: 2026-12-17
 - **Origin**: Generalized from an internal multi-user CUJ testing harness (`driver.mjs`, `proxy.mjs`, `harness.mjs`, persona seeding, and agent skills)
 - **Surveyed Agents**: All **8** agents who operated or consumed outputs from a full multi-user CUJ & visual QA run (**6** CUJ tester agents: `fresh-basic`, `fresh-guardrail`, `premium-active`, `premium-power`, `basic-limits`, `chaos-network`; **2** Visual Screenshot QA reviewers inspecting 147 PNGs)
