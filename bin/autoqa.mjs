@@ -4,6 +4,7 @@
  */
 
 import fs from 'node:fs';
+import { cmdDoctor } from '../src/doctor.mjs';
 import {
   cmdDedup,
   cmdFaults,
@@ -22,6 +23,11 @@ Usage:
 Commands:
   init [--dir <path>] [--force]
       Scaffold autoqa.config.mjs and .autoqa/{personas.mjs,by-design.md,journeys.md}.
+
+  doctor [--config <path>]
+      Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver
+      ports, config, backend/frontend reachability, and docs files.
+      Also runs automatically at the beginning of start.
 
   start [--config <path>] [--fault-preset <preset>] [--viewport <preset|WxH>]
         [--locale <bcp47>] [--color-scheme <light|dark>] [--no-browsers]
@@ -57,6 +63,11 @@ try {
     case 'init':
       await cmdInit(rest);
       break;
+    case 'doctor': {
+      const report = await cmdDoctor(rest);
+      if (!report.ok) process.exit(1);
+      break;
+    }
     case 'start':
       await cmdStart(rest);
       break;

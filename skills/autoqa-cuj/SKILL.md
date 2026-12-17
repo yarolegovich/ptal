@@ -33,6 +33,7 @@ Before dispatching tester subagents, read the target repository's AutoQA files
 From the target repo root:
 
 ```bash
+npx autoqa doctor   # same preflight also runs at the beginning of start
 npx autoqa start
 ```
 
