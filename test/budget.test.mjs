@@ -449,9 +449,9 @@ test('start --quick keeps only the subagent cap and the deep default keeps every
 test('docs and the init scaffold describe the quick limit and the advocate caps', async () => {
   const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   const contract = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8');
-  const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
+  const budgetDocs = fs.readFileSync(path.join(repoRoot, 'docs/budget.md'), 'utf8');
   const cuj = fs.readFileSync(path.join(repoRoot, 'skills/ptal-cuj/SKILL.md'), 'utf8');
-  for (const text of [skill, contract, readme]) {
+  for (const text of [skill, contract, budgetDocs]) {
     assert.match(text, /180000/);
     assert.match(text, /maxAdvocateCalls|advocate calls/);
     assert.match(text, /P2/);

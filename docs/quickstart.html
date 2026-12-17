@@ -53,7 +53,9 @@ npx ptal doctor</code></pre>
     <p>Point <code>target.backend</code> and <code>target.frontend</code> at local
       processes. The slot proxy forwards <code>apiPrefixes</code> to the API and
       serves everything else from Vite. Call the API on the page origin with
-      <code>fetch(path, …)</code> so faults and isolation apply.</p>
+      <code>fetch(path, …)</code> so faults and isolation apply.
+      Full steps: <a href="vite-api.md">vite-api.md</a>.
+      Install details: <a href="install.md">install.md</a>.</p>
     <pre><code>export default {
   name: 'my-app',
   target: {
@@ -69,7 +71,7 @@ npx ptal doctor</code></pre>
     <h2 id="direct">Deployed host (direct mode)</h2>
     <p>Set <code>target.url</code> alone. PTAL does not start a proxy or local
       servers. Each slot is a separate Playwright context; auth comes from
-      <code>storageState</code>.</p>
+      <code>storageState</code>. Full guide: <a href="direct-mode.md">direct-mode.md</a>.</p>
     <pre><code>export default {
   name: 'my-app',
   target: { url: 'https://staging.example.com' },
@@ -93,6 +95,8 @@ npx ptal doctor</code></pre>
       </table>
     </div>
     <pre><code>npx ptal start --quick</code></pre>
+    <p>Advocate caps and flags: <a href="budget.md">budget.md</a>. Layout map:
+      <a href="layout.md">layout.md</a>.</p>
   </main>
 
   <footer class="site-footer">
