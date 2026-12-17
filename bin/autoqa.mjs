@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import { cmdBudget } from '../src/budget.mjs';
+import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import {
   cmdDedup,
@@ -27,12 +28,20 @@ Usage:
 
 Commands:
   init [--dir <path>] [--force]
-      Scaffold autoqa.config.mjs and .autoqa/{personas.mjs,by-design.md,journeys.md}.
+      Scaffold autoqa.config.mjs and .autoqa/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}.
 
   doctor [--config <path>]
       Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver
       ports, config, backend/frontend reachability, and docs files.
       Also runs automatically at the beginning of start.
+
+  discover [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>]
+           [--out <path>] [--depth N] [--max-pages N]
+      Read the README, router definitions, and API schema, then breadth-first
+      crawl from / using inspect (bounded depth). Record screens, controls, and
+      links. Send GET only — never POST, PUT, PATCH, DELETE, or any other write.
+      Write .autoqa/app-model.md (and <runDir>/app-model.md with --run-dir).
+      Scaffold .autoqa/brand-rubric.md when it is missing.
 
   start [--config <path>] [--fault-preset <preset>] [--viewport <preset|WxH>]
         [--locale <bcp47>] [--color-scheme <light|dark>] [--no-browsers]
@@ -103,6 +112,9 @@ try {
       if (!report.ok) process.exit(1);
       break;
     }
+    case 'discover':
+      await cmdDiscover(rest);
+      break;
     case 'start':
       await cmdStart(rest);
       break;

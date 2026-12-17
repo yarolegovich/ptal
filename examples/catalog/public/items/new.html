@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>New item</title>
+  <meta name="autoqa-roles" content="member">
+</head>
+<body data-state="draft">
+  <h1>New item</h1>
+  <form action="/api/items" method="post">
+    <input type="text" aria-label="Title" placeholder="Milk">
+    <button type="submit">Save</button>
+  </form>
+  <p data-state="invalid">Title is required.</p>
+  <a href="/items">Items</a>
+</body>
+</html>

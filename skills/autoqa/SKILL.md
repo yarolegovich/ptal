@@ -75,12 +75,29 @@ complete only when their marker says so. An existing
 ### understand
 
 Inputs: the repo, plus the URL or `autoqa.config.mjs` the human gave you.
-Output: `<runDir>/app-model.md`.
+Outputs: `<runDir>/app-model.md` and `.autoqa/app-model.md`. Scaffold
+`.autoqa/brand-rubric.md` when that file is missing.
 
-Write what the product is, who it is for, the primary surfaces, and the trust
-boundaries. If `npx autoqa discover` runs, use it and keep its output at this
-path. If that command is unknown, write the file yourself from the repo and a
-quick look at the running app when a URL is available. Mark `complete`.
+The model says what the product is, who it is for, the screens, entities,
+roles, permissions (trust boundaries), and key states.
+
+1. Read the target README, the router definitions, and the API schema.
+2. Crawl breadth-first from `/` using inspect. Depth is bounded. Record
+   screens, controls, and links. Never send a write method (`POST`, `PUT`,
+   `PATCH`, `DELETE`).
+
+```bash
+npx autoqa discover --run-dir <runDir>
+```
+
+Add `--config <path>` when the config is not `./autoqa.config.mjs`. Keep the
+run-folder copy at `<runDir>/app-model.md`.
+
+3. If discover cannot reach the app, write both model files yourself from the
+   README, router, and API schema, and say that the crawl did not run.
+4. Leave an existing `.autoqa/brand-rubric.md` in place. Discover scaffolds one
+   only when the file is absent.
+5. Mark `complete`.
 
 ### scenarios
 

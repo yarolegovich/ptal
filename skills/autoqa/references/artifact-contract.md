@@ -22,6 +22,10 @@ The run directory is temporary (`<workDir>/current`, created with
 file is a finished phase (no candidates, or no timeline events). `app-model.md`,
 `scenarios.md`, `report.md`, and `report.html` must contain text.
 
+`autoqa discover` can write `app-model.md` for understand. It also writes
+`.autoqa/app-model.md` and scaffolds `.autoqa/brand-rubric.md` when that file
+is missing. The crawl is read-only: it never sends a write method.
+
 Resume markers live in `<runDir>/.autoqa-phases/<mode>--<phase>.json`
 (`qa--advocate.json`, `design--advocate.json`). A qa pass does not mark the
 design pass complete.

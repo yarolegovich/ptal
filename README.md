@@ -12,7 +12,7 @@ npx autoqa skills install
 npx autoqa doctor
 ```
 
-Requires **Node.js >= 22**. Doctor checks Node, Chromium, ports, `autoqa.config.mjs`, the Vite app and the API (or that `start` will launch them), and `.autoqa/journeys.md` plus `.autoqa/by-design.md`. A Vite app needs the config in [Integrate a Vite + API app](#vite-api) before those checks can pass. `npx autoqa init` writes the config and those files.
+Requires **Node.js >= 22**. Doctor checks Node, Chromium, ports, `autoqa.config.mjs`, the Vite app and the API (or that `start` will launch them), and `.autoqa/journeys.md`, `.autoqa/by-design.md`, and `.autoqa/brand-rubric.md`. A Vite app needs the config in [Integrate a Vite + API app](#vite-api) before those checks can pass. `npx autoqa init` writes the config and those files.
 
 When doctor prints `[autoqa] all checks passed`, start a round from the agent that can see the installed skills:
 
@@ -29,7 +29,7 @@ A pass writes these files, in order. `npx autoqa workflow open` prints the run d
 
 | Order | File | Mode | What it contains |
 |---|---|---|---|
-| 1 | `app-model.md` | qa, design | What the product is, who it is for, the primary surfaces, and the trust boundaries |
+| 1 | `app-model.md` | qa, design | What the product is, who it is for, the screens, entities, roles, permissions, and key states. `autoqa discover` writes it from a read-only crawl |
 | 2 | `scenarios.md` | qa | Critical journeys, including one case where two actors interact |
 | 3 | `findings.jsonl` | qa, design | One JSON object per candidate line. Later phases update this file in place |
 | 4 | `timeline.jsonl` | qa | Slot actions, injected faults, and finding ids, in time order |
@@ -114,6 +114,7 @@ export default {
   docs: {
     journeys: './.autoqa/journeys.md',
     byDesign: './.autoqa/by-design.md',
+    brandRubric: './.autoqa/brand-rubric.md',
   },
 };
 ```
@@ -158,13 +159,13 @@ The proxy sets `Host` to the API host and forwards the browser's `Origin` (the s
 }
 ```
 
-6. `npx autoqa init` wrote `.autoqa/personas.mjs`, `.autoqa/journeys.md`, and `.autoqa/by-design.md`. Doctor fails when the two Markdown files are missing. The scaffold slots are `user-primary` (`8101`), `user-power` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about and `by-design.md` with intentional behavior the review should leave alone.
+6. `npx autoqa init` wrote `.autoqa/personas.mjs`, `.autoqa/journeys.md`, `.autoqa/by-design.md`, and `.autoqa/brand-rubric.md`. Doctor fails when those Markdown files are missing. The scaffold slots are `user-primary` (`8101`), `user-power` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about, `by-design.md` with intentional behavior the review should leave alone, and `brand-rubric.md` with voice, palette, and type.
 
 7. Run `npx autoqa doctor`. With `cmd` set, a stopped Vite process and a stopped API still pass: the check says `start` will launch them. Then `/autoqa qa`.
 
 `start` prints a run directory, `manifest.json`, the control URL `http://127.0.0.1:8100/_autoqa/status`, and one `drive` script per slot at `<runDir>/slots/<slot>/drive`. The slot pages load Vite over HTTP through the proxy. The proxy does not upgrade WebSocket connections, so reload the slot page to see source edits.
 
-To attach to servers you already started, delete both `cmd` lines. Doctor then requires `http://127.0.0.1:5173/` and `http://127.0.0.1:8080/healthz` to be up. A runnable local sample in this repo is [examples/basic-web/autoqa.config.mjs](examples/basic-web/autoqa.config.mjs).
+To attach to servers you already started, delete both `cmd` lines. Doctor then requires `http://127.0.0.1:5173/` and `http://127.0.0.1:8080/healthz` to be up. A runnable local sample in this repo is [examples/basic-web/autoqa.config.mjs](examples/basic-web/autoqa.config.mjs). [examples/catalog](examples/catalog/) is the app `autoqa discover` crawls.
 
 <a id="review-rounds"></a>
 ## Review rounds & decisions

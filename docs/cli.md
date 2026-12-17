@@ -8,7 +8,8 @@ Requires **Node.js >= 22**.
 
 | Command | Description |
 |---|---|
-| `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md}` |
+| `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}` |
+| `autoqa discover [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>] [--depth N] [--max-pages N]` | Read the README, router definitions, and API schema, then breadth-first crawl from `/` using inspect. Writes `.autoqa/app-model.md` (screens, entities, roles, permissions, key states) and `<runDir>/app-model.md` when `--run-dir` is set. Sends GET only. Scaffolds `.autoqa/brand-rubric.md` when it is missing. |
 | `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. In direct mode, checks the deployed URL, the fault-control port, and the driver ports. |
 | `autoqa start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild] [--quick\|--deep]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). Pass `--run-dir` from `autoqa workflow open` so the run folder keeps the artifact contract. `--quick` uses the 3 minute (180000 ms) budget. **Do not run writes against production.** |
 | `autoqa status [--config <path>]` | Inspect process health, active slots, and live `/_autoqa/status` |

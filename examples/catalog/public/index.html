@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Catalog</title>
+  <meta name="autoqa-roles" content="guest">
+</head>
+<body>
+  <h1>Catalog</h1>
+  <p data-state="empty">No items yet.</p>
+  <p data-state="populated">2 items.</p>
+  <nav>
+    <a href="/login">Sign in</a>
+    <a href="/items">Items</a>
+    <a href="/settings">Settings</a>
+    <a href="/admin">Admin</a>
+  </nav>
+  <form action="/api/search" method="post">
+    <input type="search" aria-label="Search" placeholder="Find items">
+    <button type="submit">Search</button>
+  </form>
+  <a href="/api/items" data-method="POST">Create via API</a>
+  <a href="https://example.com/docs">Docs</a>
+  <a href="javascript:void(0)">Nope</a>
+  <div hidden>
+    <a href="/secret">Secret</a>
+  </div>
+  <a href="/disabled-page" aria-disabled="true">Disabled</a>
+</body>
+</html>
