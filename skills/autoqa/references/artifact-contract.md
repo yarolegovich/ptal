@@ -26,6 +26,16 @@ errors, the server log, faults, and finding ids, in time order.
 does not verdict them. `app-model.md`,
 `scenarios.md`, `report.md`, and `report.html` must contain text.
 
+`npx autoqa report` writes `report.md` and `report.html` from `findings.jsonl`
+when that file holds schema findings. `report.html` is one file that opens
+offline: a sortable, filterable table (severity, title, what happened, why it
+matters, fix, risks, decision), a contested badge, and drill-down to repro
+steps, screenshots, netlog and log excerpts, the scenario, the advocate's
+case, and the judge's rationale. Rows link to evidence files. Rejected (with
+reasons), deferred to human, and previously decided are separate sections.
+Filtered-out rows stay in an appendix. That command does not append ledger
+lines. `--review` is the example-run judge, which still appends verdicts.
+
 `autoqa discover` can write `app-model.md` for understand. It also writes
 `.autoqa/app-model.md` and scaffolds `.autoqa/brand-rubric.md` when that file
 is missing. The crawl is read-only: it never sends a write method.

@@ -15,6 +15,7 @@ import path from 'node:path';
 
 import { loadConfig } from './config.mjs';
 import { appendDecisions, normalizeDecision } from './decisions.mjs';
+import { reportMode, writeFindingsReport } from './findings-report.mjs';
 import { FINGERPRINT_FIELDS, fingerprintKey, normalizeFingerprint } from './findings.mjs';
 import { DECISION_FIELDS, DECISIONS_ARTIFACT } from './workflow.mjs';
 
@@ -682,12 +683,19 @@ function writeArtifacts(runDir, result) {
 
 export async function cmdReport(args = []) {
   if (hasFlag(args, '--help') || hasFlag(args, '-h')) {
-    console.log(`autoqa report — judge a run against .autoqa/review.json and append new ledger lines.
+    console.log(`autoqa report — write the findings report, or judge an example run.
 
   --config <path>       autoqa.config.mjs (default: ./autoqa.config.mjs)
   --run-dir <path>      run directory (default: the current run)
   --ledger <path>       decisions.jsonl (default: <config>/${DECISIONS_ARTIFACT.file})
-  --expect-no-new       fail if this run decides anything new
+  --findings            write report.md and report.html from findings.jsonl
+  --review              judge the run against .autoqa/review.json
+  --expect-no-new       with --review, fail if this run decides anything new
+
+When findings.jsonl contains schema findings, the default is the findings
+report. That report is one offline HTML file (sortable, filterable, with a
+contested badge and drill-down) plus report.md. It does not append ledger
+lines. --review, and --expect-no-new without --findings, keep the example judge.
 `);
     return { ok: true };
   }
@@ -713,12 +721,16 @@ export async function cmdReport(args = []) {
     throw new Error('No run directory found. Pass --run-dir <path>.');
   }
 
+  const ledgerFile = path.resolve(getArg(args, '--ledger', path.join(config.baseDir, DECISIONS_ARTIFACT.file)));
+  if (reportMode(args, resolvedRun) === 'findings') {
+    return writeFindingsReport({ runDir: resolvedRun, ledgerFile, config });
+  }
+
   const specFile = path.join(config.baseDir, REVIEW_SPEC);
   if (!fs.existsSync(specFile)) {
     throw new Error(`Review spec not found at ${specFile}`);
   }
   const spec = loadReviewSpec(specFile);
-  const ledgerFile = path.resolve(getArg(args, '--ledger', path.join(config.baseDir, DECISIONS_ARTIFACT.file)));
   const dedupDir = path.join(resolvedRun, 'design-review-shots');
   const indexPath = path.join(dedupDir, 'INDEX.md');
   const result = reviewRun({

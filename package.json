@@ -32,6 +32,7 @@
     "./findings": "./src/findings.mjs",
     "./findings-merge": "./src/findings-merge.mjs",
     "./decisions": "./src/decisions.mjs",
+    "./findings-report": "./src/findings-report.mjs",
     "./design-review": "./src/design-review.mjs",
     "./verify": "./src/verify.mjs",
     "./timeline": "./src/timeline.mjs"

@@ -151,10 +151,16 @@ Commands:
       to filtered.jsonl and appended to the ledger as reject lines by the filter actor.
       --dry-run prints the proposal. --confirm is the LLM pass. Ledger match runs after.
 
-  report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]
-      Judge the run against .autoqa/review.json. Writes report.md and report.html.
-      Appends new verdicts to .autoqa/decisions.jsonl. --expect-no-new fails when a
-      second run raises anything already decided.
+  report [--config <path>] [--run-dir <path>] [--ledger <path>] [--findings] [--review] [--expect-no-new]
+      Write report.md and a self-contained report.html from findings.jsonl.
+      The table sorts and filters by severity, title, what happened, why it
+      matters, fix, risks, and decision. A contested finding has a badge.
+      Expanding a row shows repro steps, screenshots (lightbox), netlog and log
+      excerpts, scenario context, the advocate's case, and the judge's rationale.
+      Rejected, deferred to human, and previously decided are separate sections.
+      Filtered items stay in an appendix. This path does not append ledger lines.
+      --review judges .autoqa/review.json instead and appends new verdicts.
+      --expect-no-new fails when that judge raises anything already decided.
 
   stop [--config <path>]
       Stop all running AutoQA processes while preserving logs, screenshots, and manifest.json.
