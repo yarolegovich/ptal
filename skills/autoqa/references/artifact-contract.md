@@ -36,7 +36,7 @@ design pass complete.
 
 `status` is `pending`, `in-progress`, `complete`, or `skipped`. Mark a phase
 `in-progress` before writing its files. A marker wins over file inference.
-`execute`, `capture`, `merge-filter`, `ledger-match`, `advocate`, and
+`execute`, `verify`, `capture`, `merge-filter`, `ledger-match`, `advocate`, and
 `adjudicate` finish only when their marker says `complete` or `skipped`.
 
 ## Decision ledger
@@ -99,6 +99,7 @@ advocate runs.
 | Role | Subagent | Writes candidates? |
 |---|---|---|
 | tester | one per slot, `autoqa-cuj` | yes |
+| verifier | fresh subagent, `autoqa-verify` | yes, candidates only |
 | design-reviewer | `autoqa-design-review` | yes |
 | advocate | fresh subagent, one pass | no |
 | judge | fresh subagent | no |

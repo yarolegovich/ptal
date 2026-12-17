@@ -114,6 +114,20 @@ export const PHASES = [
     completion: 'marker',
   },
   {
+    id: 'verify',
+    title: 'Check each screenshot for correctness',
+    summary: 'A verifier subagent walks each scenario\'s screenshots in order, checks the expected state, and appends candidate findings. It does not adjudicate.',
+    role: 'verifier',
+    skill: 'autoqa-verify',
+    separateSubagent: true,
+    freshContext: true,
+    writesFindings: true,
+    reads: ['scenarios'],
+    optionalReads: [],
+    writes: [],
+    completion: 'marker',
+  },
+  {
     id: 'capture',
     title: 'Capture screens for design review',
     summary: 'Review each screen and each graph edge via the autoqa-design-review sub-skill.',
@@ -232,6 +246,7 @@ export const MODES = {
     'understand',
     'scenarios',
     'execute',
+    'verify',
     'findings',
     'timeline',
     'merge-filter',
@@ -252,7 +267,7 @@ export const MODES = {
   ],
 };
 
-const FINDING_WRITER_ROLES = new Set(['tester', 'design-reviewer']);
+const FINDING_WRITER_ROLES = new Set(['tester', 'design-reviewer', 'verifier']);
 
 export const WORKFLOW_HELP = `autoqa workflow — artifact contract and resumable phases
 
@@ -266,7 +281,7 @@ Usage:
         [--config <path>] [--dir <path>] [--run-dir <path>] [--note <text>]
 
 Modes:
-  qa      /autoqa qa. Exercises journeys through the autoqa-cuj sub-skill.
+  qa      /autoqa qa. Exercises journeys through autoqa-cuj, then autoqa-verify checks screenshots.
   design  /autoqa design. Reviews each screen and each graph edge through the autoqa-design-review sub-skill.
 
 Run-folder chain:
@@ -577,10 +592,13 @@ export function assertWorkflowContract() {
 
   const qa = MODES.qa;
   const design = MODES.design;
-  for (const id of ['scenarios', 'execute', 'timeline']) {
+  for (const id of ['scenarios', 'execute', 'verify', 'timeline']) {
     if (!qa.includes(id) || design.includes(id)) throw new Error(`${id} belongs to qa only`);
   }
   if (!design.includes('capture') || qa.includes('capture')) throw new Error('capture belongs to design only');
+  if (qa.indexOf('execute') + 1 !== qa.indexOf('verify') || qa.indexOf('verify') + 1 !== qa.indexOf('findings')) {
+    throw new Error('qa must run execute, then verify, then findings');
+  }
   if (qa.indexOf('findings') > qa.indexOf('timeline') || qa.indexOf('timeline') > qa.indexOf('merge-filter')) {
     throw new Error('qa must record findings, then the timeline, then merge');
   }
@@ -609,6 +627,16 @@ export function assertWorkflowContract() {
   }
   if (phaseById('capture').skill !== 'autoqa-design-review' || !phaseById('capture').writesFindings) {
     throw new Error('capture must delegate to the autoqa-design-review sub-skill');
+  }
+  const verify = phaseById('verify');
+  if (verify.role !== 'verifier' || verify.skill !== 'autoqa-verify') {
+    throw new Error('verify must be the autoqa-verify subagent');
+  }
+  if (!verify.separateSubagent || !verify.freshContext || !verify.writesFindings) {
+    throw new Error('verify must be a fresh subagent that writes candidate findings');
+  }
+  if (verify.writes.includes('decisions') || verify.completion !== 'marker') {
+    throw new Error('verify appends candidates and is not inferred from findings.jsonl or the ledger');
   }
   if (phaseById('adjudicate').writes.join(',') !== 'decisions' || phaseById('adjudicate').completion !== 'marker') {
     throw new Error('adjudicate appends the ledger and is never inferred from an existing file');

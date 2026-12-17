@@ -160,6 +160,16 @@ test('createNetlogBuffer tracks bounded ring buffer and X-AutoQA-Fault attributi
   assert.equal(errors[1].injected, false);
 });
 
+test('createNetlogBuffer keeps a small JSON write body and drops anything else', () => {
+  const buf = createNetlogBuffer();
+  buf.push({ method: 'POST', url: 'http://127.0.0.1/api/cart', status: 200, json: { count: 1 } });
+  assert.deepEqual(buf.recent(1)[0].json, { count: 1 });
+  buf.push({ method: 'GET', url: 'http://127.0.0.1/api/cart', status: 200 });
+  assert.equal(buf.recent(1)[0].json, null);
+  buf.push({ method: 'POST', url: 'http://127.0.0.1/api/cart', status: 200, json: { blob: 'x'.repeat(3000) } });
+  assert.equal(buf.recent(1)[0].json, null);
+});
+
 test('createErrorLog supports non-draining --all and cursor-based --since-last reads', () => {
   const log = createErrorLog();
   log.push('console: first');

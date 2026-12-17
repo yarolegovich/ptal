@@ -4,8 +4,8 @@ description: >-
   Top-level AutoQA router. Use for `/autoqa qa`, `/autoqa design`, end-to-end
   QA, CUJ testing, or a principal design review. Runs the artifact-contract
   phases in order, including ledger-match, advocate, and adjudicate, and
-  delegates slot driving and screen review to the autoqa-cuj and
-  autoqa-design-review sub-skills.
+  delegates slot driving, screenshot checks, and screen review to the
+  autoqa-cuj, autoqa-verify, and autoqa-design-review sub-skills.
 ---
 
 # AutoQA
@@ -29,6 +29,9 @@ The advocate and the judge must be separate subagents.
 - `qa` execute phase: follow [autoqa-cuj](../autoqa-cuj/SKILL.md). One tester
   subagent per slot. Testers return evidence. They do not match the ledger,
   advocate, or adjudicate.
+- `qa` verify phase: follow [autoqa-verify](../autoqa-verify/SKILL.md). The
+  verifier checks each screenshot against the expected state and appends
+  candidate findings. It does not match the ledger, advocate, or adjudicate.
 - `design` capture phase: follow [autoqa-design-review](../autoqa-design-review/SKILL.md).
   The design reviewer returns `design-findings.json` (each item is `tactical` or
   `radical`, with `direction`) and a one-page assessment. It does not write the
@@ -50,7 +53,7 @@ Details, the ledger line shape, and resume markers:
 Run phases in this order. Do not start a later phase while an earlier one is
 `pending` or `in-progress`.
 
-qa: understand → scenarios → execute → findings → timeline → merge-filter → ledger-match → advocate → adjudicate → report
+qa: understand → scenarios → execute → verify → findings → timeline → merge-filter → ledger-match → advocate → adjudicate → report
 
 design: understand → capture → findings → merge-filter → ledger-match → advocate → adjudicate → report
 
@@ -69,8 +72,8 @@ directory and drop `app-model.md` and `scenarios.md`.
 Mark a phase `in-progress` before you create its output files. `understand`,
 `scenarios`, `findings`, `timeline`, and `report` can be treated as complete
 when those files already exist and no marker says otherwise. `execute`,
-`capture`, `merge-filter`, `ledger-match`, `advocate`, and `adjudicate` are
-complete only when their marker says so. An existing
+`verify`, `capture`, `merge-filter`, `ledger-match`, `advocate`, and
+`adjudicate` are complete only when their marker says so. An existing
 `.autoqa/decisions.jsonl` does not skip `adjudicate`.
 
 ## Phases
@@ -108,7 +111,9 @@ run-folder copy at `<runDir>/app-model.md`.
 
 Cover the critical journeys. When the product has more than one actor, include
 at least one scenario where those actors interact, with the step each actor
-takes and what the other actor should observe. You may start from
+takes and what the other actor should observe. Record each step's expected
+state in an `autoqa-scenario` block (content, what another actor should see,
+and error states) so the verify phase can check it. You may start from
 `.autoqa/journeys.md` and `.autoqa/personas.mjs` when they already exist. Leave
 those repo files in place so a human can edit them. Mark `complete`.
 
@@ -128,6 +133,25 @@ tester its own slot and only its own `drive` script. Wait until every tester
 has reported screenshots, `netlog` lines, and errors. The sub-skill then stops
 the harness; logs and screenshots stay on disk for the later phases. Mark
 `complete`.
+
+### verify
+
+`qa` only. Inputs: `scenarios.md` and `<runDir>/shots`. Role: verifier
+subagent. This phase is complete only when its marker says so. An existing
+`findings.jsonl` does not skip it.
+
+Follow the [autoqa-verify](../autoqa-verify/SKILL.md) sub-skill. It walks each
+scenario's screenshots in step order and checks the expected state: content,
+data that should be visible from another user, and error states. Each mismatch
+is appended as a candidate finding with the screenshot path. The verifier does
+not merge, match the ledger, advocate, or adjudicate, and it does not write
+`.autoqa/decisions.jsonl`.
+
+```bash
+npx autoqa verify --run-dir <runDir>
+```
+
+Mark `complete` after every scenario step has been checked.
 
 ### capture
 

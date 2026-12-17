@@ -203,7 +203,7 @@ npx autoqa doctor
 npm i -D autoqa --registry https://your-private-registry.example
 ```
 
-`npx autoqa skills install` copies the `autoqa` router and the `autoqa-cuj` and `autoqa-design-review` sub-skills into `.claude/skills` and `.agents/skills` of the current project (pass `--dir` for another root). Limit the copy with `--target .claude/skills` or `--target .agents/skills`. Re-running it refreshes those skills and leaves any other skills in place. The package root is also a Claude Code plugin (`.claude-plugin/plugin.json`). Claude Code loads skills from the default `skills/` directory, including from a checkout or from `node_modules/autoqa` via `--plugin-dir`.
+`npx autoqa skills install` copies the `autoqa` router and the `autoqa-cuj`, `autoqa-verify`, and `autoqa-design-review` sub-skills into `.claude/skills` and `.agents/skills` of the current project (pass `--dir` for another root). Limit the copy with `--target .claude/skills` or `--target .agents/skills`. Re-running it refreshes those skills and leaves any other skills in place. The package root is also a Claude Code plugin (`.claude-plugin/plugin.json`). Claude Code loads skills from the default `skills/` directory, including from a checkout or from `node_modules/autoqa` via `--plugin-dir`.
 
 `npx autoqa doctor` runs the preflight check before `autoqa start`. When the playwright check fails, its output names `npx playwright install --with-deps chromium`. Run that, then run doctor again.
 
@@ -262,6 +262,7 @@ The stated limit for `--quick` is 180000 ms. A quick pass of the example finishe
 - [docs/cli.md](docs/cli.md) — commands, per-slot `drive`, viewport presets, run budgets, and `autoqa workflow`
 - [skills/autoqa/SKILL.md](skills/autoqa/SKILL.md) — `/autoqa qa` and `/autoqa design`
 - [skills/autoqa-cuj/SKILL.md](skills/autoqa-cuj/SKILL.md) — the execute phase
+- [skills/autoqa-verify/SKILL.md](skills/autoqa-verify/SKILL.md) — the screenshot correctness step
 - [skills/autoqa-design-review/SKILL.md](skills/autoqa-design-review/SKILL.md) — the capture phase: per-screen and per-flow review, tactical and radical findings
 - [examples/buggy-shop/](examples/buggy-shop/) — planted bugs. `node examples/buggy-shop/run-ci.mjs` runs start, drive, faults, dedup, and report twice.
 - [docs/history/SURVEY-AND-ARCHITECTURE.md](docs/history/SURVEY-AND-ARCHITECTURE.md) — the original 8-agent usability survey and architecture blueprint
