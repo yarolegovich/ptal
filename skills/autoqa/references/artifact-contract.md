@@ -90,3 +90,18 @@ the product, so a later round can see an opposite proposal.
 The advocate and the judge must be separate subagents. The judge never wrote
 the finding and never wrote the advocate's case. The orchestrator dispatches
 them; it does not fill either role inside its own context.
+
+## Run controls
+
+`budget.json` in the run folder is written by `autoqa start` and
+`autoqa budget plan`. It is not one of the six artifact-chain files. It records
+the preset (`quick` or `deep`), `maxSubagents`, `screenshotsPerSlot`,
+`wallClockMs`, `advocateMinSeverity`, `maxAdvocateCalls`, `startedAt`, and
+`deadlineAt`.
+
+The quick preset's stated wall-clock limit is 180000 ms. The default advocate
+threshold is P2 (P0 is the most severe, so P0, P1, and P2 qualify). Radical
+findings qualify at any severity and still consume the advocate call cap.
+
+`summary.json` records `durationMs`, `screenshotCount`, and `findingCount`.
+`advocate-queue.json` lists the findings the advocate may be called for.

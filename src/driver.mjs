@@ -8,8 +8,8 @@
  *
  *   node src/driver.mjs serve --slot <id> --origin <url> --port <n> --token <t> \
  *     --shots <dir> [--viewport iphone-15] [--locale en-US] [--color-scheme light] \
- *     [--control-url http://127.0.0.1:8100] [--storage-state <file>] [--no-auto-audit]
- *     [--fault-injected --fault-match <file>]
+ *     [--control-url http://127.0.0.1:8100] [--storage-state <file>] [--no-auto-audit] \
+ *     [--fault-injected --fault-match <file>] [--max-shots <n>] [--deadline <iso>]
  *   node src/driver.mjs send --port <n> --token <t> -- <command> [args]
  *
  * Commands:
@@ -31,6 +31,7 @@
  *                                      activeFaultPreset and pendingFailNextRules are set only
  *                                      for fault-injected slots; both are null on normal slots.
  *                                      alerts and visibleText are recorded for screenshot dedup.
+ *                                      Refuses when --max-shots is already used or --deadline has passed.
  *   audit                              run DOM layout & chaos invariants audit on current view
  *   netlog [limit] [--errors] [--json] inspect recent HTTP requests (includes X-AutoQA-Fault flag)
  *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
@@ -48,6 +49,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { assertScreenshotAllowed } from './budget.mjs';
 import { createNavigationTracker } from './graph.mjs';
 import { isProxyApiPath } from './proxy.mjs';
 
@@ -1125,6 +1127,15 @@ export async function startDriverServer(args, options = {}) {
   const faultInjected = args.includes('--fault-injected');
   const faultMatchPath = argValue(args, '--fault-match', '');
   const autoAuditOnShot = !args.includes('--no-auto-audit');
+  const maxShotsArg = argValue(args, '--max-shots', '');
+  let maxShots = null;
+  if (maxShotsArg !== '') {
+    maxShots = Number(maxShotsArg);
+    if (!Number.isInteger(maxShots) || maxShots < 1) {
+      throw new Error(`--max-shots must be a positive integer (got ${maxShotsArg})`);
+    }
+  }
+  const deadline = argValue(args, '--deadline', '');
 
   if (!slot || !origin || !Number.isInteger(port) || port < 0 || port > 65535 || !token) {
     throw new Error('serve needs --slot, --origin, --port and --token');
@@ -1496,6 +1507,7 @@ export async function startDriverServer(args, options = {}) {
     },
 
     async shot({ words, flags }) {
+      assertScreenshotAllowed({ shotsDir, maxShots, deadline });
       const name = (words[0] || `shot-${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, '_').replace(/\.png$/, '');
       const file = path.join(shotsDir, `${name}.png`);
       const metaFile = path.join(shotsDir, `${name}.meta.json`);

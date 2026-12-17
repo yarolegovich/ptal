@@ -3,6 +3,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { normalizeBudget } from './budget.mjs';
+
 export const DEFAULT_CONFIG_FILE = 'autoqa.config.mjs';
 
 export const DEFAULT_SLOTS = [
@@ -244,6 +246,7 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     target,
     proxy,
     driver,
+    budget: normalizeBudget(raw.budget),
     slots: raw.slots ?? null,
     seed: raw.seed ?? null,
     docs,
