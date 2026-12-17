@@ -10,7 +10,10 @@ Findings are batched per screen. When `nav-graph.json` has a node for that scree
 
 - Pick exactly one position from the allowed list.
 - At most one rebuttal. If the finding already has an advocate case, keep it. Do not add a second position.
-- If the current ledger line for this fingerprint is not a `reopen`, write nothing. The earlier position stands, so a later round does not flip-flop.
+- If the current ledger line for this fingerprint is not a `reopen`, write nothing.
+  The earlier position stands, so a later round does not flip-flop. Exception:
+  when `ledger-match.jsonl` marks this finding as `reopen` or `regression`, argue
+  it again and cite what changed relative to that prior decision.
 - Every claim needs a checkable pointer: `file:line`, a commit SHA, a screenshot path you captured, `drive` commands that reproduce it, a ledger id (`D-0001`), or a `by-design:` id.
 - Do not raise new findings, change scope, or argue taste. "I prefer the current look" has no weight.
 - If you cannot find real evidence, answer `concede`. Conceding cheaply is correct. Unsupported defenses lower your credibility.

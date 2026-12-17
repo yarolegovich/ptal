@@ -19,6 +19,7 @@ import { advocateDecision, isRadicalFinding, readBudgetFile, resolveBudget, BUDG
 import { DEFAULT_CONFIG_FILE, loadConfig } from './config.mjs';
 import { ADVOCATE_POSITIONS, actionOf, fingerprintKey, readDecisions } from './decisions.mjs';
 import { normalizeFinding, readFindings, replaceFindings } from './findings.mjs';
+import { readLedgerMatchReopens } from './ledger-match.mjs';
 
 export { ADVOCATE_POSITIONS };
 
@@ -729,6 +730,7 @@ function writeSlot(runDir) {
 }
 
 export function buildAdvocatePacket({ findings, batches, context }) {
+  const priorByFinding = context.priorByFinding || new Map();
   return {
     role: 'advocate',
     slot: ADVOCATE_SLOT,
@@ -749,7 +751,12 @@ export function buildAdvocatePacket({ findings, batches, context }) {
     batches: batches.map((batch) => ({
       screen: batch.screen,
       node: batch.node,
-      findings: batch.findings.map((finding) => advocateView(finding)),
+      findings: batch.findings.map((finding) => {
+        const view = advocateView(finding);
+        const prior = priorByFinding.get(finding.id);
+        if (prior) view.previous_decision = prior;
+        return view;
+      }),
     })),
   };
 }
@@ -794,6 +801,7 @@ export function runAdvocate({
   const findings = readFindings(resolvedRun);
   const existing = readExistingCases(resolvedRun);
   const ledger = ledgerByFingerprint(readDecisions(resolvedLedger));
+  const ledgerMatchOpen = readLedgerMatchReopens(resolvedRun);
   const limits = budgetFor(resolvedRun, budget);
   const nodes = loadGraphNodes(resolvedRun);
   const ctx = {
@@ -829,7 +837,10 @@ export function runAdvocate({
     } catch {
       prior = null;
     }
-    if (prior && actionOf(prior) !== 'reopen') {
+    const matchOpen = ledgerMatchOpen.get(finding.id) || null;
+    // ledger-match may reopen via reopen_if or raise a regression without a
+    // ledger reopen line (agent writes cannot append action:reopen).
+    if (prior && actionOf(prior) !== 'reopen' && !matchOpen) {
       held.push({
         finding_id: finding.id,
         decision_id: prior.id,
@@ -884,6 +895,36 @@ export function runAdvocate({
     finding === findings[index] ? finding : normalizeFinding(finding)
   ));
   const slot = writeSlot(resolvedRun);
+  const priorByFinding = new Map();
+  for (const finding of selected) {
+    const matchOpen = ledgerMatchOpen.get(finding.id);
+    if (!matchOpen?.decision_id) continue;
+    let prior = null;
+    try {
+      prior = ledger.get(fingerprintKey(finding.fingerprint)) || null;
+    } catch {
+      prior = null;
+    }
+    if (!prior) {
+      for (const entry of ledger.values()) {
+        if (entry.id === matchOpen.decision_id) {
+          prior = entry;
+          break;
+        }
+      }
+    }
+    if (prior) {
+      priorByFinding.set(finding.id, {
+        id: prior.id,
+        verdict: prior.verdict,
+        reason: prior.reason,
+        rationale: prior.rationale,
+        outcome: matchOpen.outcome,
+        triggers: matchOpen.triggers || [],
+        regression_of: matchOpen.regression_of,
+      });
+    }
+  }
   const packet = buildAdvocatePacket({
     findings: selected,
     batches,
@@ -892,6 +933,7 @@ export function runAdvocate({
       ledgerPath: resolvedLedger,
       byDesignPath: fs.existsSync(resolvedByDesign) ? resolvedByDesign : null,
       appModelPath: resolvedModel,
+      priorByFinding,
     },
   });
   const packetPath = path.join(resolvedRun, ADVOCATE_PACKET_FILE);

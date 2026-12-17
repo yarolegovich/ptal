@@ -104,9 +104,12 @@ One line:
 lightweight filter reject, or `human:<name>` for a person. Filter rejects use
 the same `reason` vocabulary: `by-design`, `graceful-fault`, `nitpick`,
 `edge-case`, and `no-evidence`. `autoqa findings merge` appends those lines.
-Ledger match runs after the merge and does not edit them. `fingerprint.direction`
-records which way the change would move the product, so a later round can see
-an opposite proposal.
+Ledger match runs after the merge (`autoqa ledger-match`) and does not edit
+filter lines. It suppresses previously decided candidates, evaluates
+`reopen_if`, rejects opposite-direction flip-flops without new evidence, and
+raises regressions of accepted decisions. `fingerprint.direction` records which
+way the change would move the product, so a later round can see an opposite
+proposal.
 
 `filtered.jsonl` in the run directory is the merge-filter audit trail. It is
 not one of the six chain files above. One JSON object per filtered cluster,
