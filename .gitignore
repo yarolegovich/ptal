@@ -1,7 +1,8 @@
 node_modules/
 .DS_Store
 *.log
-.autoqa/runs/
+**/.autoqa/runs/
+examples/buggy-shop/.autoqa/decisions.jsonl
 design-review-shots/
 coverage/
 .env

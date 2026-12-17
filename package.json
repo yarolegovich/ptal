@@ -24,7 +24,8 @@
     "./dedup": "./src/dedup.mjs",
     "./workflow": "./src/workflow.mjs",
     "./graph": "./src/graph.mjs",
-    "./budget": "./src/budget.mjs"
+    "./budget": "./src/budget.mjs",
+    "./report": "./src/report.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

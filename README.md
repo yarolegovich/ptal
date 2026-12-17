@@ -203,6 +203,7 @@ npm i -D autoqa --registry https://your-private-registry.example
 
 `npx autoqa doctor` runs the preflight check before `autoqa start`. When the playwright check fails, its output names `npx playwright install --with-deps chromium`. Run that, then run doctor again.
 
+
 ## Deployed targets (direct mode)
 
 A deployed site uses `target.url` on its own. That is direct mode: AutoQA does not start a proxy, a backend, or Vite. Each slot is a separate Playwright context, and auth comes from that slot's `storageState`.
@@ -258,6 +259,7 @@ The stated limit for `--quick` is 180000 ms. A quick pass of the example finishe
 - [skills/autoqa/SKILL.md](skills/autoqa/SKILL.md) — `/autoqa qa` and `/autoqa design`
 - [skills/autoqa-cuj/SKILL.md](skills/autoqa-cuj/SKILL.md) — the execute phase
 - [skills/autoqa-design-review/SKILL.md](skills/autoqa-design-review/SKILL.md) — the capture phase
+- [examples/buggy-shop/](examples/buggy-shop/) — planted bugs. `node examples/buggy-shop/run-ci.mjs` runs start, drive, faults, dedup, and report twice.
 - [docs/history/SURVEY-AND-ARCHITECTURE.md](docs/history/SURVEY-AND-ARCHITECTURE.md) — the original 8-agent usability survey and architecture blueprint
 
 ## Testing
