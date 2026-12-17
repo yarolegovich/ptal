@@ -42,14 +42,17 @@ have run, synthesize raw session notes into one actionable report.
 
 ## 3. Filtering Gate (Must Pass Before Inclusion)
 
-Drop a raw observation if ANY of these apply (record only a brief count and
-one-line summary in the *Filtered Out* appendix):
+Drop a raw observation if ANY of these apply. `autoqa findings merge` records
+the drop in `filtered.jsonl` and as a ledger `reject` with `decided_by: filter`.
+The reason codes are `by-design`, `graceful-fault`, `nitpick`, `edge-case`, and
+`no-evidence`. Thresholds (`minEvidence`, `nitpickMaxSeverity`,
+`edgeCaseMaxSeverity`) live in `autoqa.config.mjs`.
 
-- Matches an intentional behavior in `.autoqa/by-design.md`
-- Is a local/headless-browser-only limitation documented in `.autoqa/by-design.md`
-- Is an expected graceful error response during fault injection
-- Is a purely subjective aesthetic nitpick without usability impact
-- Lacks concrete evidence (not observed in screenshots, sidecars, `netlog`, or logs)
+- `by-design` — matches an intentional behavior or a local/headless limitation in `.autoqa/by-design.md`
+- `graceful-fault` — a fault-injected slot showed a handled error response
+- `nitpick` — a purely subjective aesthetic note without usability impact, at or below `nitpickMaxSeverity`
+- `edge-case` — an empty-state or rare-path note at or below `edgeCaseMaxSeverity`
+- `no-evidence` — lacks concrete evidence (not observed in screenshots, sidecars, `netlog`, or logs)
 
 ---
 

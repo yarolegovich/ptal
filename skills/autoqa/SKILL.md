@@ -244,12 +244,46 @@ are in [references/timeline.md](./references/timeline.md). Mark `complete`.
 
 ### merge-filter
 
-Inputs: `findings.jsonl` (and `timeline.jsonl` on a qa pass).
-Output: `findings.jsonl` rewritten in place. Completion is the phase marker.
+Inputs: `findings.jsonl` (and `timeline.jsonl` on a qa pass), `.autoqa/by-design.md`
+when it exists, and `filter` thresholds in `autoqa.config.mjs`.
+Outputs: `findings.jsonl` rewritten in place, `<runDir>/filtered.jsonl`, and
+lightweight `reject` lines appended to `.autoqa/decisions.jsonl`.
+Completion is the phase marker. Ledger match runs after this phase.
 
-Cluster candidates that share a route, a component, and an error signature
-into one finding and list every affected slot. Record a reason on anything you
-set aside. Do not append `.autoqa/decisions.jsonl` here. Mark `complete`.
+`npx autoqa findings merge --run-dir <runDir> --dry-run --json` clusters
+candidates that share a route (`fingerprint.screen`), a component
+(`fingerprint.component`), and an error signature. The signature is the HTTP
+status or `ERROR_CODE` in `observed` when one is present, otherwise the
+normalized claim. You are the LLM pass: confirm those clusters and apply the
+filter gate. Accept the proposal with `npx autoqa findings merge --run-dir <runDir>`.
+Override it with `--confirm <file>` before anything is written:
+
+```json
+{
+  "clusters": [["F-0001", "F-0002"], ["F-0003"]],
+  "filters": [{ "id": "F-0003", "reason": "by-design", "rationale": "Listed in by-design.md." }]
+}
+```
+
+`clusters` must list every candidate id once. When `filters` is present it is
+the whole gate, and an empty list keeps every cluster. When `filters` is
+omitted, the deterministic gate runs.
+
+Duplicates across slots collapse to one finding. `slots` lists every affected
+slot, and `merged_from` lists the absorbed ids. Reason codes are the ledger
+vocabulary: `by-design`, `graceful-fault`, `nitpick`, `edge-case`,
+`no-evidence`. Local-preview limitations live in `by-design.md` and use
+`by-design`. Thresholds: `minEvidence`, `nitpickMaxSeverity`,
+`edgeCaseMaxSeverity`. A ceiling of `P2` filters only P2. `null` disables that
+reason. The gate checks no-evidence, then by-design, then graceful-fault, then
+nitpick, then edge-case.
+
+Filtered clusters are rewritten with `status` `suppressed`. `filtered.jsonl`
+is the audit trail (one object per filtered cluster, including the reason).
+Each new filter appends a ledger line with `verdict` `reject`, `reason` set to
+that code, and `decided_by` `filter`. Do not rewrite earlier ledger lines. A
+`decided_by` that starts with `human:` stays in place, and that cluster remains
+a candidate for ledger-match. Mark `complete`.
 
 ### ledger-match
 

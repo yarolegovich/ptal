@@ -30,6 +30,7 @@
     "./budget": "./src/budget.mjs",
     "./report": "./src/report.mjs",
     "./findings": "./src/findings.mjs",
+    "./findings-merge": "./src/findings-merge.mjs",
     "./design-review": "./src/design-review.mjs",
     "./verify": "./src/verify.mjs",
     "./timeline": "./src/timeline.mjs"

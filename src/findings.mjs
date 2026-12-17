@@ -4,7 +4,8 @@
  * Testers append candidates with `drive note --json` or `autoqa finding add`.
  * Merge, ledger match, the advocate, and adjudication update these records
  * later. This module checks the line shape and rejects invalid candidates
- * before they are written.
+ * before they are written. Clustering and the filter gate live in
+ * src/findings-merge.mjs.
  */
 
 import fs from 'node:fs';
@@ -52,6 +53,12 @@ export const EVIDENCE_FIELDS = ['screenshots', 'netlog_ids', 'log_refs'];
 export const FINGERPRINT_FIELDS = ['kind', 'screen', 'component', 'lens', 'claim', 'direction'];
 
 export const ADVOCATE_FIELDS = ['position', 'argument', 'evidence'];
+
+/** Optional fields `autoqa findings merge` may add. Candidates cannot set them. */
+export const FINDING_MERGE_FIELDS = ['slots', 'merged_from'];
+
+const SLOT_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const FINDING_ID = /^F-[A-Za-z0-9][A-Za-z0-9._:-]{0,78}$/;
 
 const PROSE_MAX = 8000;
 const LIST_MAX = 20;
@@ -267,23 +274,62 @@ function collectAdvocate(input, issues) {
   };
 }
 
+function collectIdList(input, issues, key, pattern, label) {
+  if (!Object.prototype.hasOwnProperty.call(input, key) || input[key] === undefined) return undefined;
+  if (!Array.isArray(input[key]) || input[key].length === 0) {
+    issues.push(`${key} must be a non-empty array of ${label}`);
+    return undefined;
+  }
+  if (input[key].length > LIST_MAX) {
+    issues.push(`${key} must contain at most ${LIST_MAX} entries`);
+    return undefined;
+  }
+  const out = [];
+  const seen = new Set();
+  for (const entry of input[key]) {
+    if (typeof entry !== 'string' || !pattern.test(entry.trim())) {
+      issues.push(`${key} entries must be ${label}`);
+      return undefined;
+    }
+    const id = entry.trim();
+    if (seen.has(id)) {
+      issues.push(`${key} repeats ${id}`);
+      return undefined;
+    }
+    seen.add(id);
+    out.push(id);
+  }
+  out.sort((a, b) => a.localeCompare(b));
+  return out;
+}
+
 function collectFinding(input, issues) {
   if (!isPlainObject(input)) {
     issues.push('finding must be a JSON object');
     return null;
   }
-  for (const issue of unknownKeys(input, FINDING_FIELDS, '')) issues.push(issue);
+  for (const issue of unknownKeys(input, [...FINDING_FIELDS, ...FINDING_MERGE_FIELDS], '')) issues.push(issue);
 
   const finding = {};
-  if (typeof input.id !== 'string' || !/^F-[A-Za-z0-9][A-Za-z0-9._:-]{0,78}$/.test(input.id.trim())) {
+  if (typeof input.id !== 'string' || !FINDING_ID.test(input.id.trim())) {
     issues.push('id must look like F-0001');
   } else {
     finding.id = input.id.trim();
   }
-  if (typeof input.slot !== 'string' || !/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(input.slot.trim())) {
+  if (typeof input.slot !== 'string' || !SLOT_ID.test(input.slot.trim())) {
     issues.push('slot must be a slot id such as user-primary');
   } else {
     finding.slot = input.slot.trim();
+  }
+  const slots = collectIdList(input, issues, 'slots', SLOT_ID, 'slot ids such as user-primary');
+  if (slots) {
+    if (finding.slot && !slots.includes(finding.slot)) issues.push('slots must include the finding slot');
+    else finding.slots = slots;
+  }
+  const mergedFrom = collectIdList(input, issues, 'merged_from', FINDING_ID, 'finding ids such as F-0001');
+  if (mergedFrom) {
+    if (finding.id && mergedFrom.includes(finding.id)) issues.push('merged_from must not include the finding id');
+    else finding.merged_from = mergedFrom;
   }
   pushText(issues, finding, 'scenario', input.scenario, { max: 160, singleLine: true });
   pushText(issues, finding, 'step', input.step, { max: 160, singleLine: true });
@@ -328,29 +374,19 @@ function collectFinding(input, issues) {
   }
 
   if (FINDING_FIELDS.some((field) => finding[field] === undefined)) return null;
-  return {
-    id: finding.id,
-    slot: finding.slot,
-    scenario: finding.scenario,
-    step: finding.step,
-    category: finding.category,
-    severity: finding.severity,
-    observed: finding.observed,
-    expected: finding.expected,
-    why_it_matters: finding.why_it_matters,
-    suggested_fix: finding.suggested_fix,
-    risk: finding.risk,
-    evidence: finding.evidence,
-    fingerprint: finding.fingerprint,
-    status: finding.status,
-    decision_ref: finding.decision_ref,
-    advocate: finding.advocate,
-  };
+  const ordered = {};
+  for (const field of FINDING_FIELDS) {
+    ordered[field] = finding[field];
+    if (field === 'slot' && finding.slots) ordered.slots = finding.slots;
+  }
+  if (finding.merged_from) ordered.merged_from = finding.merged_from;
+  return ordered;
 }
 
 /**
  * Validate a stored finding and return it in canonical field order.
  * `decision_ref` and `advocate` may be null. Status may be any published value.
+ * `slots` and `merged_from` are kept when merge wrote them, and omitted otherwise.
  */
 export function normalizeFinding(input) {
   const issues = [];
@@ -391,7 +427,15 @@ export function prepareCandidate(input, { slot } = {}) {
   if (Object.prototype.hasOwnProperty.call(input, 'advocate') && input.advocate !== null) {
     issues.push('candidates cannot set advocate');
   }
+  if (Object.prototype.hasOwnProperty.call(input, 'slots')) {
+    issues.push('candidates cannot set slots');
+  }
+  if (Object.prototype.hasOwnProperty.call(input, 'merged_from')) {
+    issues.push('candidates cannot set merged_from');
+  }
   const draft = { ...input, status: 'candidate', decision_ref: null, advocate: null };
+  delete draft.slots;
+  delete draft.merged_from;
   if (slot !== undefined && slot !== null && String(slot) !== '') {
     if (draft.slot === undefined) draft.slot = slot;
     else if (draft.slot !== slot) issues.push(`slot must match the recording slot (${slot})`);
@@ -500,6 +544,32 @@ export function appendFinding(runDir, input, options = {}) {
     }
     fs.appendFileSync(file, `${JSON.stringify(finding)}\n`);
     return finding;
+  });
+}
+
+/** Replace findings.jsonl with these records. Invalid records leave the file unchanged. */
+export function replaceFindings(runDir, findings) {
+  const dir = requireRunDir(runDir);
+  const file = path.join(dir, FINDINGS_FILE);
+  const normalized = [];
+  const seen = new Set();
+  for (const input of findings) {
+    const finding = normalizeFinding(input);
+    if (seen.has(finding.id)) throw new FindingValidationError([`id ${finding.id} is repeated`]);
+    seen.add(finding.id);
+    normalized.push(finding);
+  }
+  const body = normalized.length ? `${normalized.map((item) => JSON.stringify(item)).join('\n')}\n` : '';
+  return withFindingsLock(file, () => {
+    const tmp = `${file}.${process.pid}.tmp`;
+    try {
+      fs.writeFileSync(tmp, body);
+      fs.renameSync(tmp, file);
+    } catch (err) {
+      fs.rmSync(tmp, { force: true });
+      throw err;
+    }
+    return normalized;
   });
 }
 

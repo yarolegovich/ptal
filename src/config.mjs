@@ -46,6 +46,52 @@ export const DEFAULT_DRIVER_CONFIG = {
   dedupThreshold: 0.98,
 };
 
+/** Ceilings for `autoqa findings merge`. P0 is the most severe, P2 the mildest. */
+export const DEFAULT_FILTER_CONFIG = Object.freeze({
+  minEvidence: 1,
+  nitpickMaxSeverity: 'P2',
+  edgeCaseMaxSeverity: 'P2',
+  checkEvidenceFiles: true,
+});
+
+const FILTER_FIELDS = ['minEvidence', 'nitpickMaxSeverity', 'edgeCaseMaxSeverity', 'checkEvidenceFiles'];
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeSeverityCeiling(value, label) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (value === 'P0' || value === 'P1' || value === 'P2') return value;
+  throw new Error(`filter.${label} must be P0, P1, P2, or null`);
+}
+
+export function normalizeFilter(raw) {
+  const source = raw === undefined || raw === null ? {} : raw;
+  if (!isPlainObject(source)) throw new Error('filter must be an object');
+  for (const key of Object.keys(source)) {
+    if (!FILTER_FIELDS.includes(key)) throw new Error(`unknown filter field "${key}"`);
+  }
+  const minEvidence = source.minEvidence === undefined ? DEFAULT_FILTER_CONFIG.minEvidence : source.minEvidence;
+  if (!Number.isInteger(minEvidence) || minEvidence < 0 || minEvidence > 20) {
+    throw new Error('filter.minEvidence must be an integer from 0 to 20');
+  }
+  const nitpick = normalizeSeverityCeiling(source.nitpickMaxSeverity, 'nitpickMaxSeverity');
+  const edge = normalizeSeverityCeiling(source.edgeCaseMaxSeverity, 'edgeCaseMaxSeverity');
+  if (source.checkEvidenceFiles !== undefined && typeof source.checkEvidenceFiles !== 'boolean') {
+    throw new Error('filter.checkEvidenceFiles must be a boolean');
+  }
+  return {
+    minEvidence,
+    nitpickMaxSeverity: nitpick === undefined ? DEFAULT_FILTER_CONFIG.nitpickMaxSeverity : nitpick,
+    edgeCaseMaxSeverity: edge === undefined ? DEFAULT_FILTER_CONFIG.edgeCaseMaxSeverity : edge,
+    checkEvidenceFiles: source.checkEvidenceFiles === undefined
+      ? DEFAULT_FILTER_CONFIG.checkEvidenceFiles
+      : source.checkEvidenceFiles,
+  };
+}
+
 /** Shown at start and in the docs. Direct mode mutates whatever host `target.url` names. */
 export const DIRECT_MODE_PRODUCTION_WARNING = 'Do not run writes against production.';
 
@@ -247,6 +293,7 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     proxy,
     driver,
     budget: normalizeBudget(raw.budget),
+    filter: normalizeFilter(raw.filter),
     slots: raw.slots ?? null,
     seed: raw.seed ?? null,
     docs,
