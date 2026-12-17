@@ -73,7 +73,7 @@ export const PHASES = [
   {
     id: 'understand',
     title: 'Understand the app',
-    summary: 'Write app-model.md from the repo and the target URL or config.',
+    summary: 'Read the README, router, and API schema, then fill app-model.md with autoqa discover.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,

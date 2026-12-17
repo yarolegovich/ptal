@@ -42,5 +42,6 @@ export default {
   docs: {
     journeys: './.autoqa/journeys.md',
     byDesign: './.autoqa/by-design.md',
+    brandRubric: './.autoqa/brand-rubric.md',
   },
 };

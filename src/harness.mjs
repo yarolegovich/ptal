@@ -30,8 +30,9 @@ import {
   resolveSeedFn,
 } from './config.mjs';
 import { curateScreenshots } from './dedup.mjs';
-import { buildNavGraph } from './graph.mjs';
+import { BRAND_RUBRIC_TEMPLATE } from './discover.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
+import { buildNavGraph } from './graph.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DRIVER_PATH = path.join(__dirname, 'driver.mjs');
@@ -523,6 +524,7 @@ export async function cmdInit(args = []) {
   docs: {
     journeys: './.autoqa/journeys.md',
     byDesign: './.autoqa/by-design.md',
+    brandRubric: './.autoqa/brand-rubric.md',
   },
 };
 `,
@@ -576,6 +578,10 @@ Design Review agents filter them out instead of filing false positives.
 ## Local / Web-Preview Limitations
 - (Example) Native payment sheets and biometric prompts are stubbed in headless Chromium.
 `,
+    },
+    {
+      rel: '.autoqa/brand-rubric.md',
+      content: BRAND_RUBRIC_TEMPLATE,
     },
     {
       rel: '.autoqa/journeys.md',
