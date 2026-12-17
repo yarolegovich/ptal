@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import { cmdBudget } from '../src/budget.mjs';
 import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
+import { cmdFinding } from '../src/findings.mjs';
 import {
   cmdDedup,
   cmdFaults,
@@ -76,6 +77,11 @@ Commands:
       Build nav-graph.json from unique screens (after dedup). Edges are labelled
       with the transition action and its frequency. Entry points and dead ends are flagged.
 
+  finding add [--run-dir <dir>] [--slot <id>] [--json <object>]
+      Append one candidate to <runDir>/findings.jsonl. Pass --json '<object>' or pipe
+      the object on stdin. Invalid findings are rejected and not written. Free prose
+      is rejected. Schema: skills/autoqa/references/findings-schema.md.
+
   report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]
       Judge the run against .autoqa/review.json. Writes report.md and report.html.
       Appends new verdicts to .autoqa/decisions.jsonl. --expect-no-new fails when a
@@ -132,6 +138,9 @@ try {
       break;
     case 'graph':
       await cmdGraph(rest);
+      break;
+    case 'finding':
+      await cmdFinding(rest);
       break;
     case 'report':
       await cmdReport(rest);

@@ -109,3 +109,16 @@ findings qualify at any severity and still consume the advocate call cap.
 
 `summary.json` records `durationMs`, `screenshotCount`, and `findingCount`.
 `advocate-queue.json` lists the findings the advocate may be called for.
+
+## Findings line
+
+`findings.jsonl` is one finding object per line. The published schema is
+[findings-schema.md](./findings-schema.md). `autoqa finding add` and
+`drive note --json` append a candidate and reject a line that does not match.
+Free prose is rejected and is not written.
+
+A candidate leaves `status` as `candidate`, `decision_ref` as null, and
+`advocate` as null. Later phases may set `status` to `suppressed`,
+`contested`, `accepted`, `rejected`, or `deferred`, and may fill `decision_ref`
+and `advocate` (`position`, `argument`, `evidence`). `fingerprint` includes
+`direction`, so a later round can tell an opposite proposal from the same claim.

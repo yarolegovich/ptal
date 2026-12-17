@@ -1,9 +1,10 @@
 /**
  * Resumable QA and design-review workflow.
  *
- * Phase order and the artifact contract live here. Finding-schema validation,
- * journey generation, ledger commands, the advocate prompt, the judge rubric,
- * and report rendering are later phases that should call into this order.
+ * Phase order and the artifact contract live here. Journey generation, ledger
+ * commands, the advocate prompt, the judge rubric, and report rendering are
+ * later phases that should call into this order. Finding schema validation
+ * lives in src/findings.mjs.
  */
 
 import fs from 'node:fs';
@@ -129,7 +130,7 @@ export const PHASES = [
   {
     id: 'findings',
     title: 'Record candidate findings',
-    summary: 'Append candidate findings as JSON lines. Do not drop one because you disagree with it.',
+    summary: 'Append candidate findings with autoqa finding add or drive note --json. Invalid entries are rejected.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,

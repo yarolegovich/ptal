@@ -37,6 +37,8 @@
  *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
  *   eval <js>                          evaluate an expression in the page
  *   where                              current URL and title
+ *   note --json <object>               append one candidate finding (stdin when --json has no value).
+ *                                      Free prose is rejected. See findings.jsonl schema.
  *   batch [json] [--json]              run commands in one round trip (JSON argv, or stdin JSON/lines)
  *
  * @N refs refresh after open/back/reload and any click that changes the URL.
@@ -50,6 +52,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { assertScreenshotAllowed } from './budget.mjs';
+import { FindingValidationError, appendFinding, parseFindingJson } from './findings.mjs';
 import { createNavigationTracker } from './graph.mjs';
 import { isProxyApiPath } from './proxy.mjs';
 
@@ -332,9 +335,13 @@ export function resolveBatchInput({ words = [], flags = {}, stdin = '' } = {}) {
   return { steps: parseBatchSteps(source), jsonOut };
 }
 
-/** True when `send` should read stdin and forward it as the batch payload. */
+/** True when `send` should read stdin and forward it as the command payload. */
 export function commandReadsStdin(argv) {
   const cmd = parseCommand(argv);
+  if (cmd.action === 'note') {
+    if (cmd.words.length > 0) return false;
+    return cmd.flags.json === true || (typeof cmd.flags.json === 'string' && !cmd.flags.json.trim());
+  }
   if (cmd.action !== 'batch') return false;
   if (typeof cmd.flags.json === 'string' && cmd.flags.json.trim()) return false;
   return cmd.words.length === 0;
@@ -1126,6 +1133,8 @@ export async function startDriverServer(args, options = {}) {
   const storageStatePath = argValue(args, '--storage-state', '');
   const faultInjected = args.includes('--fault-injected');
   const faultMatchPath = argValue(args, '--fault-match', '');
+  const runDirArg = argValue(args, '--run-dir', '');
+  const runDir = runDirArg ? path.resolve(runDirArg) : null;
   const autoAuditOnShot = !args.includes('--no-auto-audit');
   const maxShotsArg = argValue(args, '--max-shots', '');
   let maxShots = null;
@@ -1585,6 +1594,29 @@ export async function startDriverServer(args, options = {}) {
 
     async where() {
       return `${page.url()}\n${await page.title()}`;
+    },
+
+    async note(cmd) {
+      try {
+        if (cmd.words.length > 0) {
+          throw new FindingValidationError(['note takes only --json. Free prose is rejected.']);
+        }
+        if (cmd.flags.json === undefined) {
+          throw new FindingValidationError(['note requires --json with one finding object. Free prose is rejected.']);
+        }
+        if (!runDir) throw new Error('drive note requires the driver to be started with --run-dir');
+        const source = cmd.flags.json === true || (typeof cmd.flags.json === 'string' && !cmd.flags.json.trim())
+          ? cmd.stdin
+          : cmd.flags.json;
+        if (typeof source !== 'string' || !source.trim()) {
+          throw new FindingValidationError(['note --json needs a finding object as an argument or on stdin']);
+        }
+        const finding = appendFinding(runDir, parseFindingJson(source), { slot });
+        return JSON.stringify(finding);
+      } catch (err) {
+        if (err && typeof err === 'object') err.expose = true;
+        throw err;
+      }
     },
 
     async batch(cmd) {
