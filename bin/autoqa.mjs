@@ -15,6 +15,7 @@ import { cmdDoctor } from '../src/doctor.mjs';
 import { cmdFinding } from '../src/findings.mjs';
 import { cmdFindings } from '../src/findings-merge.mjs';
 import { cmdLedgerMatch } from '../src/ledger-match.mjs';
+import { cmdPushbackEval } from '../src/pushback-eval.mjs';
 import { cmdTimeline } from '../src/timeline.mjs';
 import { cmdVerify } from '../src/verify.mjs';
 import {
@@ -190,6 +191,12 @@ Commands:
       retest. Human ledger lines are never overturned.
       Schema: skills/autoqa/references/adjudicate.md.
 
+  pushback-eval [--app-dir <path>] [--labels <file>] [--runs N] [--json] [--keep]
+      Score the labelled buggy-shop pushback set over N rounds (default 3).
+      Prints a scorecard: real-bug concede rate, real-bug acceptance,
+      rejection precision, and flip-flop count. Exits 1 when real-bug
+      acceptance is below 90% or flip-flops are above 0.
+
   report [--config <path>] [--run-dir <path>] [--ledger <path>] [--findings] [--review] [--expect-no-new]
       Write report.md and a self-contained report.html from findings.jsonl.
       The table sorts and filters by severity, title, what happened, why it
@@ -288,6 +295,9 @@ try {
       break;
     case 'adjudicate':
       await cmdAdjudicate(rest);
+      break;
+    case 'pushback-eval':
+      await cmdPushbackEval(rest);
       break;
     case 'report':
       await cmdReport(rest);

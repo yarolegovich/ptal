@@ -210,6 +210,12 @@ examined, applies the ordered rubric in
 overturned. After one `needs-evidence` line, the next judge write on that id
 must be a final verdict.
 
+`autoqa pushback-eval` scores that track on the labelled buggy-shop set
+(`examples/buggy-shop/.autoqa/pushback-labels.json`). It runs ledger-match →
+advocate → adjudicate for several rounds and prints a scorecard (real-bug
+concede rate, real-bug acceptance, rejection precision, flip-flop count). CI
+fails when real-bug acceptance drops below 90% or flip-flops rise above 0.
+
 ## Run controls
 
 `budget.json` in the run folder is written by `autoqa start` and

@@ -410,6 +410,21 @@ line. The judge follows
 [references/adjudicate.md](./references/adjudicate.md). Mark `complete`. An
 existing ledger from an older run is not completion.
 
+### pushback-eval
+
+When the advocate prompt, judge rubric, ledger-match rules, or labelled
+fixtures change, run the pushback quality eval on the buggy-shop set:
+
+```bash
+npx autoqa pushback-eval
+```
+
+It walks `examples/buggy-shop/.autoqa/pushback-labels.json` through
+ledger-match → advocate → adjudicate for 3 rounds and prints a scorecard
+(real-bug concede rate, real-bug acceptance, rejection precision, flip-flop
+count). Exit non-zero when real-bug acceptance is below 90% or flip-flops
+are above 0.
+
 ### report
 
 Inputs: `findings.jsonl`, `.autoqa/decisions.jsonl`, `filtered.jsonl` when it
