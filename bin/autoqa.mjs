@@ -14,6 +14,7 @@ import {
   cmdStatus,
   cmdStop,
 } from '../src/harness.mjs';
+import { cmdSkills } from '../src/skills.mjs';
 
 const HELP = `autoqa — Multi-user isolated CUJ testing, live fault-injection proxy & Design Review toolkit
 
@@ -52,6 +53,9 @@ Commands:
   stop [--config <path>]
       Stop all running AutoQA processes while preserving logs, screenshots, and manifest.json.
 
+  skills install [--target .claude/skills|.agents/skills] [--dir <path>]
+      Copy bundled skills into .claude/skills and .agents/skills (both, unless --target is set).
+
   help
       Show this help text.
 `;
@@ -85,6 +89,9 @@ try {
       break;
     case 'stop':
       await cmdStop(rest);
+      break;
+    case 'skills':
+      await cmdSkills(rest);
       break;
     case '--version':
     case '-v': {

@@ -1,0 +1,20 @@
+{
+  "name": "autoqa",
+  "displayName": "AutoQA",
+  "version": "0.1.0",
+  "description": "Claude Code plugin bundling the AutoQA CUJ and design-review skills for multi-user QA and principal design review.",
+  "author": {
+    "name": "autoqa contributors",
+    "url": "https://github.com/yarolegovich/autoqa"
+  },
+  "homepage": "https://github.com/yarolegovich/autoqa#readme",
+  "repository": "https://github.com/yarolegovich/autoqa",
+  "license": "MIT",
+  "keywords": [
+    "qa",
+    "cuj",
+    "playwright",
+    "design-review",
+    "skills"
+  ]
+}
