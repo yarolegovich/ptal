@@ -6,11 +6,13 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { DEFAULT_PROXY_CONFIG, normalizeConfig } from '../src/config.mjs';
+import { fetchScreenshotFaultMetadata } from '../src/driver.mjs';
 import {
   DEFAULT_PROXY_OPTIONS,
   VALID_PRESETS,
   buildInjectedHtml,
   createFaultEngine,
+  describeSlotFaults,
   startProxyCluster,
 } from '../src/proxy.mjs';
 
@@ -69,6 +71,41 @@ test('buildInjectedHtml injects bootstrapStorage template values and __AUTOQA_SL
   assert.match(out, /http:\/\/127\.0\.0\.1:8199/);
   assert.match(out, /chaos@test\.local/);
   assert.doesNotMatch(out, /cou\.debug\.backend/);
+});
+
+test('describeSlotFaults records the preset and pending fail-next rules only for fault-injected slots', () => {
+  const status = {
+    config: { preset: 'html-502', delayMs: 0 },
+    pendingRules: [
+      {
+        id: 3,
+        method: 'PUT',
+        path: '/api/profile',
+        outcome: 'drop',
+        remaining: 2,
+        decision: { action: 'drop', reason: 'fail-next-drop' },
+      },
+    ],
+  };
+
+  assert.deepEqual(describeSlotFaults({ id: 'user-primary', faultInjected: false }, status), {
+    slot: 'user-primary',
+    faultInjected: false,
+    activeFaultPreset: null,
+    pendingFailNextRules: null,
+  });
+
+  assert.deepEqual(describeSlotFaults({ id: 'chaos', faultInjected: true }, status), {
+    slot: 'chaos',
+    faultInjected: true,
+    activeFaultPreset: 'html-502',
+    pendingFailNextRules: [{ id: 3, method: 'PUT', path: '/api/profile', outcome: 'drop', remaining: 2 }],
+  });
+
+  const idle = describeSlotFaults({ id: 'chaos', faultInjected: true }, { config: { preset: 'off' } });
+  assert.equal(idle.activeFaultPreset, 'off');
+  assert.deepEqual(idle.pendingFailNextRules, []);
+  assert.equal(describeSlotFaults({ id: 'chaos', faultInjected: true }, null).activeFaultPreset, null);
 });
 
 test('fault engine supports write-500, html-502, auth-401, and deterministic fail-next rules', () => {
@@ -169,6 +206,16 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
     });
     assert.equal(setWrite500.status, 200);
 
+    // Per-slot fault view: normal screenshots stay null; chaos records the preset.
+    const chaosPreset = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=chaos`)).json();
+    assert.equal(chaosPreset.faultInjected, true);
+    assert.equal(chaosPreset.activeFaultPreset, 'write-500');
+    assert.deepEqual(chaosPreset.pendingFailNextRules, []);
+    const normalPreset = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=normal`)).json();
+    assert.equal(normalPreset.faultInjected, false);
+    assert.equal(normalPreset.activeFaultPreset, null);
+    assert.equal(normalPreset.pendingFailNextRules, null);
+
     // Normal slot is unaffected by faults.
     const normalPost = await fetch(`${normalUrl}/api/items`, { method: 'POST' });
     assert.equal(normalPost.status, 200);
@@ -206,6 +253,40 @@ test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and 
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action: 'fail-next', method: 'POST', path: '/api/orders', outcome: '503' }),
+    });
+
+    // Chaos slot screenshots include the preset and the still-pending rule.
+    // Normal and unknown slots stay null, and the unscoped status shape is unchanged.
+    const chaosQueued = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=chaos`)).json();
+    assert.equal(chaosQueued.activeFaultPreset, 'off');
+    assert.equal(chaosQueued.pendingFailNextRules.length, 1);
+    assert.equal(chaosQueued.pendingFailNextRules[0].method, 'POST');
+    assert.equal(chaosQueued.pendingFailNextRules[0].path, '/api/orders');
+    assert.equal(chaosQueued.pendingFailNextRules[0].outcome, '503');
+    assert.equal(chaosQueued.pendingFailNextRules[0].remaining, 1);
+    assert.equal(chaosQueued.pendingFailNextRules[0].decision, undefined);
+
+    const normalQueued = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=normal`)).json();
+    assert.equal(normalQueued.activeFaultPreset, null);
+    assert.equal(normalQueued.pendingFailNextRules, null);
+
+    const missing = await (await fetch(`${cluster.controlUrl}/_autoqa/faults?slot=missing`)).json();
+    assert.equal(missing.activeFaultPreset, null);
+    assert.equal(missing.pendingFailNextRules, null);
+
+    const globalStatus = await (await fetch(`${cluster.controlUrl}/_autoqa/faults`)).json();
+    assert.equal(globalStatus.config.preset, 'off');
+    assert.equal(globalStatus.pendingRules.length, 1);
+    assert.equal(globalStatus.activeFaultPreset, undefined);
+
+    // The driver records that per-slot view onto screenshot sidecars.
+    assert.deepEqual(await fetchScreenshotFaultMetadata(cluster.controlUrl, 'chaos'), {
+      activeFaultPreset: 'off',
+      pendingFailNextRules: chaosQueued.pendingFailNextRules,
+    });
+    assert.deepEqual(await fetchScreenshotFaultMetadata(cluster.controlUrl, 'normal'), {
+      activeFaultPreset: null,
+      pendingFailNextRules: null,
     });
 
     const failOnce = await fetch(`${chaosUrl}/api/orders`, { method: 'POST' });

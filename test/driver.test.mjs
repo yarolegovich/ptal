@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -15,10 +16,12 @@ import {
   VIEWPORT_PRESETS,
   createErrorLog,
   createNetlogBuffer,
+  fetchScreenshotFaultMetadata,
   formatInspectLine,
   parseCommand,
   parseRefToken,
   resolveViewport,
+  screenshotFaultMetadata,
 } from '../src/driver.mjs';
 
 // Minimal pure-Node valid RGBA PNG generator for deterministic dedup tests.
@@ -162,6 +165,88 @@ test('createErrorLog supports non-draining --all and cursor-based --since-last r
   log.push('console: third');
   assert.deepEqual(log.read({ all: false }), ['console: third']);
   assert.equal(log.read({ all: true }).length, 3);
+});
+
+test('screenshot fault metadata is null on normal slots and includes preset plus fail-next rules on chaos slots', async () => {
+  const pending = [{ id: 4, method: 'POST', path: '/api/orders', outcome: 'html-502', remaining: 1 }];
+
+  assert.deepEqual(
+    screenshotFaultMetadata({
+      faultInjected: false,
+      activeFaultPreset: 'write-500',
+      pendingFailNextRules: pending,
+    }),
+    { activeFaultPreset: null, pendingFailNextRules: null },
+  );
+
+  // A global /_autoqa/faults body must not leak onto a slot screenshot.
+  assert.deepEqual(screenshotFaultMetadata({ config: { preset: 'flaky' }, pendingRules: pending }), {
+    activeFaultPreset: null,
+    pendingFailNextRules: null,
+  });
+  assert.deepEqual(screenshotFaultMetadata(null), { activeFaultPreset: null, pendingFailNextRules: null });
+
+  assert.deepEqual(
+    screenshotFaultMetadata({
+      faultInjected: true,
+      activeFaultPreset: 'off',
+      pendingFailNextRules: pending,
+    }),
+    { activeFaultPreset: 'off', pendingFailNextRules: pending },
+  );
+  assert.deepEqual(screenshotFaultMetadata({ faultInjected: true, activeFaultPreset: 'slow' }), {
+    activeFaultPreset: 'slow',
+    pendingFailNextRules: [],
+  });
+
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    const slot = url.searchParams.get('slot');
+    let body;
+    if (slot === 'chaos') {
+      body = { slot, faultInjected: true, activeFaultPreset: 'write-500', pendingFailNextRules: pending };
+    } else if (slot === 'broken') {
+      res.writeHead(500, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'nope' }));
+      return;
+    } else if (slot === 'legacy') {
+      body = { config: { preset: 'flaky' }, pendingRules: pending };
+    } else {
+      body = { slot, faultInjected: false, activeFaultPreset: null, pendingFailNextRules: null };
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const controlUrl = `http://127.0.0.1:${server.address().port}`;
+  try {
+    assert.deepEqual(await fetchScreenshotFaultMetadata(controlUrl, 'user-primary'), {
+      activeFaultPreset: null,
+      pendingFailNextRules: null,
+    });
+    assert.deepEqual(await fetchScreenshotFaultMetadata(controlUrl, 'chaos'), {
+      activeFaultPreset: 'write-500',
+      pendingFailNextRules: pending,
+    });
+    assert.deepEqual(await fetchScreenshotFaultMetadata(controlUrl, 'legacy'), {
+      activeFaultPreset: null,
+      pendingFailNextRules: null,
+    });
+    assert.deepEqual(await fetchScreenshotFaultMetadata(controlUrl, 'broken'), {
+      activeFaultPreset: null,
+      pendingFailNextRules: null,
+    });
+    assert.deepEqual(await fetchScreenshotFaultMetadata('', 'chaos'), {
+      activeFaultPreset: null,
+      pendingFailNextRules: null,
+    });
+    assert.deepEqual(await fetchScreenshotFaultMetadata('http://127.0.0.1', ''), {
+      activeFaultPreset: null,
+      pendingFailNextRules: null,
+    });
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
 
 test('curateScreenshots deduplicates identical/near-identical PNGs and generates INDEX.md', () => {

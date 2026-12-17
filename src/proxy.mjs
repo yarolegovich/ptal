@@ -11,6 +11,9 @@
  * Control API (default :8100):
  *   GET  /_autoqa/status
  *   GET  /_autoqa/faults
+ *   GET  /_autoqa/faults?slot=<id>
+ *        Per-slot view for screenshot sidecars. `activeFaultPreset` and
+ *        `pendingFailNextRules` are null unless that slot is fault-injected.
  *   POST /_autoqa/faults
  *        { "preset": "off"|"flaky"|"transient-503"|"write-500"|"rate-limit-429"|"offline"|"slow"|"hang"|"html-502"|"auth-401"|"custom" }
  *        { "action": "fail-next", "method": "POST", "path": "/api/orders", "outcome": "503"|"drop"|"hang"|"html-502"|"delay", "count": 1 }
@@ -808,9 +811,40 @@ export function createSlotServer({
   });
 }
 
+/**
+ * Fault metadata for one slot, as recorded on screenshot sidecars.
+ * Normal slots always get nulls so a shared preset is not attributed to them.
+ * Fault-injected slots get the live preset and any still-pending fail-next rules.
+ */
+export function describeSlotFaults(slot, faultStatus) {
+  const id = slot?.id ?? null;
+  if (!slot?.faultInjected) {
+    return {
+      slot: id,
+      faultInjected: false,
+      activeFaultPreset: null,
+      pendingFailNextRules: null,
+    };
+  }
+  const rules = Array.isArray(faultStatus?.pendingRules) ? faultStatus.pendingRules : [];
+  return {
+    slot: id,
+    faultInjected: true,
+    activeFaultPreset: faultStatus?.config?.preset ?? null,
+    pendingFailNextRules: rules.map((rule) => ({
+      id: rule?.id ?? null,
+      method: rule?.method ?? '*',
+      path: rule?.path ?? '*',
+      outcome: rule?.outcome ?? null,
+      remaining: rule?.remaining ?? null,
+    })),
+  };
+}
+
 export function createControlServer({ slots, backendUrl = '', backendHealthPath = '/healthz', faultEngine }) {
   return http.createServer(async (req, res) => {
-    const urlPath = (req.url || '/').split('?')[0];
+    const url = new URL(req.url || '/', 'http://127.0.0.1');
+    const urlPath = url.pathname;
     const sendJson = (status, data) => {
       res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(data, null, 2));
@@ -845,6 +879,22 @@ export function createControlServer({ slots, backendUrl = '', backendHealthPath 
     }
 
     if (req.method === 'GET' && urlPath === '/_autoqa/faults') {
+      if (url.searchParams.has('slot')) {
+        const slotId = url.searchParams.get('slot');
+        const slot = slots.find((s) => s.id === slotId);
+        sendJson(
+          200,
+          slot
+            ? describeSlotFaults(slot, faultEngine.getStatus())
+            : {
+                slot: slotId,
+                faultInjected: false,
+                activeFaultPreset: null,
+                pendingFailNextRules: null,
+              },
+        );
+        return;
+      }
       sendJson(200, faultEngine.getStatus());
       return;
     }
