@@ -130,7 +130,7 @@ export const PHASES = [
   {
     id: 'capture',
     title: 'Capture screens for design review',
-    summary: 'Review each screen and each graph edge via the autoqa-design-review sub-skill.',
+    summary: 'Run autoqa capture without QA testers, then review each screen and graph edge via autoqa-design-review.',
     role: 'design-reviewer',
     skill: 'autoqa-design-review',
     separateSubagent: false,

@@ -5,6 +5,7 @@
 
 import fs from 'node:fs';
 import { cmdBudget } from '../src/budget.mjs';
+import { cmdCapture } from '../src/capture.mjs';
 import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import { cmdFinding } from '../src/findings.mjs';
@@ -45,6 +46,15 @@ Commands:
       links. Send GET only — never POST, PUT, PATCH, DELETE, or any other write.
       Write .autoqa/app-model.md (and <runDir>/app-model.md with --run-dir).
       Scaffold .autoqa/brand-rubric.md when it is missing.
+
+  capture [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>]
+          [--scenarios <path>] [--viewports iphone-15,desktop-1440]
+          [--themes light,dark] [--font-scales 1,1.25]
+          [--states ready,empty,loading,error] [--depth N] [--max-pages N]
+      Design sweep without QA testers. Crawl from / or replay open / GET click
+      steps. Cover viewports, light/dark, and font scales. Capture empty
+      (offline), loading (slow), and error (html-502) states. Send GET only.
+      Write shots, a deduplicated design-review-shots/ bundle, and nav-graph.json.
 
   start [--config <path>] [--fault-preset <preset>] [--viewport <preset|WxH>]
         [--locale <bcp47>] [--color-scheme <light|dark>] [--no-browsers]
@@ -133,6 +143,9 @@ try {
     }
     case 'discover':
       await cmdDiscover(rest);
+      break;
+    case 'capture':
+      await cmdCapture(rest);
       break;
     case 'start':
       await cmdStart(rest);

@@ -157,16 +157,21 @@ Mark `complete` after every scenario step has been checked.
 
 `design` only. Input: `app-model.md`. Role: design-reviewer subagent.
 
-Start the harness with the same `--run-dir` when it is not already up, then:
+Do not dispatch QA testers. One command crawls the app, or replays `open` and
+GET `click` steps from a scenario file, across viewports, light and dark, and
+font scales. Empty, loading, and error states use the fault presets `offline`,
+`slow`, and `html-502`. It sends GET only and writes the deduplicated bundle
+and the navigation graph:
 
 ```bash
-npx autoqa dedup --run-dir <runDir>
-npx autoqa graph --run-dir <runDir>
+npx autoqa capture --run-dir <runDir>
 npx autoqa design-review --run-dir <runDir>
 ```
 
-Follow the autoqa-design-review sub-skill. It reviews every screen and every
-graph edge and writes `design-review-shots/design-findings.json` plus
+Add `--config <path>` when the config is not `./autoqa.config.mjs`. Add
+`--scenarios <file>` to replay that file instead of crawling. Follow the
+autoqa-design-review sub-skill. It reviews every screen and every graph edge
+and writes `design-review-shots/design-findings.json` plus
 `design-assessment.md` (one page). Bring those candidates back. Do not write
 the ledger here. Mark `complete`.
 
