@@ -88,7 +88,7 @@ export const PHASES = [
   {
     id: 'scenarios',
     title: 'Generate journeys and multi-user scenarios',
-    summary: 'Write scenarios.md, including a multi-user case when the app has more than one actor.',
+    summary: 'Write scenarios.md with autoqa scenarios, including a multi-user case with sync points.',
     role: 'orchestrator',
     skill: null,
     separateSubagent: false,

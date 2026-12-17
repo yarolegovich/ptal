@@ -107,15 +107,27 @@ run-folder copy at `<runDir>/app-model.md`.
 
 ### scenarios
 
-`qa` only. Input: `app-model.md`. Output: `<runDir>/scenarios.md`.
+`qa` only. Input: `app-model.md`. Output: `<runDir>/scenarios.md`. Also write
+`.autoqa/journeys.md` and `.autoqa/personas.mjs` when they are missing or still
+the `autoqa init` scaffold.
 
-Cover the critical journeys. When the product has more than one actor, include
-at least one scenario where those actors interact, with the step each actor
-takes and what the other actor should observe. Record each step's expected
-state in an `autoqa-scenario` block (content, what another actor should see,
-and error states) so the verify phase can check it. You may start from
-`.autoqa/journeys.md` and `.autoqa/personas.mjs` when they already exist. Leave
-those repo files in place so a human can edit them. Mark `complete`.
+```bash
+npx autoqa scenarios --run-dir <runDir>
+```
+
+Add `--config <path>` when the config is not `./autoqa.config.mjs`. The command
+reads the app model and ranks scenarios by risk, value, and coverage. The
+output includes at least one scenario where users interact: actors, ordered
+steps per actor, sync points, and the effect across users (A invites → B sees
+the invite). Personas export `defaultSlots()` so `autoqa start` can load them.
+
+Each scenario includes an `autoqa-scenario` block so verify can check the
+expected state: content, what another actor should see, and error states.
+Edit that block with the product's real copy before execution.
+
+`autoqa scenarios` does not start the harness. Leave the written files in place
+so a human can edit them before execution. A later run without `--force` keeps
+those edits. Mark `complete`.
 
 ### execute
 

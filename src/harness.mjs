@@ -475,6 +475,51 @@ async function startDrivers(slots, {
   return drivers;
 }
 
+export const INIT_PERSONAS_TEMPLATE = `export function defaultSlots() {
+  return [
+    {
+      id: 'user-primary',
+      port: 8101,
+      email: 'user1@autoqa.local',
+      role: 'standard',
+      seeded: false,
+      faultInjected: false,
+      journey: 'Primary user onboarding, core CRUD workflow, and navigation.',
+    },
+    {
+      id: 'user-power',
+      port: 8102,
+      email: 'power@autoqa.local',
+      role: 'power',
+      seeded: false,
+      faultInjected: false,
+      journey: 'Secondary flows, edge inputs, filtering, settings, and account actions.',
+    },
+    {
+      id: 'chaos-network',
+      port: 8199,
+      email: 'chaos@autoqa.local',
+      role: 'standard',
+      seeded: false,
+      faultInjected: true,
+      journey: 'Multi-phase fault injection (flaky -> write-500 -> html-502 -> offline -> off).',
+    },
+  ];
+}
+`;
+
+export const INIT_JOURNEYS_TEMPLATE = `# Critical User Journeys & Variability Menu
+
+## Charters
+- **user-primary**: Complete first-run flow, create a primary record, edit it, and verify persistence across reload.
+- **user-power**: Explore search/filtering, empty states, form validation, and settings.
+- **chaos-network**: Exercise core screens under \`flaky\`, \`write-500\`, \`html-502\`, and \`offline\` -> \`off\` recovery.
+
+## Action Variability Ideas
+- Vary input lengths (empty, 1 character, long multi-word strings, special characters).
+- Mix browser Back navigation, reload mid-flow, and rapid double-taps on submit buttons.
+`;
+
 export async function cmdInit(args = []) {
   const targetDir = path.resolve(getArg(args, '--dir', process.cwd()));
   const force = hasFlag(args, '--force');
@@ -539,38 +584,7 @@ export async function cmdInit(args = []) {
     },
     {
       rel: '.autoqa/personas.mjs',
-      content: `export function defaultSlots() {
-  return [
-    {
-      id: 'user-primary',
-      port: 8101,
-      email: 'user1@autoqa.local',
-      role: 'standard',
-      seeded: false,
-      faultInjected: false,
-      journey: 'Primary user onboarding, core CRUD workflow, and navigation.',
-    },
-    {
-      id: 'user-power',
-      port: 8102,
-      email: 'power@autoqa.local',
-      role: 'power',
-      seeded: false,
-      faultInjected: false,
-      journey: 'Secondary flows, edge inputs, filtering, settings, and account actions.',
-    },
-    {
-      id: 'chaos-network',
-      port: 8199,
-      email: 'chaos@autoqa.local',
-      role: 'standard',
-      seeded: false,
-      faultInjected: true,
-      journey: 'Multi-phase fault injection (flaky -> write-500 -> html-502 -> offline -> off).',
-    },
-  ];
-}
-`,
+      content: INIT_PERSONAS_TEMPLATE,
     },
     {
       rel: '.autoqa/by-design.md',
@@ -593,17 +607,7 @@ Design Review agents filter them out instead of filing false positives.
     },
     {
       rel: '.autoqa/journeys.md',
-      content: `# Critical User Journeys & Variability Menu
-
-## Charters
-- **user-primary**: Complete first-run flow, create a primary record, edit it, and verify persistence across reload.
-- **user-power**: Explore search/filtering, empty states, form validation, and settings.
-- **chaos-network**: Exercise core screens under \`flaky\`, \`write-500\`, \`html-502\`, and \`offline\` -> \`off\` recovery.
-
-## Action Variability Ideas
-- Vary input lengths (empty, 1 character, long multi-word strings, special characters).
-- Mix browser Back navigation, reload mid-flow, and rapid double-taps on submit buttons.
-`,
+      content: INIT_JOURNEYS_TEMPLATE,
     },
   ];
 

@@ -26,6 +26,14 @@ file is a finished phase (no candidates, or no timeline events). `app-model.md`,
 `.autoqa/app-model.md` and scaffolds `.autoqa/brand-rubric.md` when that file
 is missing. The crawl is read-only: it never sends a write method.
 
+`autoqa scenarios` writes `scenarios.md` from that model. It also writes
+`.autoqa/journeys.md` and `.autoqa/personas.mjs` when those files are missing
+or still the init scaffold. The command does not start a run. Edit the files
+before execution. A scenario names the actors, the ordered steps for each
+actor, sync points, and the effect one user should see after another acts.
+Each scenario includes an `autoqa-scenario` block (content, what another
+actor should see, and error states) so `autoqa verify` can check it.
+
 Resume markers live in `<runDir>/.autoqa-phases/<mode>--<phase>.json`
 (`qa--advocate.json`, `design--advocate.json`). A qa pass does not mark the
 design pass complete.
