@@ -310,13 +310,30 @@ a candidate for ledger-match. Mark `complete`.
 ### ledger-match
 
 Inputs: `findings.jsonl`, and `.autoqa/decisions.jsonl` when it exists.
-Output: `findings.jsonl` updated. Completion is the phase marker.
+Output: `findings.jsonl` updated, plus `<runDir>/ledger-match.jsonl`.
+Completion is the phase marker.
 
-Compare open candidates with the ledger. If a prior decision already covers a
-candidate and the candidate does not state a reopen condition, hold it back
-from the advocate and remember that it was previously decided. A missing
-ledger means nothing is held back. Never reopen a `decided_by` that starts
-with `human:`. Mark `complete`.
+```bash
+npx autoqa ledger-match --run-dir <runDir>
+```
+
+Compare open candidates with the ledger before the advocate:
+
+1. **Deterministic identity.** Match on kind, route, component, error
+   signature, and lens (exact fingerprint wins when present).
+2. **Semantic pass.** Remaining candidates on the same screen are compared by
+   claim overlap. `--confirm` is the LLM override:
+   `{ "matches": [{ "finding_id": "F-0001", "decision_id": "D-0001" }] }`.
+3. **Outcomes.** Matched items are suppressed (`status` `suppressed`,
+   `decision_ref` set) and listed under Previously decided, unless a
+   `reopen_if` trigger fires (`code_refs_changed` via
+   `git diff <commit> -- <code_refs>`, `new_evidence_kind:<kind>`, or
+   `severity>=P0|P1|P2`). A reopened item stays open for the advocate with the
+   previous decision attached. An opposite-direction proposal against an
+   accepted decision is a flip-flop and is auto-rejected without new evidence.
+   An accepted item that reappears is raised as a regression of its original
+   decision id. A missing ledger holds nothing back. Never reopen a
+   `decided_by` that starts with `human:`. Mark `complete`.
 
 ### advocate
 

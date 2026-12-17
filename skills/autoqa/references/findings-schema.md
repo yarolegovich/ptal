@@ -81,6 +81,19 @@ A filtered cluster stays in this file with `status` `suppressed` and
 column on the finding. It is recorded in `filtered.jsonl` and on the ledger
 (`by-design`, `graceful-fault`, `nitpick`, `edge-case`, or `no-evidence`).
 
+## After ledger-match
+
+`autoqa ledger-match` rewrites open candidates that the ledger already covers.
+
+| Outcome | Finding update |
+|---|---|
+| Previously decided | `status` `suppressed`, `decision_ref` set to the prior id |
+| Flip-flop (opposite direction, no new evidence) | `status` `rejected`, new ledger reject with reason `flip-flop` |
+| Reopen (`reopen_if` fired) | Stays open; prior decision is attached for the advocate |
+| Regression (accepted item reappears) | Stays open; audit trail records `regression_of` the prior id |
+
+Human final lines are never reopened. Details are in `<runDir>/ledger-match.jsonl`.
+
 ## Candidate
 
 ```json

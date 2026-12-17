@@ -35,6 +35,7 @@
     "./product-map": "./src/product-map.mjs",
     "./advocate": "./src/advocate.mjs",
     "./adjudicate": "./src/adjudicate.mjs",
+    "./ledger-match": "./src/ledger-match.mjs",
     "./findings-report": "./src/findings-report.mjs",
     "./design-review": "./src/design-review.mjs",
     "./verify": "./src/verify.mjs",

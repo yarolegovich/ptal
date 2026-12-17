@@ -14,6 +14,7 @@ import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import { cmdFinding } from '../src/findings.mjs';
 import { cmdFindings } from '../src/findings-merge.mjs';
+import { cmdLedgerMatch } from '../src/ledger-match.mjs';
 import { cmdTimeline } from '../src/timeline.mjs';
 import { cmdVerify } from '../src/verify.mjs';
 import {
@@ -170,6 +171,12 @@ Commands:
       to filtered.jsonl and appended to the ledger as reject lines by the filter actor.
       --dry-run prints the proposal. --confirm is the LLM pass. Ledger match runs after.
 
+  ledger-match [--run-dir <dir>] [--app-dir <path>] [--ledger <path>] [--confirm <file>] [--json]
+      Match open candidates against .autoqa/decisions.jsonl before the advocate.
+      Fingerprint identity first, then a semantic pass (--confirm is the LLM override).
+      Suppresses previously decided items, evaluates reopen_if, flags flip-flops, and
+      raises regressions of accepted decisions. Human lines are never reopened.
+
   advocate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>] [--by-design <path>] [--json]
       One evidence-backed position per open finding, at most one rebuttal.
       Writes advocate.jsonl and records the case on the finding. Uses the
@@ -272,6 +279,9 @@ try {
       break;
     case 'findings':
       await cmdFindings(rest);
+      break;
+    case 'ledger-match':
+      await cmdLedgerMatch(rest);
       break;
     case 'advocate':
       await cmdAdvocate(rest);
