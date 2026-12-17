@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { BudgetExceededError, applyRunBudget, budgetFlagsFromArgs, driverBudgetArgs } from './budget.mjs';
 import {
   DIRECT_MODE_PRODUCTION_WARNING,
   directModeAdvisory,
@@ -365,6 +366,8 @@ async function startDrivers(slots, {
   readyTimeoutMs = 30_000,
   startedDrivers = null,
   faultMatchPath = '',
+  budget = null,
+  deadline = null,
 }) {
   const drivers = startedDrivers ?? [];
   const children = new Map();
@@ -408,6 +411,7 @@ async function startDrivers(slots, {
     if (storageStatePath) driverArgs.push('--storage-state', storageStatePath);
     if (slot.faultInjected && faultMatchPath) driverArgs.push('--fault-injected', '--fault-match', faultMatchPath);
     if (!autoAuditOnShot) driverArgs.push('--no-auto-audit');
+    if (budget) driverArgs.push(...driverBudgetArgs(budget, { deadline }));
 
     let child;
     try {
@@ -509,6 +513,11 @@ export async function cmdInit(args = []) {
     colorScheme: 'light',
     autoAuditOnShot: true,
     dedupThreshold: 0.98,
+  },
+  // quick: 2 subagents, 4 screenshots/slot, 180000ms, advocate >= P1, 2 calls.
+  // deep (default): 8 subagents, 40 screenshots/slot, 1800000ms, advocate >= P2, 24 calls.
+  budget: {
+    preset: 'deep',
   },
   slots: './.autoqa/personas.mjs',
   docs: {
@@ -618,6 +627,28 @@ function beginRun(config, args) {
   return { stateFile, runId, runDir };
 }
 
+function activateBudget(config, args, allSlots, runDir, startedAt) {
+  const applied = applyRunBudget(config, args, allSlots, { runDir, startedAt });
+  console.log(
+    `[autoqa] budget ${applied.budget.preset}: ${applied.budget.maxSubagents} subagents, ${applied.budget.screenshotsPerSlot} screenshots/slot, wall clock ${applied.budget.wallClockMs}ms, advocate >= ${applied.budget.advocateMinSeverity} (${applied.budget.maxAdvocateCalls} calls)`,
+  );
+  if (applied.dropped.length) {
+    console.log(
+      `[autoqa] budget dropped slots over the subagent cap: ${applied.dropped.map((slot) => slot.id).join(', ')}`,
+    );
+  }
+  return applied;
+}
+
+function assertBudgetOpen(applied) {
+  if (Date.now() > applied.deadlineAt.getTime()) {
+    throw new BudgetExceededError(
+      'wall-clock',
+      `wall-clock limit of ${applied.budget.wallClockMs}ms is already used`,
+    );
+  }
+}
+
 async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) {
   const targetUrl = config.target.url;
   for (const line of directModeAdvisory(targetUrl)) {
@@ -657,6 +688,9 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     for (const slot of slots) {
       if (!slot?.id) throw new Error('Each slot needs an id.');
     }
+    const budgeted = activateBudget(config, args, slots, runDir, hooks.startedAt || new Date());
+    slots = budgeted.slots;
+    if (!slots.length) throw new Error('Budget left no slots to start.');
     const faultSlots = slots.filter((s) => s.faultInjected);
     if (faultSlots.length) {
       console.log(
@@ -757,7 +791,6 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     const state = {
       name: config.name,
       mode: 'direct',
-      startedAt: new Date().toISOString(),
       workDir: config.workDir,
       runDir,
       runId,
@@ -776,6 +809,8 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
       locale,
       colorScheme,
       withBrowsers,
+      startedAt: budgeted.startedAt.toISOString(),
+      budget: budgeted.record,
       serverLogPath: null,
       frontendLogPath: null,
       proxyLogPath: null,
@@ -786,6 +821,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     };
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
 
+    assertBudgetOpen(budgeted);
     if (withBrowsers) {
       console.log(
         `[autoqa] starting ${slots.length} isolated browser context(s) (${viewport}, ${locale}, ${colorScheme})...`,
@@ -804,6 +840,8 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
           faultMatchPath,
           ...driverLaunchOptions(hooks),
           startedDrivers,
+          budget: budgeted.budget,
+          deadline: budgeted.deadlineAt,
         });
       } finally {
         state.drivers = startedDrivers;
@@ -895,11 +933,13 @@ export async function cmdStart(args = [], hooks = {}) {
   }
 
   const config = report.config;
-  const slots = report.slots;
+  let slots = report.slots;
+  const startedAt = new Date();
+  budgetFlagsFromArgs(args);
   const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'autoqa.config.mjs');
 
   if (config.target.mode === 'direct') {
-    await startDirect(config, args, slots, resolvedConfigPath, hooks);
+    await startDirect(config, args, slots, resolvedConfigPath, { ...hooks, startedAt });
     return;
   }
 
@@ -932,7 +972,12 @@ export async function cmdStart(args = [], hooks = {}) {
   const backendUrl = config.target.backend?.url || '';
   const backendHealthPath = config.target.backend?.health || '/healthz';
 
+  let budgeted;
   try {
+    budgeted = activateBudget(config, args, slots, runDir, startedAt);
+    slots = budgeted.slots;
+    if (!slots.length) throw new Error('Budget left no slots to start.');
+
     // 1. Backend: spawn if cmd configured, else verify running URL.
     if (config.target.backend) {
       if (config.target.backend.cmd) {
@@ -1054,7 +1099,8 @@ export async function cmdStart(args = [], hooks = {}) {
 
     const state = {
       name: config.name,
-      startedAt: new Date().toISOString(),
+      startedAt: budgeted.startedAt.toISOString(),
+      budget: budgeted.record,
       workDir: config.workDir,
       runDir,
       backendPid,
@@ -1080,6 +1126,7 @@ export async function cmdStart(args = [], hooks = {}) {
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
 
     // 5. Start one isolated Playwright browser driver per slot.
+    assertBudgetOpen(budgeted);
     if (withBrowsers) {
       console.log(`[autoqa] starting ${slots.length} headless browser(s) (${viewport}, ${locale}, ${colorScheme})...`);
       try {
@@ -1093,6 +1140,8 @@ export async function cmdStart(args = [], hooks = {}) {
           autoAuditOnShot: config.driver.autoAuditOnShot,
           ...driverLaunchOptions(hooks),
           startedDrivers,
+          budget: budgeted.budget,
+          deadline: budgeted.deadlineAt,
         });
       } finally {
         state.drivers = startedDrivers;

@@ -102,7 +102,8 @@ For **every** subagent brief:
      `click-then @N --after-ms 150 @M` instead of timing clicks with `eval`.
    - Use `shot <step-name>` on every meaningful state transition — each shot
      automatically writes `<step-name>.meta.json` with route, scroll metrics,
-     recent network calls, and passive DOM layout audit warnings.
+     recent network calls, and passive DOM layout audit warnings. Stop when
+     `shot` reports the slot's screenshot cap from `budget.json`.
    - Use `netlog --errors` to inspect failed HTTP responses (including response
      error previews and `[injected:<reason>]` tags from `X-AutoQA-Fault`).
    - Use `errors --all` at the end of the session (non-draining) to capture the

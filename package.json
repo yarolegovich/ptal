@@ -23,7 +23,8 @@
     "./driver": "./src/driver.mjs",
     "./dedup": "./src/dedup.mjs",
     "./workflow": "./src/workflow.mjs",
-    "./graph": "./src/graph.mjs"
+    "./graph": "./src/graph.mjs",
+    "./budget": "./src/budget.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

@@ -34,6 +34,10 @@ export default {
     autoAuditOnShot: true,
     dedupThreshold: 0.98,
   },
+  // `npx autoqa start --quick` switches to the 3-minute quick preset.
+  budget: {
+    preset: 'deep',
+  },
   slots: './.autoqa/personas.mjs',
   docs: {
     journeys: './.autoqa/journeys.md',

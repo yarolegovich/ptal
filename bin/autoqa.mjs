@@ -4,6 +4,7 @@
  */
 
 import fs from 'node:fs';
+import { cmdBudget } from '../src/budget.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import {
   cmdDedup,
@@ -34,8 +35,11 @@ Commands:
 
   start [--config <path>] [--fault-preset <preset>] [--viewport <preset|WxH>]
         [--locale <bcp47>] [--color-scheme <light|dark>] [--no-browsers]
-        [--skip-seed] [--rebuild] [--run-dir <dir>]
+        [--skip-seed] [--rebuild] [--run-dir <dir>] [--quick|--deep]
+        [--max-subagents <n>] [--screenshots-per-slot <n>] [--wall-clock-ms <ms>]
+        [--advocate-severity <P0|P1|P2|P3>] [--max-advocate-calls <n>]
       Start backend/frontend (or attach), the multi-origin proxy cluster, and per-slot browsers.
+      --quick uses the 3 minute (180000ms) preset. --deep is the default.
       When the config sets target.url, direct mode opens that deployed URL in one
       isolated Playwright context per slot (no proxy; auth from storageState).
       Fault-injected slots apply presets in the browser, including cross-origin APIs.
@@ -71,6 +75,11 @@ Commands:
   workflow [show|phases|open|status|next|mark]
       Show the run-folder artifact contract and resume /autoqa qa or /autoqa design.
       The ledger is .autoqa/decisions.jsonl. The advocate and the judge are separate subagents.
+
+  budget [show|plan|summary]
+      Show or apply the quick/deep run budget. Caps cover subagents, screenshots
+      per slot, wall-clock time, advocate severity, and advocate calls per run.
+      The quick preset's stated wall-clock limit is 180000ms.
 
   help
       Show this help text.
@@ -114,6 +123,9 @@ try {
       break;
     case 'workflow':
       await cmdWorkflow(rest);
+      break;
+    case 'budget':
+      await cmdBudget(rest);
       break;
     case '--version':
     case '-v': {

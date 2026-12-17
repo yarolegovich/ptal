@@ -206,6 +206,30 @@ offline. On a qa pass, use the finding sections of the autoqa-cuj
 [triage rubric](../autoqa-cuj/references/triage-rubric.md) for severity and
 evidence, after adjudication rather than instead of it. Mark `complete`.
 
+## Run controls
+
+Read `<runDir>/budget.json` when it exists. `npx autoqa start --quick` and
+`npx autoqa budget plan --quick` use the quick preset. Its stated wall-clock
+limit is 3 minutes (180000 ms). The deep preset is the default.
+
+Caps:
+
+- `maxSubagents` — tester or reviewer subagents started for this run. Extra
+  slots are not started.
+- `screenshotsPerSlot` — `shot` refuses another capture after this many PNGs
+  on that slot.
+- `wallClockMs` — stop when `deadlineAt` has passed.
+- `advocateMinSeverity` — dispatch the advocate only for findings at least
+  this severe. P0 is the most severe. The default threshold is P2, so P0, P1,
+  and P2 qualify. A radical finding (`radical: true`, or `kind`, `review`,
+  `change`, or `lens` of `radical`) qualifies at any severity.
+- `maxAdvocateCalls` — do not dispatch the advocate more than this many times
+  in the run. Radical findings still count toward the cap.
+
+`npx autoqa budget plan` writes `advocate-queue.json` with the findings that
+may be sent to the advocate. `npx autoqa budget summary --run-dir <runDir>`
+writes `summary.json` with `durationMs`, `screenshotCount`, and `findingCount`.
+
 ## Stop
 
 If this skill started the harness, stop it after `report`:

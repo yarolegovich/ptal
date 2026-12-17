@@ -174,7 +174,7 @@ To attach to servers you already started, delete both `cmd` lines. Doctor then r
 Each round ends in the same three steps:
 
 1. **Ledger match.** Open candidates are compared with `.autoqa/decisions.jsonl`. A candidate a prior decision already covers is held back and listed as previously decided, unless that candidate states a reopen condition. A missing ledger holds nothing back. A line whose `decided_by` starts with `human:` is never overturned.
-2. **Solution advocate.** A separate subagent with a fresh context sees each remaining finding and its evidence, not the reviewer's private notes. It argues for the current behavior with checkable evidence, or it concedes. One pass. It does not file new findings. Testers and the design reviewer do not take this role.
+2. **Solution advocate.** A separate subagent with a fresh context sees each remaining finding and its evidence, not the reviewer's private notes. It argues for the current behavior with checkable evidence, or it concedes. One pass. It does not file new findings. Testers and the design reviewer do not take this role. By default it runs only for findings at least as severe as P2 (P0 is the most severe), and a radical finding qualifies at any severity. Both still count toward the per-run call cap.
 3. **Adjudication.** A different subagent, the judge, also with a fresh context, appends one verdict line to `.autoqa/decisions.jsonl`. The judge did not write the finding and did not write the advocate's case. Verdicts are `accept`, `accept-modified`, `reject`, `defer-human`, and `needs-evidence`. At most one reviewer rebuttal and one `needs-evidence` retest, then a final verdict other than `needs-evidence`.
 
 The ledger is append-only. The next round adds a line and leaves earlier lines as they are. Each line carries a fingerprint (`kind`, `screen`, `component`, `lens`, `claim`) and `direction`, which records which way the change would move the product, so a later round can see an opposite proposal. `reopen_if` records when that later round should look again (for example `code_refs_changed`). `commit` and `code_refs` name the code the verdict cited.
@@ -234,9 +234,27 @@ export default {
 
 `autoqa start` prints that warning. Hosts whose names do not look like staging, dev, test, or local get an extra confirmation line.
 
+## Budget and run controls
+
+`autoqa.config.mjs` may set `budget.preset` to `quick` or `deep` (the default is deep). CLI flags win: `--quick`, `--deep`, `--max-subagents`, `--screenshots-per-slot`, `--wall-clock-ms`, `--advocate-severity`, and `--max-advocate-calls`.
+
+| Preset | Subagents | Screenshots / slot | Wall clock | Advocate |
+|---|---:|---:|---:|---|
+| `quick` | 2 | 4 | 180000 ms (3 minutes) | severity at least P1, 2 advocate calls |
+| `deep` | 8 | 40 | 1800000 ms (30 minutes) | severity at least P2, 24 advocate calls |
+
+P0 is the most severe. The default threshold P2 means the advocate runs for P0, P1, and P2. A radical finding qualifies at any severity and still counts as one advocate call. `shot` refuses another PNG after the slot cap, and refuses after `deadlineAt`. `npx autoqa budget summary` writes `durationMs`, `screenshotCount`, and `findingCount`.
+
+```bash
+npx autoqa budget plan --quick --dir examples/basic-web --run-dir /tmp/autoqa-quick
+npx autoqa start --quick
+```
+
+The stated limit for `--quick` is 180000 ms. A quick pass of the example finishes inside that limit. Command details are in [docs/cli.md](docs/cli.md).
+
 ## Further reading
 
-- [docs/cli.md](docs/cli.md) — commands, per-slot `drive`, viewport presets, and `autoqa workflow`
+- [docs/cli.md](docs/cli.md) — commands, per-slot `drive`, viewport presets, run budgets, and `autoqa workflow`
 - [skills/autoqa/SKILL.md](skills/autoqa/SKILL.md) — `/autoqa qa` and `/autoqa design`
 - [skills/autoqa-cuj/SKILL.md](skills/autoqa-cuj/SKILL.md) — the execute phase
 - [skills/autoqa-design-review/SKILL.md](skills/autoqa-design-review/SKILL.md) — the capture phase

@@ -10,7 +10,7 @@ Requires **Node.js >= 22**.
 |---|---|
 | `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md}` |
 | `autoqa doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. In direct mode, checks the deployed URL, the fault-control port, and the driver ports. |
-| `autoqa start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). Pass `--run-dir` from `autoqa workflow open` so the run folder keeps the artifact contract. **Do not run writes against production.** |
+| `autoqa start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild] [--quick\|--deep]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). Pass `--run-dir` from `autoqa workflow open` so the run folder keeps the artifact contract. `--quick` uses the 3 minute (180000 ms) budget. **Do not run writes against production.** |
 | `autoqa status [--config <path>]` | Inspect process health, active slots, and live `/_autoqa/status` |
 | `autoqa faults [status]` | Show the live fault preset and pending `fail-next` rules. In direct mode this reads the in-browser fault control server. |
 | `autoqa faults <preset>` | Live-switch the fault preset on fault-injected slots: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`. Local mode updates the proxy. Direct mode updates the in-browser engine, including cross-origin APIs, and records `faults.jsonl` with `X-AutoQA-Fault`. `custom` accepts `--rate`, `--status`, `--delay`, `--path`, `--methods`, `--drop`, `--hang`, and `--html`. |
@@ -22,6 +22,7 @@ Requires **Node.js >= 22**.
 | `autoqa stop [--config <path>]` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
 | `autoqa skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the `autoqa`, `autoqa-cuj`, and `autoqa-design-review` skills into `.claude/skills` and `.agents/skills` (both, unless `--target` is set). Re-running refreshes those skills and leaves any other skills in place. |
 | `autoqa workflow` | Show the run-folder artifact contract (`app-model.md` through `report.md` / `report.html`) and the append-only `.autoqa/decisions.jsonl` ledger. Subcommands below resume `/autoqa qa` or `/autoqa design`. The advocate and the judge are separate subagents. |
+| `autoqa budget [show\|plan\|summary]` | Resolve the quick or deep run budget. Caps are max subagents, screenshots per slot, wall-clock time, an advocate severity threshold, and advocate calls per run. `summary` writes `durationMs`, `screenshotCount`, and `findingCount`. |
 | `autoqa help`, `autoqa --version` | Print help, or the package version. |
 
 ### `autoqa workflow`
@@ -56,7 +57,7 @@ Pass the printed run directory to `autoqa start --run-dir`. A qa pass does not m
 | `batch [json] [--json]` | Run many commands in one round trip. Pass a JSON list, or pipe JSON / one command per line on stdin |
 | `press <key>` / `scroll [dy]` / `back` / `reload` | Keyboard, nested-scroll-container-aware scrolling, and navigation |
 | `wait <ms> \| --text <t> \| --gone <t> \| --idle` | Bounded wait primitives |
-| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings, `prevShot`, and the transition action). `activeFaultPreset` and `pendingFailNextRules` are set only on fault-injected slots. |
+| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings, `prevShot`, and the transition action). `activeFaultPreset` and `pendingFailNextRules` are set only on fault-injected slots. Refuses when the slot's screenshot cap is already used or the run deadline has passed. |
 | `audit` | Run the passive DOM layout and chaos auditor on the current view |
 | `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-AutoQA-Fault` attribution, and capped error preview |
 | `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |
@@ -71,3 +72,16 @@ Screenshots are written to `<runDir>/shots/<slot>/`.
 ### Viewport presets
 
 `iphone-se` (`375×667`), `iphone-15` (`390×844`, default), `pixel-8` (`412×915`), `desktop-1440` (`1440×900`), or any custom `WxH` (e.g. `1280x800`).
+
+## Run budgets
+
+`quick` and `deep` cap a run. The default is `deep`. Set `budget.preset` in `autoqa.config.mjs`, or pass `--quick` / `--deep`. Numeric flags override the preset: `--max-subagents`, `--screenshots-per-slot`, `--wall-clock-ms` (or `--wall-clock 3m`), `--advocate-severity`, and `--max-advocate-calls`.
+
+| Preset | Subagents | Screenshots / slot | Wall clock | Advocate |
+|---|---:|---:|---:|---|
+| `quick` | 2 | 4 | 180000 ms | severity at least P1, 2 calls |
+| `deep` | 8 | 40 | 1800000 ms | severity at least P2, 24 calls |
+
+P0 is the most severe, so the default threshold P2 includes P0, P1, and P2. A radical finding (`radical: true`, or `kind` / `review` / `change` / `lens` of `radical`) qualifies at any severity and still uses one advocate call. `start` writes `<runDir>/budget.json`. `budget plan` also writes `advocate-queue.json` and a budgeted `summary.json`. `budget summary --run-dir <runDir>` recounts `durationMs`, `screenshotCount`, and `findingCount` from the run folder.
+
+The stated limit for `--quick` is 180000 ms. `npx autoqa budget plan --quick --dir examples/basic-web` finishes inside that limit.
