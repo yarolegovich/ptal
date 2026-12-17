@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+*.log
+.autoqa/runs/
+design-review-shots/
+coverage/
+.env
+.env.*

@@ -1,0 +1,41 @@
+{
+  "name": "autoqa",
+  "version": "0.1.0",
+  "description": "Multi-user isolated CUJ testing, live fault-injection proxy, automated DOM layout auditing, screenshot deduplication, and multi-agent QA & Principal Design Review.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "autoqa": "./bin/autoqa.mjs"
+  },
+  "exports": {
+    ".": "./src/harness.mjs",
+    "./config": "./src/config.mjs",
+    "./proxy": "./src/proxy.mjs",
+    "./driver": "./src/driver.mjs",
+    "./dedup": "./src/dedup.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "playwright": "^1.52.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/yarolegovich/autoqa.git"
+  },
+  "keywords": [
+    "qa",
+    "e2e",
+    "cuj",
+    "playwright",
+    "fault-injection",
+    "chaos-testing",
+    "design-review",
+    "visual-qa",
+    "ai-agents"
+  ]
+}

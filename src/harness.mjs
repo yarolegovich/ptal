@@ -1,0 +1,742 @@
+#!/usr/bin/env node
+/**
+ * Generalized AutoQA orchestrator.
+ *
+ * Loads `autoqa.config.mjs`, manages optional backend & frontend startup (or
+ * attaches to already-running URLs), runs optional persona seeding, launches
+ * the multi-origin fault-injection proxy cluster, starts isolated per-slot
+ * Playwright browser drivers, and provides status, live fault switching, log
+ * inspection, screenshot deduplication, and clean teardown.
+ */
+
+import { execSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { loadConfig, resolveSeedFn, resolveSlots } from './config.mjs';
+import { curateScreenshots } from './dedup.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DRIVER_PATH = path.join(__dirname, 'driver.mjs');
+const PROXY_PATH = path.join(__dirname, 'proxy.mjs');
+
+function getArg(args, flag, fallback = '') {
+  const idx = args.indexOf(flag);
+  return idx >= 0 && args[idx + 1] && !args[idx + 1].startsWith('--') ? args[idx + 1] : fallback;
+}
+
+function hasFlag(args, flag) {
+  return args.includes(flag);
+}
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
+}
+
+function isPidAlive(pid) {
+  if (!pid || typeof pid !== 'number') return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+async function waitForHttp(url, timeoutMs = 20_000, acceptAnyStatus = false) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(2000) });
+      if (acceptAnyStatus || r.ok) return true;
+    } catch {
+      // keep polling
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  return false;
+}
+
+function spawnShellProcess(cmd, { cwd, env, logPath }) {
+  const fd = fs.openSync(logPath, 'a');
+  const child = spawn(cmd, {
+    cwd,
+    env: { ...process.env, ...env },
+    shell: true,
+    detached: true,
+    stdio: ['ignore', fd, fd],
+  });
+  child.unref();
+  fs.closeSync(fd);
+  return child;
+}
+
+function stopRunning(stateFile) {
+  if (!fs.existsSync(stateFile)) return false;
+  let state;
+  try {
+    state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  } catch {
+    return false;
+  }
+
+  let stoppedAny = false;
+  const pids = [
+    state.proxyPid,
+    state.backendPid,
+    state.frontendPid,
+    ...(state.drivers ?? []).map((d) => d.pid),
+  ].filter(Boolean);
+
+  for (const pid of pids) {
+    if (isPidAlive(pid)) {
+      try {
+        process.kill(pid, 'SIGTERM');
+        stoppedAny = true;
+      } catch (err) {
+        if (err?.code === 'EPERM') {
+          throw new Error(`Cannot stop process ${pid}: permission denied`);
+        }
+      }
+    }
+  }
+
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline && pids.some(isPidAlive)) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  }
+
+  for (const pid of pids) {
+    if (isPidAlive(pid)) {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  fs.rmSync(stateFile, { force: true });
+  return stoppedAny;
+}
+
+async function startDrivers(slots, { runDir, driverBasePort, viewport, locale, colorScheme, controlUrl, autoAuditOnShot }) {
+  const drivers = [];
+  for (const [i, slot] of slots.entries()) {
+    const port = driverBasePort + i;
+    const token = crypto.randomBytes(18).toString('hex');
+    const slotDir = path.join(runDir, 'slots', slot.id);
+    const shotsDir = path.join(runDir, 'shots', slot.id);
+    fs.mkdirSync(slotDir, { recursive: true });
+    fs.mkdirSync(shotsDir, { recursive: true });
+
+    const slotViewport = slot.viewport || viewport;
+    const slotLocale = slot.locale || locale;
+    const slotScheme = slot.colorScheme || colorScheme;
+
+    const logFd = fs.openSync(path.join(runDir, `driver-${slot.id}.log`), 'a');
+    const driverArgs = [
+      DRIVER_PATH,
+      'serve',
+      '--slot',
+      slot.id,
+      '--origin',
+      `http://127.0.0.1:${slot.port}`,
+      '--port',
+      String(port),
+      '--token',
+      token,
+      '--shots',
+      shotsDir,
+      '--viewport',
+      slotViewport,
+      '--locale',
+      slotLocale,
+      '--color-scheme',
+      slotScheme,
+      '--control-url',
+      controlUrl,
+    ];
+    if (!autoAuditOnShot) driverArgs.push('--no-auto-audit');
+
+    const child = spawn(process.execPath, driverArgs, {
+      cwd: runDir,
+      detached: true,
+      stdio: ['ignore', logFd, logFd],
+    });
+    child.unref();
+    fs.closeSync(logFd);
+
+    const script = path.join(slotDir, 'drive');
+    fs.writeFileSync(
+      script,
+      [
+        '#!/bin/sh',
+        `# Drives the ${slot.id} browser (http://127.0.0.1:${slot.port}) and no other.`,
+        `# Run with no arguments for command help. Screenshots go to ${shotsDir}.`,
+        `exec ${shellQuote(process.execPath)} ${shellQuote(DRIVER_PATH)} send --port ${port} --token ${token} -- "$@"`,
+        '',
+      ].join('\n'),
+      { mode: 0o700 },
+    );
+    drivers.push({ id: slot.id, pid: child.pid, port, script, shotsDir, viewport: slotViewport });
+  }
+
+  for (const d of drivers) {
+    if (!(await waitForHttp(`http://127.0.0.1:${d.port}/health`, 30_000))) {
+      throw new Error(`Browser for ${d.id} did not start. Check ${path.join(runDir, `driver-${d.id}.log`)}`);
+    }
+  }
+  return drivers;
+}
+
+export async function cmdInit(args = []) {
+  const targetDir = path.resolve(getArg(args, '--dir', process.cwd()));
+  const force = hasFlag(args, '--force');
+  const appName = path.basename(targetDir);
+
+  const files = [
+    {
+      rel: 'autoqa.config.mjs',
+      content: `export default {
+  name: ${JSON.stringify(appName)},
+  target: {
+    // Attach to an already-running backend, or add \`cmd\` to have AutoQA start it:
+    backend: {
+      url: 'http://127.0.0.1:8080',
+      health: '/healthz',
+      // cmd: 'npm run dev:api',
+      logFile: 'server.log',
+    },
+    // Proxy a live dev server (Vite/Next/Expo) OR serve a static build ({ mode: 'static', dir: './dist' }):
+    frontend: {
+      mode: 'proxy',
+      url: 'http://127.0.0.1:3000',
+      // cmd: 'npm run dev:web',
+    },
+  },
+  proxy: {
+    apiPrefixes: ['/api/', '/v1/'],
+    healthPaths: ['/healthz', '/health'],
+    authPaths: ['/api/auth', '/v1/auth'],
+    writeMethods: ['POST', 'PUT', 'PATCH', 'DELETE'],
+    errorEnvelope: (status, code, message) => ({ error: { code, message } }),
+    bootstrapStorage: {
+      // Optional per-slot localStorage keys seeded before your app boots.
+      // Supports {{slot.origin}}, {{slot.id}}, {{slot.email}}, {{runId}}.
+    },
+  },
+  driver: {
+    viewport: 'iphone-15',
+    locale: 'en-US',
+    colorScheme: 'light',
+    autoAuditOnShot: true,
+    dedupThreshold: 0.98,
+  },
+  slots: './.autoqa/personas.mjs',
+  docs: {
+    journeys: './.autoqa/journeys.md',
+    byDesign: './.autoqa/by-design.md',
+  },
+};
+`,
+    },
+    {
+      rel: '.autoqa/personas.mjs',
+      content: `export function defaultSlots() {
+  return [
+    {
+      id: 'user-primary',
+      port: 8101,
+      email: 'user1@autoqa.local',
+      role: 'standard',
+      seeded: false,
+      faultInjected: false,
+      journey: 'Primary user onboarding, core CRUD workflow, and navigation.',
+    },
+    {
+      id: 'user-power',
+      port: 8102,
+      email: 'power@autoqa.local',
+      role: 'power',
+      seeded: false,
+      faultInjected: false,
+      journey: 'Secondary flows, edge inputs, filtering, settings, and account actions.',
+    },
+    {
+      id: 'chaos-network',
+      port: 8199,
+      email: 'chaos@autoqa.local',
+      role: 'standard',
+      seeded: false,
+      faultInjected: true,
+      journey: 'Multi-phase fault injection (flaky -> write-500 -> html-502 -> offline -> off).',
+    },
+  ];
+}
+`,
+    },
+    {
+      rel: '.autoqa/by-design.md',
+      content: `# Intentional "By Design" Behaviors & Exclusions
+
+List deliberate product choices and test-environment limitations here so QA and
+Design Review agents filter them out instead of filing false positives.
+
+## Intentional Product Decisions
+- (Example) Free tier hides premium analytics cards behind an upgrade CTA.
+- (Example) Session tokens expire after 15 minutes of inactivity.
+
+## Local / Web-Preview Limitations
+- (Example) Native payment sheets and biometric prompts are stubbed in headless Chromium.
+`,
+    },
+    {
+      rel: '.autoqa/journeys.md',
+      content: `# Critical User Journeys & Variability Menu
+
+## Charters
+- **user-primary**: Complete first-run flow, create a primary record, edit it, and verify persistence across reload.
+- **user-power**: Explore search/filtering, empty states, form validation, and settings.
+- **chaos-network**: Exercise core screens under \`flaky\`, \`write-500\`, \`html-502\`, and \`offline\` -> \`off\` recovery.
+
+## Action Variability Ideas
+- Vary input lengths (empty, 1 character, long multi-word strings, special characters).
+- Mix browser Back navigation, reload mid-flow, and rapid double-taps on submit buttons.
+`,
+    },
+  ];
+
+  const created = [];
+  const skipped = [];
+  for (const f of files) {
+    const dest = path.join(targetDir, f.rel);
+    if (fs.existsSync(dest) && !force) {
+      skipped.push(dest);
+      continue;
+    }
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, f.content, 'utf8');
+    created.push(dest);
+  }
+
+  console.log('[autoqa] init complete');
+  for (const p of created) console.log(`  created: ${p}`);
+  for (const p of skipped) console.log(`  skipped (exists): ${p}`);
+}
+
+export async function cmdStart(args = []) {
+  const configPathArg = getArg(args, '--config', '');
+  const config = await loadConfig(configPathArg || undefined);
+  const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'autoqa.config.mjs');
+
+  const faultPreset = getArg(args, '--fault-preset', 'flaky');
+  const viewport = getArg(args, '--viewport', config.driver.viewport);
+  const locale = getArg(args, '--locale', config.driver.locale);
+  const colorScheme = getArg(args, '--color-scheme', config.driver.colorScheme);
+  const withBrowsers = !hasFlag(args, '--no-browsers');
+  const skipSeed = hasFlag(args, '--skip-seed');
+  const rebuild = hasFlag(args, '--rebuild');
+
+  fs.mkdirSync(config.workDir, { recursive: true });
+  const stateFile = path.join(config.workDir, 'state.json');
+
+  if (stopRunning(stateFile)) {
+    console.log('[autoqa] stopped previous running instance');
+  }
+
+  const runId = new Date().toISOString().replace(/[:.]/g, '-');
+  const runDir = path.resolve(getArg(args, '--run-dir', path.join(config.workDir, `run-${runId}`)));
+  fs.mkdirSync(runDir, { recursive: true });
+  const currentLink = path.join(config.workDir, 'current');
+  fs.rmSync(currentLink, { force: true });
+  fs.symlinkSync(runDir, currentLink);
+
+  const serverLogPath = path.join(runDir, config.target.backend?.logFile || 'server.log');
+  const frontendLogPath = path.join(runDir, config.target.frontend?.logFile || 'frontend.log');
+  const proxyLogPath = path.join(runDir, 'proxy.log');
+  const faultsLogPath = path.join(runDir, 'faults.jsonl');
+  const manifestPath = path.join(runDir, 'manifest.json');
+  fs.writeFileSync(faultsLogPath, '', 'utf8');
+
+  let backendPid = null;
+  let frontendPid = null;
+  const backendUrl = config.target.backend?.url || '';
+  const backendHealthPath = config.target.backend?.health || '/healthz';
+
+  // 1. Backend: spawn if cmd configured, else verify running URL.
+  if (config.target.backend) {
+    if (config.target.backend.cmd) {
+      console.log(`[autoqa] starting backend: ${config.target.backend.cmd}`);
+      const child = spawnShellProcess(config.target.backend.cmd, {
+        cwd: config.target.backend.cwd,
+        env: config.target.backend.env,
+        logPath: serverLogPath,
+      });
+      backendPid = child.pid;
+    }
+    const healthUrl = `${backendUrl.replace(/\/+$/, '')}${backendHealthPath}`;
+    const ready = await waitForHttp(healthUrl, config.target.backend.readyTimeoutMs);
+    if (!ready) {
+      if (backendPid && isPidAlive(backendPid)) process.kill(backendPid, 'SIGTERM');
+      throw new Error(`Backend not healthy at ${healthUrl}. Check ${serverLogPath}`);
+    }
+  }
+
+  // 2. Frontend: static build (optional) OR live dev server proxy.
+  if (config.target.frontend.mode === 'static') {
+    const indexHtml = path.join(config.target.frontend.dir, 'index.html');
+    if (config.target.frontend.buildCmd && (rebuild || !fs.existsSync(indexHtml))) {
+      console.log(`[autoqa] building frontend: ${config.target.frontend.buildCmd}`);
+      execSync(config.target.frontend.buildCmd, {
+        cwd: config.target.frontend.buildCwd,
+        env: { ...process.env, ...config.target.frontend.buildEnv },
+        stdio: 'inherit',
+      });
+    }
+    if (!fs.existsSync(indexHtml)) {
+      throw new Error(`Static frontend index.html not found at ${indexHtml}`);
+    }
+  } else if (config.target.frontend.mode === 'proxy') {
+    if (config.target.frontend.cmd) {
+      console.log(`[autoqa] starting frontend dev server: ${config.target.frontend.cmd}`);
+      const child = spawnShellProcess(config.target.frontend.cmd, {
+        cwd: config.target.frontend.cwd,
+        env: config.target.frontend.env,
+        logPath: frontendLogPath,
+      });
+      frontendPid = child.pid;
+    }
+    const feHealthUrl = `${config.target.frontend.url.replace(/\/+$/, '')}${config.target.frontend.health}`;
+    const ready = await waitForHttp(feHealthUrl, config.target.frontend.readyTimeoutMs, true);
+    if (!ready) {
+      if (frontendPid && isPidAlive(frontendPid)) process.kill(frontendPid, 'SIGTERM');
+      if (backendPid && isPidAlive(backendPid)) process.kill(backendPid, 'SIGTERM');
+      throw new Error(`Frontend dev server not reachable at ${feHealthUrl}. Check ${frontendLogPath}`);
+    }
+  }
+
+  // 3. Resolve slots & run optional seed hook.
+  const slots = await resolveSlots(config);
+  let seedSummary = null;
+  const seedFn = await resolveSeedFn(config);
+  if (seedFn && !skipSeed) {
+    console.log('[autoqa] running seed hook...');
+    seedSummary = await seedFn(slots, { config, backendUrl, runDir });
+  }
+
+  // 4. Start multi-origin proxy + fault-injection cluster.
+  const controlPort = config.proxy.controlPort;
+  const controlUrl = `http://127.0.0.1:${controlPort}`;
+  const proxyCfgPath = path.join(runDir, 'proxy-config.json');
+  fs.writeFileSync(
+    proxyCfgPath,
+    JSON.stringify(
+      {
+        configPath: resolvedConfigPath,
+        slots,
+        backendUrl,
+        backendHealthPath,
+        frontend: config.target.frontend,
+        controlPort,
+        faultPreset,
+        faultsLogPath,
+        runId,
+        apiPrefixes: config.proxy.apiPrefixes,
+        healthPaths: config.proxy.healthPaths,
+        authPaths: config.proxy.authPaths,
+        writeMethods: config.proxy.writeMethods,
+        rewriteOriginPrefixes: config.proxy.rewriteOriginPrefixes,
+        bootstrapStorage:
+          typeof config.proxy.bootstrapStorage === 'function' ? {} : config.proxy.bootstrapStorage,
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+
+  const proxyLogFd = fs.openSync(proxyLogPath, 'a');
+  const proxyChild = spawn(process.execPath, [PROXY_PATH, proxyCfgPath], {
+    cwd: config.baseDir,
+    detached: true,
+    stdio: ['ignore', proxyLogFd, proxyLogFd],
+  });
+  proxyChild.unref();
+  fs.closeSync(proxyLogFd);
+
+  if (!(await waitForHttp(`${controlUrl}/_autoqa/status`, 15_000))) {
+    if (isPidAlive(proxyChild.pid)) process.kill(proxyChild.pid, 'SIGTERM');
+    if (backendPid && isPidAlive(backendPid)) process.kill(backendPid, 'SIGTERM');
+    if (frontendPid && isPidAlive(frontendPid)) process.kill(frontendPid, 'SIGTERM');
+    throw new Error(`AutoQA proxy cluster did not start. Check ${proxyLogPath}`);
+  }
+
+  const state = {
+    name: config.name,
+    startedAt: new Date().toISOString(),
+    workDir: config.workDir,
+    runDir,
+    backendPid,
+    frontendPid,
+    proxyPid: proxyChild.pid,
+    backendUrl,
+    frontend: config.target.frontend,
+    controlUrl,
+    faultPreset,
+    viewport,
+    locale,
+    colorScheme,
+    serverLogPath,
+    frontendLogPath,
+    proxyLogPath,
+    faultsLogPath,
+    manifestPath,
+    drivers: [],
+  };
+  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
+
+  // 5. Start one isolated Playwright browser driver per slot.
+  if (withBrowsers) {
+    console.log(`[autoqa] starting ${slots.length} headless browser(s) (${viewport}, ${locale}, ${colorScheme})...`);
+    try {
+      state.drivers = await startDrivers(slots, {
+        runDir,
+        driverBasePort: config.proxy.driverBasePort,
+        viewport,
+        locale,
+        colorScheme,
+        controlUrl,
+        autoAuditOnShot: config.driver.autoAuditOnShot,
+      });
+    } finally {
+      fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
+    }
+  }
+
+  const manifest = {
+    ...state,
+    docs: config.docs,
+    seedSummary,
+    slots: slots.map((s) => ({
+      id: s.id,
+      url: `http://127.0.0.1:${s.port}`,
+      email: s.email || '',
+      role: s.role || '',
+      seeded: Boolean(s.seeded),
+      faultInjected: Boolean(s.faultInjected),
+      journey: s.journey || '',
+      driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
+      shotsDir: state.drivers.find((d) => d.id === s.id)?.shotsDir ?? null,
+      viewport: state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport,
+    })),
+  };
+  fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+  console.log(`\n[autoqa] environment ready (${config.name})`);
+  console.log(`  Run dir:  ${runDir}`);
+  if (backendUrl) console.log(`  Backend:  ${backendUrl}`);
+  console.log(`  Frontend: ${config.target.frontend.mode} (${config.target.frontend.dir || config.target.frontend.url})`);
+  console.log(`  Control:  ${controlUrl}/_autoqa/status`);
+  console.log(`  Manifest: ${manifestPath}`);
+  console.log('\n  Isolated Slots:');
+  for (const s of manifest.slots) {
+    const flags = [s.role || 'user', s.faultInjected ? `FAULT:${faultPreset}` : 'normal'].join(', ');
+    console.log(`    ${s.id.padEnd(16)} ${s.url.padEnd(24)} [${flags}]`);
+    if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
+  }
+  console.log('');
+}
+
+async function resolveStateFile(args) {
+  const configPathArg = getArg(args, '--config', '');
+  const config = await loadConfig(configPathArg || undefined);
+  return { config, stateFile: path.join(config.workDir, 'state.json') };
+}
+
+export async function cmdStatus(args = []) {
+  const { stateFile } = await resolveStateFile(args);
+  if (!fs.existsSync(stateFile)) {
+    console.log('[autoqa] not running (no state file)');
+    process.exit(1);
+  }
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+  const proxyAlive = isPidAlive(state.proxyPid);
+  const backendAlive = state.backendPid ? isPidAlive(state.backendPid) : true;
+  const frontendAlive = state.frontendPid ? isPidAlive(state.frontendPid) : true;
+  let liveStatus = null;
+  if (proxyAlive) {
+    try {
+      const r = await fetch(`${state.controlUrl}/_autoqa/status`);
+      if (r.ok) liveStatus = await r.json();
+    } catch {
+      // ignore
+    }
+  }
+  console.log(
+    JSON.stringify(
+      {
+        running: proxyAlive && backendAlive && frontendAlive,
+        proxyAlive,
+        backendAlive,
+        frontendAlive,
+        browsers: (state.drivers ?? []).map((d) => ({
+          slot: d.id,
+          alive: isPidAlive(d.pid),
+          script: d.script,
+          viewport: d.viewport,
+        })),
+        runDir: state.runDir,
+        manifestPath: state.manifestPath,
+        liveStatus,
+      },
+      null,
+      2,
+    ),
+  );
+  if (!proxyAlive) process.exit(1);
+}
+
+export async function cmdFaults(args = []) {
+  const configPathArg = getArg(args, '--config', '');
+  let controlUrl = process.env.AUTOQA_CONTROL_URL || '';
+  if (!controlUrl) {
+    try {
+      const { config, stateFile } = await resolveStateFile(args);
+      if (fs.existsSync(stateFile)) {
+        controlUrl = JSON.parse(fs.readFileSync(stateFile, 'utf8')).controlUrl;
+      } else {
+        controlUrl = `http://127.0.0.1:${config.proxy.controlPort}`;
+      }
+    } catch {
+      controlUrl = `http://127.0.0.1:${process.env.AUTOQA_CONTROL_PORT || 8100}`;
+    }
+  }
+
+  // Filter out --config <val> from positional fault args.
+  const filtered = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--config') {
+      i++;
+      continue;
+    }
+    filtered.push(args[i]);
+  }
+
+  const sub = filtered[0] || 'status';
+  if (sub === 'status') {
+    const r = await fetch(`${controlUrl}/_autoqa/faults`);
+    console.log(await r.text());
+    if (!r.ok) process.exit(1);
+    return;
+  }
+
+  let body;
+  if (sub === 'fail-next') {
+    const [, method = '*', matchPath = '*', outcome = '503'] = filtered;
+    body = {
+      action: 'fail-next',
+      method,
+      path: matchPath,
+      outcome,
+      count: Number(getArg(filtered, '--count', '1')),
+    };
+    const delayMs = getArg(filtered, '--delay', '');
+    if (delayMs) body.delayMs = Number(delayMs);
+  } else if (sub === 'clear-rules') {
+    body = { action: 'clear-rules' };
+  } else {
+    body = { preset: sub };
+    const rate = getArg(filtered, '--rate', '');
+    const status = getArg(filtered, '--status', '');
+    const delayMs = getArg(filtered, '--delay', '');
+    const pathPrefix = getArg(filtered, '--path', '');
+    const methods = getArg(filtered, '--methods', '');
+    if (rate) body.rate = Number(rate);
+    if (status) body.status = Number(status);
+    if (delayMs) body.delayMs = Number(delayMs);
+    if (pathPrefix) body.pathPrefix = pathPrefix;
+    if (methods) body.methods = methods.split(',').map((m) => m.trim().toUpperCase());
+    if (hasFlag(filtered, '--drop')) body.drop = true;
+    if (hasFlag(filtered, '--hang')) body.hang = true;
+    if (hasFlag(filtered, '--html')) body.html = true;
+  }
+
+  const r = await fetch(`${controlUrl}/_autoqa/faults`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  console.log(await r.text());
+  if (!r.ok) process.exit(1);
+}
+
+export async function cmdLogs(args = []) {
+  const { config, stateFile } = await resolveStateFile(args);
+  const runDir = fs.existsSync(stateFile)
+    ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).runDir
+    : fs.existsSync(path.join(config.workDir, 'current'))
+      ? fs.realpathSync(path.join(config.workDir, 'current'))
+      : '';
+  if (!runDir) {
+    throw new Error('No run directory found');
+  }
+  const tail = Number(getArg(args, '--tail', '80'));
+  const errorsOnly = hasFlag(args, '--errors');
+  const serverLog = path.join(runDir, config.target.backend?.logFile || 'server.log');
+  if (fs.existsSync(serverLog)) {
+    let lines = fs.readFileSync(serverLog, 'utf8').trim().split('\n').filter(Boolean);
+    if (errorsOnly) {
+      lines = lines.filter((l) => /error|warn|status=5\d\d|status=4\d\d|\s5\d\d\s|\s4\d\d\s/i.test(l));
+    }
+    console.log(`=== ${serverLog} (last ${Math.min(tail, lines.length)} lines) ===`);
+    console.log(lines.slice(-tail).join('\n'));
+  }
+  const faultsLog = path.join(runDir, 'faults.jsonl');
+  if (fs.existsSync(faultsLog)) {
+    const flines = fs.readFileSync(faultsLog, 'utf8').trim().split('\n').filter(Boolean);
+    console.log(`\n=== ${faultsLog} (${flines.length} injected faults, showing last ${Math.min(20, flines.length)}) ===`);
+    console.log(flines.slice(-20).join('\n'));
+  }
+}
+
+export async function cmdDedup(args = []) {
+  let runDir = getArg(args, '--run-dir', '');
+  let threshold = Number(getArg(args, '--threshold', '0.98'));
+  if (!runDir) {
+    const { config, stateFile } = await resolveStateFile(args);
+    threshold = Number(getArg(args, '--threshold', String(config.driver.dedupThreshold)));
+    runDir = fs.existsSync(stateFile)
+      ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).runDir
+      : fs.existsSync(path.join(config.workDir, 'current'))
+        ? fs.realpathSync(path.join(config.workDir, 'current'))
+        : '';
+  }
+  if (!runDir) {
+    throw new Error('No run directory found. Pass --run-dir <path>.');
+  }
+  const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
+  const result = curateScreenshots({ inputDir: runDir, outputDir: outDir, threshold });
+  console.log('[autoqa] screenshot curation complete');
+  console.log(`  Scanned:    ${result.totalScanned}`);
+  console.log(`  Unique:     ${result.uniqueCount}`);
+  console.log(`  Duplicates: ${result.duplicateCount}`);
+  console.log(`  Warnings:   ${result.totalWarnings}`);
+  console.log(`  Index:      ${result.indexPath}`);
+}
+
+export async function cmdStop(args = []) {
+  const { stateFile } = await resolveStateFile(args);
+  let runDir = '';
+  if (fs.existsSync(stateFile)) {
+    try {
+      runDir = JSON.parse(fs.readFileSync(stateFile, 'utf8')).runDir;
+    } catch {
+      // ignore
+    }
+  }
+  const stopped = stopRunning(stateFile);
+  console.log(stopped ? `[autoqa] stopped harness (artifacts preserved at ${runDir})` : '[autoqa] harness was not running');
+}

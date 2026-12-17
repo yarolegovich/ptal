@@ -1,0 +1,152 @@
+---
+name: autoqa-cuj
+description: >-
+  Orchestrates multi-user end-to-end Critical User Journey (CUJ) UI testing and
+  live chaos/fault-injection testing against a real backend using AutoQA's
+  isolated multi-origin proxy, per-slot Playwright drivers, DOM layout linter,
+  and screenshot curator. Use when asked to run E2E UI testing, CUJ testing,
+  multi-user QA, or network resilience testing on any web or hybrid app.
+---
+
+# AutoQA Multi-User CUJ & Chaos UI Testing
+
+Run realistic, concurrent multi-user UI testing by launching parallel tester
+subagents, each driving its own isolated headless browser on its own localhost
+origin (`127.0.0.1:8101..8199`), against **one shared real backend**. Dedicated
+chaos slots sit behind AutoQA's live fault-injection proxy so resilience is
+verified without restarting tabs or losing in-memory state.
+
+## Prerequisites & Project References
+
+Before dispatching tester subagents, read the target repository's AutoQA files
+(configured in `autoqa.config.mjs`):
+
+- `autoqa.config.mjs` — target backend/frontend, API prefixes, viewport/locale
+- `.autoqa/journeys.md` — journey charters and action variability menu
+- `.autoqa/by-design.md` — intentional behaviors & local-preview exclusions
+- [Triage, Deduplication & Report Template](./references/triage-rubric.md)
+
+## Workflow
+
+### 1. Start the Multi-Origin Harness
+
+From the target repo root:
+
+```bash
+npx autoqa start
+```
+
+Optional overrides: `--viewport iphone-se|iphone-15|pixel-8|desktop-1440`,
+`--locale en-US`, `--color-scheme dark`, `--fault-preset flaky`, `--skip-seed`.
+
+Verify the output prints:
+- The run directory and `manifest.json` path
+- The backend and frontend endpoints
+- The control endpoint (`/_autoqa/status`)
+- One isolated slot URL and token-scoped `drive` script per persona (`<runDir>/slots/<slot>/drive`)
+
+Smoke-test one slot before dispatching subagents:
+
+```bash
+<runDir>/slots/<slot>/drive open /
+<runDir>/slots/<slot>/drive inspect
+```
+
+### 2. Dispatch Parallel CUJ Tester Subagents
+
+Launch one subagent per slot listed in `<runDir>/manifest.json` concurrently.
+
+For **every** subagent brief:
+1. Give it its exact slot URL, its `drive` script path, and its charter from
+   `.autoqa/journeys.md`. Instruct it to use **only** its assigned `drive`
+   script.
+2. **Enforce UI action variability**: pick a fresh combination of inputs, tab
+   navigation order, back-navigation detours, reloads, and edge values so
+   consecutive runs explore different code paths.
+3. **Require survey-hardened driver primitives**:
+   - Use `inspect` first to discover visible active-layer interactive controls
+     (`@1`, `@2`, …) and check `disabled`/`selected` states, then `click @N` or
+     `fill @N "<value>"`.
+   - Use `shot <step-name>` on every meaningful state transition — each shot
+     automatically writes `<step-name>.meta.json` with route, scroll metrics,
+     recent network calls, and passive DOM layout audit warnings.
+   - Use `netlog --errors` to inspect failed HTTP responses (including response
+     error previews and `[injected:<reason>]` tags from `X-AutoQA-Fault`).
+   - Use `errors --all` at the end of the session (non-draining) to capture the
+     complete console/page/network error ledger.
+4. Require structured findings across four lenses — **Correctness / Bugs**,
+   **Network Resilience**, **UX / Usability**, and **Clarity & Copy** — citing
+   route, repro steps, observed vs. expected behavior, `netlog`/`errors` lines,
+   and screenshot paths.
+
+Wait for all tester subagents to report back before moving to triage.
+
+### 3. Drive Multi-Phase Fault Injection on Chaos Slots
+
+Keep the chaos subagent's live browser tab open across phases (resume the same
+subagent conversation so in-memory client state persists):
+
+1. **Phase A — `flaky` (mixed transient errors)**: Verify browsing, auth, and
+   retry flows recover cleanly with no blank screens or raw error objects.
+2. **Phase B — `write-500` (mutation failures)**:
+   ```bash
+   npx autoqa faults write-500
+   ```
+   Submit form mutations. Verify user input is preserved, spinners/disabled
+   buttons reset, and actionable error messages appear.
+3. **Phase C — Deterministic edge faults (`html-502`, `auth-401`, `fail-next`, `hang`)**:
+   ```bash
+   npx autoqa faults fail-next POST /api/items html-502
+   ```
+   Verify non-JSON gateway HTML responses do not crash JSON parsers, expired
+   sessions (`auth-401`) prompt re-auth cleanly, and slow/hanging requests do
+   not leave stuck buttons.
+4. **Phase D — `offline` -> `off` (offline & in-place recovery)**:
+   ```bash
+   npx autoqa faults offline
+   ```
+   Navigate cached screens and attempt a refresh/save. Verify cached data stays
+   visible and offline feedback is clear. Then restore connectivity:
+   ```bash
+   npx autoqa faults off
+   ```
+   Retry the failed action and confirm full recovery without reloading or
+   re-authenticating.
+
+### 4. Inspect Backend Logs & Curate Screenshots
+
+Correlate non-injected server errors against the fault ledger:
+
+```bash
+npx autoqa logs --errors --tail 100
+```
+
+Deduplicate screenshots across all slots and build the route-grouped review
+bundle (`design-review-shots/INDEX.md`):
+
+```bash
+npx autoqa dedup
+```
+
+### 5. Stop the Harness
+
+Tear down all spawned processes cleanly (logs, `faults.jsonl`, screenshots,
+`manifest.json`, and `design-review-shots/` stay preserved):
+
+```bash
+npx autoqa stop
+```
+
+### 6. Triage, Deduplicate & Compile the Report
+
+Follow [triage-rubric.md](./references/triage-rubric.md) and the target repo's
+`.autoqa/by-design.md`:
+
+1. Verify every finding has concrete evidence (DOM/screenshot/sidecar audit,
+   `netlog`, `errors --all`, or backend logs).
+2. Filter out intentional by-design behaviors, expected graceful fault-injection
+   handling, local-preview-only limitations, and subjective nitpicks.
+3. Merge duplicates across slots by root cause and sort by severity (`P0` ->
+   `P1` -> `P2`).
+4. Compile the final report using the template in `triage-rubric.md`, including
+   the *Filtered Out* audit trail.

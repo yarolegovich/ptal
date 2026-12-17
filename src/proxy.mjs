@@ -1,0 +1,994 @@
+#!/usr/bin/env node
+/**
+ * Multi-origin AutoQA test proxy & live fault-injection server.
+ *
+ * Spawns one isolated localhost origin per tester slot (so concurrent browser
+ * agents never collide in localStorage/cookies) while proxying API paths to a
+ * single real backend and serving the frontend from either:
+ *   - a static bundle directory (`frontend: { mode: 'static', dir }`), OR
+ *   - a live dev server (`frontend: { mode: 'proxy', url }`, e.g. Vite/Next/Expo).
+ *
+ * Control API (default :8100):
+ *   GET  /_autoqa/status
+ *   GET  /_autoqa/faults
+ *   POST /_autoqa/faults
+ *        { "preset": "off"|"flaky"|"transient-503"|"write-500"|"rate-limit-429"|"offline"|"slow"|"hang"|"html-502"|"auth-401"|"custom" }
+ *        { "action": "fail-next", "method": "POST", "path": "/api/orders", "outcome": "503"|"drop"|"hang"|"html-502"|"delay", "count": 1 }
+ *        { "action": "clear-rules" }
+ */
+
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.map': 'application/json; charset=utf-8',
+};
+
+export const VALID_PRESETS = new Set([
+  'off',
+  'flaky',
+  'transient-503',
+  'write-500',
+  'rate-limit-429',
+  'offline',
+  'slow',
+  'hang',
+  'html-502',
+  'auth-401',
+  'custom',
+]);
+
+export const DEFAULT_PROXY_OPTIONS = {
+  apiPrefixes: ['/api/', '/v1/'],
+  healthPaths: ['/healthz', '/health'],
+  authPaths: ['/api/auth', '/v1/auth'],
+  writeMethods: ['POST', 'PUT', 'PATCH', 'DELETE'],
+  rewriteOriginPrefixes: [],
+  bootstrapStorage: {},
+  errorEnvelope: (status, code, message) => ({ error: { code, message } }),
+};
+
+const HTML_502_BODY = `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>502 Bad Gateway</title></head>
+<body>
+<h1>502 Bad Gateway</h1>
+<p>The upstream origin returned an invalid response (simulated by AutoQA).</p>
+</body>
+</html>
+`;
+
+function normalizePrefixes(list, fallback) {
+  return Array.isArray(list) && list.length > 0 ? list : fallback;
+}
+
+function matchesAnyPrefix(urlPath, prefixes) {
+  return prefixes.some((p) => {
+    if (!p) return false;
+    if (urlPath === p) return true;
+    const trimmed = p.endsWith('/') ? p.slice(0, -1) : p;
+    return urlPath === trimmed || urlPath.startsWith(p);
+  });
+}
+
+function isHealthPath(urlPath, healthPaths) {
+  return healthPaths.some((p) => urlPath === p || urlPath.endsWith(p));
+}
+
+function buildOutcomeDecision(rule) {
+  const outcome = String(rule.outcome ?? rule.status ?? '503').trim().toLowerCase();
+  const reason = rule.reason || `fail-next-${outcome}`;
+
+  if (outcome === 'drop' || outcome === 'offline') {
+    return { action: 'drop', reason };
+  }
+  if (outcome === 'hang') {
+    return { action: 'hang', reason };
+  }
+  if (outcome === 'html-502' || outcome === 'html') {
+    return {
+      action: 'html',
+      status: Number(rule.status) || 502,
+      body: rule.body || HTML_502_BODY,
+      reason,
+    };
+  }
+  if (outcome === 'delay' || outcome === 'slow') {
+    return {
+      action: 'delay',
+      delayMs: Number(rule.delayMs) || 2500,
+      reason,
+    };
+  }
+  const numeric = Number(outcome);
+  if (Number.isInteger(numeric) && numeric >= 400 && numeric <= 599) {
+    return {
+      action: 'status',
+      status: numeric,
+      code:
+        rule.code ||
+        (numeric === 429
+          ? 'rate_limited'
+          : numeric === 401
+            ? 'unauthorized'
+            : numeric === 409
+              ? 'conflict'
+              : 'internal'),
+      message: rule.message || `Simulated HTTP ${numeric} error.`,
+      headers: numeric === 429 ? { 'Retry-After': '2' } : undefined,
+      reason,
+    };
+  }
+  throw new Error(
+    `Invalid fail-next outcome "${rule.outcome}". Use an HTTP status (400-599), "drop", "hang", "html-502", or "delay".`,
+  );
+}
+
+export function createFaultEngine(initialPreset = 'off', options = {}) {
+  const faultsLogPath = typeof options === 'string' ? options : options.faultsLogPath || '';
+  const apiPrefixes = normalizePrefixes(options.apiPrefixes, DEFAULT_PROXY_OPTIONS.apiPrefixes);
+  const healthPaths = normalizePrefixes(options.healthPaths, DEFAULT_PROXY_OPTIONS.healthPaths);
+  const authPaths = normalizePrefixes(options.authPaths, DEFAULT_PROXY_OPTIONS.authPaths);
+  const writeMethods = new Set(
+    (Array.isArray(options.writeMethods) ? options.writeMethods : DEFAULT_PROXY_OPTIONS.writeMethods).map((m) =>
+      String(m).toUpperCase(),
+    ),
+  );
+
+  let config = { preset: VALID_PRESETS.has(initialPreset) ? initialPreset : 'off' };
+  let requestSeq = 0;
+  let injectedCount = 0;
+  let passedCount = 0;
+  let ruleIdSeq = 0;
+  const recentFaults = [];
+  const transientSeen = new Map(); // key -> expiresAtMs
+  const pendingRules = [];
+
+  function recordFault(entry) {
+    injectedCount++;
+    const line = { ts: new Date().toISOString(), ...entry };
+    recentFaults.push(line);
+    if (recentFaults.length > 200) recentFaults.shift();
+    if (faultsLogPath) {
+      try {
+        fs.appendFileSync(faultsLogPath, JSON.stringify(line) + '\n', 'utf8');
+      } catch {
+        // Best-effort audit log.
+      }
+    }
+  }
+
+  function addFailNextRule(rule) {
+    const decision = buildOutcomeDecision(rule);
+    const method = rule.method ? String(rule.method).toUpperCase() : '*';
+    const matchPath = rule.path ? String(rule.path) : '*';
+    const remaining = Math.max(1, Number(rule.count) || 1);
+    const entry = {
+      id: ++ruleIdSeq,
+      method,
+      path: matchPath,
+      outcome: String(rule.outcome ?? rule.status ?? '503'),
+      remaining,
+      decision,
+    };
+    pendingRules.push(entry);
+    return {
+      id: entry.id,
+      method: entry.method,
+      path: entry.path,
+      outcome: entry.outcome,
+      remaining: entry.remaining,
+    };
+  }
+
+  function clearRules() {
+    const cleared = pendingRules.length;
+    pendingRules.length = 0;
+    return cleared;
+  }
+
+  function setConfig(next) {
+    if (next?.action === 'fail-next') {
+      const added = addFailNextRule(next);
+      return { ...config, addedRule: added, pendingRules: pendingRules.length };
+    }
+    if (next?.action === 'clear-rules' || next?.clearRules) {
+      clearRules();
+      if (!next?.preset && !next?.mode) {
+        return { ...config, pendingRules: 0 };
+      }
+    }
+    const preset = next?.preset || (next?.mode === 'custom' ? 'custom' : null);
+    if (!preset || !VALID_PRESETS.has(preset)) {
+      throw new Error(`Invalid fault preset: ${preset}. Valid: ${[...VALID_PRESETS].join(', ')}`);
+    }
+    config = { ...next, preset };
+    transientSeen.clear();
+    return config;
+  }
+
+  function getStatus() {
+    return {
+      config,
+      injectedCount,
+      passedCount,
+      pendingRules: pendingRules.map((r) => ({
+        id: r.id,
+        method: r.method,
+        path: r.path,
+        outcome: r.outcome,
+        remaining: r.remaining,
+      })),
+      recentFaults: recentFaults.slice(-40),
+    };
+  }
+
+  function matchPendingRule(method, urlPath) {
+    for (let i = 0; i < pendingRules.length; i++) {
+      const rule = pendingRules[i];
+      const methodMatch = rule.method === '*' || rule.method === method;
+      const pathMatch =
+        rule.path === '*' || urlPath === rule.path || urlPath.startsWith(rule.path);
+      if (methodMatch && pathMatch) {
+        rule.remaining--;
+        if (rule.remaining <= 0) {
+          pendingRules.splice(i, 1);
+        }
+        return { ...rule.decision };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Decides what fault (if any) to inject for a proxied API request.
+   * Returns: null (pass through) or
+   *   { action: 'status'|'html'|'drop'|'hang'|'delay', status?, code?, message?, body?, headers?, delayMs?, reason }
+   */
+  function evaluate(methodRaw, urlPath) {
+    const method = String(methodRaw || 'GET').toUpperCase();
+
+    if (isHealthPath(urlPath, healthPaths)) {
+      if (config.preset === 'offline') {
+        return { action: 'drop', reason: 'offline' };
+      }
+      passedCount++;
+      return null;
+    }
+
+    // 1. Deterministic one-shot fail-next rules take priority over any preset.
+    const ruleDecision = matchPendingRule(method, urlPath);
+    if (ruleDecision) {
+      requestSeq++;
+      return ruleDecision;
+    }
+
+    requestSeq++;
+    const p = config.preset;
+
+    if (p === 'off') {
+      passedCount++;
+      return null;
+    }
+
+    if (p === 'offline') {
+      return { action: 'drop', reason: 'offline' };
+    }
+
+    if (p === 'hang') {
+      return { action: 'hang', reason: 'hang' };
+    }
+
+    if (p === 'slow') {
+      return { action: 'delay', delayMs: Number(config.delayMs) || 2500, reason: 'slow' };
+    }
+
+    if (p === 'html-502') {
+      return {
+        action: 'html',
+        status: 502,
+        body: HTML_502_BODY,
+        reason: 'html-502',
+      };
+    }
+
+    if (p === 'auth-401') {
+      if (matchesAnyPrefix(urlPath, authPaths)) {
+        passedCount++;
+        return null;
+      }
+      return {
+        action: 'status',
+        status: 401,
+        code: 'unauthorized',
+        message: 'Session expired. Please sign in again.',
+        reason: 'auth-401',
+      };
+    }
+
+    if (p === 'write-500') {
+      if (writeMethods.has(method) && !matchesAnyPrefix(urlPath, authPaths)) {
+        return {
+          action: 'status',
+          status: 500,
+          code: 'internal',
+          message: 'Simulated server error while saving.',
+          reason: 'write-500',
+        };
+      }
+      passedCount++;
+      return null;
+    }
+
+    if (p === 'rate-limit-429') {
+      if (!matchesAnyPrefix(urlPath, authPaths) && requestSeq % 5 !== 0) {
+        return {
+          action: 'status',
+          status: 429,
+          code: 'rate_limited',
+          message: 'Too many requests. Please wait a moment and try again.',
+          headers: { 'Retry-After': '2' },
+          reason: 'rate-limit-429',
+        };
+      }
+      passedCount++;
+      return null;
+    }
+
+    if (p === 'transient-503') {
+      if ((method === 'GET' || method === 'PUT') && matchesAnyPrefix(urlPath, apiPrefixes)) {
+        const now = Date.now();
+        const key = `${method}:${urlPath.split('?')[0]}`;
+        const exp = transientSeen.get(key) || 0;
+        if (now > exp) {
+          transientSeen.set(key, now + 15_000);
+          return {
+            action: 'status',
+            status: 503,
+            code: 'service_unavailable',
+            message: 'Service temporarily unavailable.',
+            reason: 'transient-503-first-attempt',
+          };
+        }
+      }
+      passedCount++;
+      return null;
+    }
+
+    if (p === 'flaky') {
+      if (matchesAnyPrefix(urlPath, authPaths)) {
+        if (requestSeq % 3 === 1) {
+          return {
+            action: 'status',
+            status: 503,
+            code: 'service_unavailable',
+            message: 'Temporary sign-in outage.',
+            reason: 'flaky-auth-503',
+          };
+        }
+        passedCount++;
+        return null;
+      }
+      const bucket = requestSeq % 11;
+      if (bucket === 2) {
+        return {
+          action: 'status',
+          status: 503,
+          code: 'service_unavailable',
+          message: 'Temporary upstream outage.',
+          reason: 'flaky-503',
+        };
+      }
+      if (bucket === 5) {
+        return {
+          action: 'status',
+          status: 500,
+          code: 'internal',
+          message: 'Unexpected server error.',
+          reason: 'flaky-500',
+        };
+      }
+      if (bucket === 7) {
+        return {
+          action: 'status',
+          status: 429,
+          code: 'rate_limited',
+          message: 'Too many requests. Please try again shortly.',
+          headers: { 'Retry-After': '2' },
+          reason: 'flaky-429',
+        };
+      }
+      if (bucket === 9) {
+        return { action: 'drop', reason: 'flaky-connection-reset' };
+      }
+      if (bucket === 4) {
+        return { action: 'delay', delayMs: 1600, reason: 'flaky-latency-spike' };
+      }
+      passedCount++;
+      return null;
+    }
+
+    if (p === 'custom') {
+      const methods =
+        Array.isArray(config.methods) && config.methods.length > 0
+          ? config.methods.map((m) => String(m).toUpperCase())
+          : null;
+      if (methods && !methods.includes(method)) {
+        passedCount++;
+        return null;
+      }
+      if (config.pathPrefix && !urlPath.startsWith(config.pathPrefix)) {
+        passedCount++;
+        return null;
+      }
+      const rate = typeof config.rate === 'number' ? config.rate : 1.0;
+      if (rate < 1 && Math.random() > rate) {
+        passedCount++;
+        return null;
+      }
+      if (config.hang) {
+        return { action: 'hang', reason: 'custom-hang' };
+      }
+      if (config.drop) {
+        return { action: 'drop', reason: 'custom-drop' };
+      }
+      if (config.html) {
+        return {
+          action: 'html',
+          status: Number(config.status) || 502,
+          body: typeof config.html === 'string' ? config.html : HTML_502_BODY,
+          reason: 'custom-html',
+        };
+      }
+      if (config.status && Number(config.status) >= 400) {
+        const st = Number(config.status);
+        return {
+          action: 'status',
+          status: st,
+          code: config.code || (st === 429 ? 'rate_limited' : st === 401 ? 'unauthorized' : 'internal'),
+          message: config.message || `Simulated HTTP ${st} error.`,
+          headers: st === 429 ? { 'Retry-After': '2' } : undefined,
+          reason: `custom-${st}`,
+        };
+      }
+      if (config.delayMs && Number(config.delayMs) > 0) {
+        return { action: 'delay', delayMs: Number(config.delayMs), reason: 'custom-delay' };
+      }
+    }
+
+    passedCount++;
+    return null;
+  }
+
+  return { setConfig, addFailNextRule, clearRules, getStatus, evaluate, recordFault };
+}
+
+function interpolateTemplate(value, ctx) {
+  if (typeof value === 'string') {
+    return value
+      .replace(/\{\{slot\.origin\}\}/g, ctx.origin)
+      .replace(/\{\{slot\.id\}\}/g, ctx.slot.id ?? '')
+      .replace(/\{\{slot\.email\}\}/g, ctx.slot.email ?? '')
+      .replace(/\{\{slot\.role\}\}/g, ctx.slot.role ?? '')
+      .replace(/\{\{runId\}\}/g, ctx.runId ?? '');
+  }
+  if (Array.isArray(value)) {
+    return value.map((v) => interpolateTemplate(v, ctx));
+  }
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      out[k] = interpolateTemplate(v, ctx);
+    }
+    return out;
+  }
+  return value;
+}
+
+function resolveBootstrapStorage(bootstrapStorage, slot, origin, runId) {
+  if (!bootstrapStorage) return {};
+  const raw =
+    typeof bootstrapStorage === 'function'
+      ? bootstrapStorage(slot, { origin, runId })
+      : interpolateTemplate(bootstrapStorage, { slot, origin, runId });
+  if (!raw || typeof raw !== 'object') return {};
+  const resolved = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (v === undefined || v === null) continue;
+    resolved[k] = typeof v === 'string' ? v : JSON.stringify(v);
+  }
+  return resolved;
+}
+
+export function buildInjectedHtml(rawHtml, { slot, origin, runId = '', bootstrapStorage = {} }) {
+  const meta = {
+    id: slot.id,
+    email: slot.email || '',
+    role: slot.role || '',
+    seeded: Boolean(slot.seeded),
+    faultInjected: Boolean(slot.faultInjected),
+    runId,
+  };
+  const storageEntries = resolveBootstrapStorage(bootstrapStorage, slot, origin, runId);
+  const snippet = `<script>(function(){try{var rk='autoqa.runId',rid=${JSON.stringify(
+    runId,
+  )};if(rid&&window.localStorage.getItem(rk)!==rid){window.localStorage.clear();window.localStorage.setItem(rk,rid);}var seed=${JSON.stringify(
+    storageEntries,
+  )};Object.keys(seed).forEach(function(k){if(!window.localStorage.getItem(k)){window.localStorage.setItem(k,seed[k]);}});window.__AUTOQA_SLOT__=${JSON.stringify(
+    meta,
+  )};}catch(e){}})();</script>`;
+
+  if (/<head(\s[^>]*)?>/i.test(rawHtml)) {
+    return rawHtml.replace(/<head(\s[^>]*)?>/i, (m) => `${m}\n  ${snippet}`);
+  }
+  return `${snippet}\n${rawHtml}`;
+}
+
+function readRequestBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function makeUpstreamRequest(targetUrl, req, body, extraHeaders = {}) {
+  const upstream = new URL(targetUrl);
+  const transport = upstream.protocol === 'https:' ? https : http;
+  const headers = { ...req.headers, ...extraHeaders, host: upstream.host };
+  delete headers['content-length'];
+  if (body.length > 0) {
+    headers['content-length'] = String(body.length);
+  }
+  return new Promise((resolve, reject) => {
+    const proxyReq = transport.request(
+      {
+        hostname: upstream.hostname,
+        port: upstream.port || (upstream.protocol === 'https:' ? 443 : 80),
+        path: req.url || '/',
+        method: req.method,
+        headers,
+      },
+      (proxyRes) => {
+        const chunks = [];
+        proxyRes.on('data', (c) => chunks.push(c));
+        proxyRes.on('end', () => {
+          resolve({
+            statusCode: proxyRes.statusCode || 502,
+            headers: { ...proxyRes.headers },
+            body: Buffer.concat(chunks),
+          });
+        });
+      },
+    );
+    proxyReq.on('error', reject);
+    if (body.length > 0) proxyReq.write(body);
+    proxyReq.end();
+  });
+}
+
+export function createSlotServer({
+  slot,
+  backendUrl = '',
+  frontend,
+  apiPrefixes = DEFAULT_PROXY_OPTIONS.apiPrefixes,
+  healthPaths = DEFAULT_PROXY_OPTIONS.healthPaths,
+  rewriteOriginPrefixes = DEFAULT_PROXY_OPTIONS.rewriteOriginPrefixes,
+  bootstrapStorage = DEFAULT_PROXY_OPTIONS.bootstrapStorage,
+  errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope,
+  faultEngine = null,
+  runId = '',
+  hangingSockets = new Set(),
+}) {
+  const normalizedFrontend =
+    frontend || { mode: 'static', dir: '' };
+  const isStatic = normalizedFrontend.mode === 'static';
+  const absStaticDir = isStatic ? path.resolve(normalizedFrontend.dir) : '';
+  const staticIndexHtml = isStatic
+    ? fs.readFileSync(path.join(absStaticDir, 'index.html'), 'utf8')
+    : '';
+  const getSlotOrigin = (req) => {
+    if (req?.headers?.host) return `http://${req.headers.host}`;
+    return `http://127.0.0.1:${slot.port}`;
+  };
+  const backendOrigin = backendUrl ? new URL(backendUrl).origin : '';
+
+  const isApiPath = (urlPath) =>
+    isHealthPath(urlPath, healthPaths) ||
+    matchesAnyPrefix(urlPath, apiPrefixes) ||
+    matchesAnyPrefix(urlPath, rewriteOriginPrefixes);
+
+  const buildErrorPayload = (status, code, message) => {
+    const fn = typeof errorEnvelope === 'function' ? errorEnvelope : DEFAULT_PROXY_OPTIONS.errorEnvelope;
+    return JSON.stringify(fn(status, code, message));
+  };
+
+  return http.createServer(async (req, res) => {
+    const reqUrl = req.url || '/';
+    const urlPath = reqUrl.split('?')[0];
+
+    if (backendUrl && isApiPath(urlPath)) {
+      let delayedReason = '';
+      if (slot.faultInjected && faultEngine) {
+        const decision = faultEngine.evaluate(req.method || 'GET', urlPath);
+        if (decision) {
+          faultEngine.recordFault({
+            slot: slot.id,
+            method: req.method,
+            path: urlPath,
+            action: decision.action,
+            status: decision.status || 0,
+            delayMs: decision.delayMs || 0,
+            reason: decision.reason,
+          });
+          if (decision.action === 'drop') {
+            req.socket.destroy();
+            return;
+          }
+          if (decision.action === 'hang') {
+            hangingSockets.add(req.socket);
+            req.socket.once('close', () => hangingSockets.delete(req.socket));
+            return;
+          }
+          if (decision.action === 'html') {
+            res.writeHead(decision.status || 502, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'X-AutoQA-Fault': decision.reason,
+            });
+            res.end(decision.body || HTML_502_BODY);
+            return;
+          }
+          if (decision.action === 'status') {
+            const payload = buildErrorPayload(
+              decision.status,
+              decision.code || 'internal',
+              decision.message || 'Simulated error',
+            );
+            res.writeHead(decision.status, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'X-AutoQA-Fault': decision.reason,
+              ...(decision.headers || {}),
+            });
+            res.end(payload);
+            return;
+          }
+          if (decision.action === 'delay') {
+            delayedReason = decision.reason;
+            await new Promise((r) => setTimeout(r, decision.delayMs));
+          }
+        }
+      }
+
+      let body;
+      try {
+        body = await readRequestBody(req);
+      } catch {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
+
+      try {
+        const upstreamRes = await makeUpstreamRequest(backendUrl, req, body, {
+          'accept-encoding': 'identity',
+        });
+        let outBuf = upstreamRes.body;
+        const outHeaders = { ...upstreamRes.headers };
+        if (delayedReason) {
+          outHeaders['x-autoqa-fault'] = delayedReason;
+        }
+        const ct = String(outHeaders['content-type'] || '');
+        if (
+          rewriteOriginPrefixes.length > 0 &&
+          backendOrigin &&
+          ct.includes('application/json') &&
+          outBuf.length > 0
+        ) {
+          let str = outBuf.toString('utf8');
+          let changed = false;
+          for (const prefix of rewriteOriginPrefixes) {
+            const from = `${backendOrigin}${prefix}`;
+            if (str.includes(from)) {
+              str = str.split(from).join(`${getSlotOrigin(req)}${prefix}`);
+              changed = true;
+            }
+          }
+          if (changed) {
+            outBuf = Buffer.from(str, 'utf8');
+            outHeaders['content-length'] = String(outBuf.length);
+            delete outHeaders['transfer-encoding'];
+          }
+        }
+        res.writeHead(upstreamRes.statusCode, outHeaders);
+        res.end(outBuf);
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(buildErrorPayload(502, 'upstream_error', `Upstream error: ${err.message}`));
+      }
+      return;
+    }
+
+    // Frontend: live dev server proxy mode (Vite, Next.js, Expo Web, etc.)
+    if (normalizedFrontend.mode === 'proxy') {
+      let body;
+      try {
+        body = await readRequestBody(req);
+      } catch {
+        res.writeHead(400);
+        res.end();
+        return;
+      }
+      try {
+        const upstreamRes = await makeUpstreamRequest(normalizedFrontend.url, req, body, {
+          'accept-encoding': 'identity',
+        });
+        const outHeaders = { ...upstreamRes.headers };
+        let outBuf = upstreamRes.body;
+        const ct = String(outHeaders['content-type'] || '');
+        if (ct.includes('text/html') && outBuf.length > 0) {
+          const injected = buildInjectedHtml(outBuf.toString('utf8'), {
+            slot,
+            origin: getSlotOrigin(req),
+            runId,
+            bootstrapStorage,
+          });
+          outBuf = Buffer.from(injected, 'utf8');
+          outHeaders['content-length'] = String(outBuf.length);
+          delete outHeaders['transfer-encoding'];
+          outHeaders['cache-control'] = 'no-store';
+        }
+        res.writeHead(upstreamRes.statusCode, outHeaders);
+        res.end(outBuf);
+      } catch (err) {
+        res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(`Frontend proxy error (${normalizedFrontend.url}): ${err.message}`);
+      }
+      return;
+    }
+
+    // Frontend: static bundle + SPA fallback
+    const cleanRel = decodeURIComponent(urlPath).replace(/^\/+/, '');
+    const candidate = path.resolve(absStaticDir, cleanRel);
+    if (
+      cleanRel !== '' &&
+      candidate.startsWith(absStaticDir + path.sep) &&
+      fs.existsSync(candidate) &&
+      fs.statSync(candidate).isFile()
+    ) {
+      const ext = path.extname(candidate).toLowerCase();
+      if (ext === '.html') {
+        const html = buildInjectedHtml(fs.readFileSync(candidate, 'utf8'), {
+          slot,
+          origin: getSlotOrigin(req),
+          runId,
+          bootstrapStorage,
+        });
+        res.writeHead(200, { 'Content-Type': MIME_TYPES['.html'], 'Cache-Control': 'no-store' });
+        res.end(html);
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+        'Cache-Control': 'public, max-age=3600',
+      });
+      fs.createReadStream(candidate).pipe(res);
+      return;
+    }
+
+    const injectedHtml = buildInjectedHtml(staticIndexHtml, {
+      slot,
+      origin: getSlotOrigin(req),
+      runId,
+      bootstrapStorage,
+    });
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+    });
+    res.end(injectedHtml);
+  });
+}
+
+export function createControlServer({ slots, backendUrl = '', backendHealthPath = '/healthz', faultEngine }) {
+  return http.createServer(async (req, res) => {
+    const urlPath = (req.url || '/').split('?')[0];
+    const sendJson = (status, data) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(JSON.stringify(data, null, 2));
+    };
+
+    if (req.method === 'GET' && urlPath === '/_autoqa/status') {
+      let backendHealthy = !backendUrl;
+      if (backendUrl) {
+        try {
+          const r = await fetch(`${backendUrl.replace(/\/+$/, '')}${backendHealthPath}`);
+          backendHealthy = r.ok;
+        } catch {
+          backendHealthy = false;
+        }
+      }
+      sendJson(200, {
+        ok: true,
+        backendUrl,
+        backendHealthy,
+        slots: slots.map((s) => ({
+          id: s.id,
+          url: `http://127.0.0.1:${s.port}`,
+          email: s.email || '',
+          role: s.role || '',
+          seeded: Boolean(s.seeded),
+          faultInjected: Boolean(s.faultInjected),
+          journey: s.journey || '',
+        })),
+        faults: faultEngine.getStatus(),
+      });
+      return;
+    }
+
+    if (req.method === 'GET' && urlPath === '/_autoqa/faults') {
+      sendJson(200, faultEngine.getStatus());
+      return;
+    }
+
+    if (req.method === 'POST' && urlPath === '/_autoqa/faults') {
+      try {
+        const raw = (await readRequestBody(req)).toString('utf8');
+        const body = raw ? JSON.parse(raw) : {};
+        const next = faultEngine.setConfig(body);
+        sendJson(200, { ok: true, config: next, faults: faultEngine.getStatus() });
+      } catch (err) {
+        sendJson(400, { ok: false, error: err.message });
+      }
+      return;
+    }
+
+    sendJson(404, {
+      error: 'Not found. Use GET /_autoqa/status, GET /_autoqa/faults, or POST /_autoqa/faults.',
+    });
+  });
+}
+
+export async function startProxyCluster({
+  slots,
+  backendUrl = '',
+  backendHealthPath = '/healthz',
+  frontend,
+  controlPort = 8100,
+  faultPreset = 'off',
+  faultsLogPath = '',
+  runId = '',
+  apiPrefixes = DEFAULT_PROXY_OPTIONS.apiPrefixes,
+  healthPaths = DEFAULT_PROXY_OPTIONS.healthPaths,
+  authPaths = DEFAULT_PROXY_OPTIONS.authPaths,
+  writeMethods = DEFAULT_PROXY_OPTIONS.writeMethods,
+  rewriteOriginPrefixes = DEFAULT_PROXY_OPTIONS.rewriteOriginPrefixes,
+  bootstrapStorage = DEFAULT_PROXY_OPTIONS.bootstrapStorage,
+  errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope,
+}) {
+  if (!frontend) {
+    throw new Error('startProxyCluster requires frontend ({ mode: "static", dir } or { mode: "proxy", url })');
+  }
+  if (frontend.mode === 'static') {
+    const indexHtmlPath = path.join(path.resolve(frontend.dir), 'index.html');
+    if (!fs.existsSync(indexHtmlPath)) {
+      throw new Error(`Static frontend index.html not found at ${indexHtmlPath}`);
+    }
+  } else if (frontend.mode === 'proxy') {
+    if (!frontend.url) throw new Error('frontend.mode "proxy" requires frontend.url');
+  } else {
+    throw new Error(`Unsupported frontend.mode "${frontend.mode}". Use "static" or "proxy".`);
+  }
+
+  const faultEngine = createFaultEngine(faultPreset, {
+    faultsLogPath,
+    apiPrefixes,
+    healthPaths,
+    authPaths,
+    writeMethods,
+  });
+
+  const hangingSockets = new Set();
+  const servers = [];
+  const listen = (srv, port) =>
+    new Promise((resolve, reject) => {
+      srv.once('error', reject);
+      srv.listen(port, '127.0.0.1', () => resolve(srv));
+    });
+
+  const ctrl = createControlServer({ slots, backendUrl, backendHealthPath, faultEngine });
+  await listen(ctrl, controlPort);
+  const actualControlPort = ctrl.address().port;
+  servers.push(ctrl);
+
+  const boundSlots = [];
+  for (const slot of slots) {
+    const srv = createSlotServer({
+      slot,
+      backendUrl,
+      frontend,
+      apiPrefixes,
+      healthPaths,
+      rewriteOriginPrefixes,
+      bootstrapStorage,
+      errorEnvelope,
+      faultEngine,
+      runId,
+      hangingSockets,
+    });
+    await listen(srv, slot.port);
+    const actualPort = srv.address().port;
+    boundSlots.push({ ...slot, port: actualPort, url: `http://127.0.0.1:${actualPort}` });
+    servers.push(srv);
+  }
+
+  return {
+    controlPort: actualControlPort,
+    controlUrl: `http://127.0.0.1:${actualControlPort}`,
+    slots: boundSlots,
+    faultEngine,
+    close: async () => {
+      for (const sock of hangingSockets) {
+        try {
+          sock.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      hangingSockets.clear();
+      await Promise.all(servers.map((s) => new Promise((r) => s.close(() => r()))));
+    },
+  };
+}
+
+// Standalone daemon invocation (spawned by harness.mjs)
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const configPath = process.argv[2];
+  if (!configPath) {
+    console.error('Usage: node src/proxy.mjs <proxy-config.json>');
+    process.exit(2);
+  }
+  const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+  if (cfg.configPath && fs.existsSync(cfg.configPath)) {
+    const mod = await import(pathToFileURL(cfg.configPath).href);
+    const raw = mod.default ?? mod.config ?? mod;
+    if (typeof raw?.proxy?.errorEnvelope === 'function') {
+      cfg.errorEnvelope = raw.proxy.errorEnvelope;
+    }
+    if (typeof raw?.proxy?.bootstrapStorage === 'function') {
+      cfg.bootstrapStorage = raw.proxy.bootstrapStorage;
+    }
+  }
+  const cluster = await startProxyCluster(cfg);
+  console.log(
+    `AutoQA proxy cluster listening: control=${cluster.controlUrl}, slots=${cluster.slots
+      .map((s) => `${s.id}:${s.port}`)
+      .join(', ')} -> backend=${cfg.backendUrl || '(none)'}, frontend=${cfg.frontend.mode}:${
+      cfg.frontend.dir || cfg.frontend.url
+    }`,
+  );
+  const shutdown = async () => {
+    await cluster.close();
+    process.exit(0);
+  };
+  process.on('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+}

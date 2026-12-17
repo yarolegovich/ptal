@@ -1,0 +1,97 @@
+#!/usr/bin/env node
+/**
+ * AutoQA CLI entrypoint.
+ */
+
+import fs from 'node:fs';
+import {
+  cmdDedup,
+  cmdFaults,
+  cmdInit,
+  cmdLogs,
+  cmdStart,
+  cmdStatus,
+  cmdStop,
+} from '../src/harness.mjs';
+
+const HELP = `autoqa — Multi-user isolated CUJ testing, live fault-injection proxy & Design Review toolkit
+
+Usage:
+  autoqa <command> [options]
+
+Commands:
+  init [--dir <path>] [--force]
+      Scaffold autoqa.config.mjs and .autoqa/{personas.mjs,by-design.md,journeys.md}.
+
+  start [--config <path>] [--fault-preset <preset>] [--viewport <preset|WxH>]
+        [--locale <bcp47>] [--color-scheme <light|dark>] [--no-browsers]
+        [--skip-seed] [--rebuild] [--run-dir <dir>]
+      Start backend/frontend (or attach), multi-origin proxy cluster, and per-slot browsers.
+
+  status [--config <path>]
+      Check health of backend, proxy, fault engine, and browser drivers.
+
+  faults <status|off|flaky|transient-503|write-500|rate-limit-429|offline|slow|hang|html-502|auth-401|custom>
+  faults fail-next <METHOD|*> <PATH|*> <STATUS|drop|hang|html-502|delay> [--count N] [--delay MS]
+  faults clear-rules
+      Inspect or live-switch fault profiles on fault-injected slots without restarting browsers.
+
+  logs [--config <path>] [--tail 80] [--errors]
+      Inspect backend logs and the injected faults.jsonl audit ledger.
+
+  dedup [--run-dir <path>] [--out <dir>] [--threshold 0.98]
+      Deduplicate run screenshots using perceptual hashing + sidecar route metadata and
+      emit design-review-shots/ + INDEX.md.
+
+  stop [--config <path>]
+      Stop all running AutoQA processes while preserving logs, screenshots, and manifest.json.
+
+  help
+      Show this help text.
+`;
+
+const [cmd = 'help', ...rest] = process.argv.slice(2);
+
+try {
+  switch (cmd) {
+    case 'init':
+      await cmdInit(rest);
+      break;
+    case 'start':
+      await cmdStart(rest);
+      break;
+    case 'status':
+      await cmdStatus(rest);
+      break;
+    case 'faults':
+      await cmdFaults(rest);
+      break;
+    case 'logs':
+      await cmdLogs(rest);
+      break;
+    case 'dedup':
+      await cmdDedup(rest);
+      break;
+    case 'stop':
+      await cmdStop(rest);
+      break;
+    case '--version':
+    case '-v': {
+      const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+      console.log(pkg.version);
+      break;
+    }
+    case 'help':
+    case '--help':
+    case '-h':
+      console.log(HELP);
+      break;
+    default:
+      console.error(`[autoqa] unknown command "${cmd}"\n`);
+      console.log(HELP);
+      process.exit(2);
+  }
+} catch (err) {
+  console.error(`[autoqa] error: ${err.message}`);
+  process.exit(1);
+}

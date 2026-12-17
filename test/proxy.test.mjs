@@ -1,0 +1,257 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+import { DEFAULT_PROXY_CONFIG, normalizeConfig } from '../src/config.mjs';
+import {
+  DEFAULT_PROXY_OPTIONS,
+  VALID_PRESETS,
+  buildInjectedHtml,
+  createFaultEngine,
+  startProxyCluster,
+} from '../src/proxy.mjs';
+
+function listenServer(server) {
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      resolve(`http://127.0.0.1:${server.address().port}`);
+    });
+  });
+}
+
+function closeServer(server) {
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+test('config and proxy defaults are app-agnostic with expected presets', () => {
+  assert.deepEqual(DEFAULT_PROXY_OPTIONS.apiPrefixes, ['/api/', '/v1/']);
+  assert.deepEqual(DEFAULT_PROXY_CONFIG.writeMethods, ['POST', 'PUT', 'PATCH', 'DELETE']);
+  for (const preset of [
+    'off',
+    'flaky',
+    'transient-503',
+    'write-500',
+    'rate-limit-429',
+    'offline',
+    'slow',
+    'hang',
+    'html-502',
+    'auth-401',
+    'custom',
+  ]) {
+    assert.equal(VALID_PRESETS.has(preset), true, `missing preset ${preset}`);
+  }
+
+  const cfg = normalizeConfig({ name: 'Demo App' }, '/tmp/demo');
+  assert.equal(cfg.slug, 'demo-app');
+  assert.equal(cfg.driver.viewport, 'iphone-15');
+  assert.equal(cfg.driver.locale, 'en-US');
+  assert.equal(cfg.driver.colorScheme, 'light');
+  assert.deepEqual(cfg.proxy.apiPrefixes, ['/api/', '/v1/']);
+});
+
+test('buildInjectedHtml injects bootstrapStorage template values and __AUTOQA_SLOT__', () => {
+  const html = '<!doctype html><html><head><title>App</title></head><body>ok</body></html>';
+  const out = buildInjectedHtml(html, {
+    slot: { id: 'chaos-1', email: 'chaos@test.local', role: 'admin', faultInjected: true },
+    origin: 'http://127.0.0.1:8199',
+    runId: 'run-42',
+    bootstrapStorage: {
+      'app.endpoint': '{{slot.origin}}',
+      'app.meta': { slot: '{{slot.id}}', email: '{{slot.email}}' },
+    },
+  });
+  assert.match(out, /autoqa\.runId/);
+  assert.match(out, /window\.__AUTOQA_SLOT__/);
+  assert.match(out, /http:\/\/127\.0\.0\.1:8199/);
+  assert.match(out, /chaos@test\.local/);
+  assert.doesNotMatch(out, /cou\.debug\.backend/);
+});
+
+test('fault engine supports write-500, html-502, auth-401, and deterministic fail-next rules', () => {
+  const engine = createFaultEngine('off');
+
+  // One-shot fail-next works even while preset is off.
+  engine.addFailNextRule({ method: 'POST', path: '/api/orders', outcome: '503' });
+  assert.equal(engine.evaluate('GET', '/api/orders'), null);
+  const firstPost = engine.evaluate('POST', '/api/orders');
+  assert.equal(firstPost.action, 'status');
+  assert.equal(firstPost.status, 503);
+  assert.equal(firstPost.reason, 'fail-next-503');
+  // Second POST passes through cleanly.
+  assert.equal(engine.evaluate('POST', '/api/orders'), null);
+
+  // write-500 affects writes but not GET or authPaths.
+  engine.setConfig({ preset: 'write-500' });
+  assert.equal(engine.evaluate('GET', '/api/items'), null);
+  assert.equal(engine.evaluate('POST', '/api/auth/login'), null);
+  const writeHit = engine.evaluate('POST', '/api/items');
+  assert.equal(writeHit.status, 500);
+  assert.equal(writeHit.reason, 'write-500');
+
+  // html-502 returns HTML error response.
+  engine.setConfig({ preset: 'html-502' });
+  const htmlHit = engine.evaluate('GET', '/api/items');
+  assert.equal(htmlHit.action, 'html');
+  assert.equal(htmlHit.status, 502);
+  assert.match(htmlHit.body, /502 Bad Gateway/);
+
+  // auth-401 returns 401 on protected routes, passes authPaths through.
+  engine.setConfig({ preset: 'auth-401' });
+  assert.equal(engine.evaluate('POST', '/v1/auth/refresh'), null);
+  const authHit = engine.evaluate('GET', '/v1/profile');
+  assert.equal(authHit.status, 401);
+  assert.equal(authHit.reason, 'auth-401');
+});
+
+test('proxy cluster handles write-500, html-502, fail-next, X-AutoQA-Fault, and live dev proxy mode', async () => {
+  // Ephemeral mock backend
+  const backend = http.createServer((req, res) => {
+    if (req.url === '/healthz') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, method: req.method, url: req.url }));
+  });
+  const backendUrl = await listenServer(backend);
+
+  // Ephemeral mock frontend dev server (simulating Vite/Next/Expo)
+  const devFrontend = http.createServer((req, res) => {
+    if (req.url === '/app.js') {
+      res.writeHead(200, { 'Content-Type': 'application/javascript' });
+      res.end('console.log("dev bundle");');
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><html><head></head><body><h1>Live Dev</h1></body></html>');
+  });
+  const frontendUrl = await listenServer(devFrontend);
+
+  const cluster = await startProxyCluster({
+    slots: [
+      { id: 'normal', port: 0, email: 'norm@test.local', faultInjected: false },
+      { id: 'chaos', port: 0, email: 'chaos@test.local', faultInjected: true },
+    ],
+    backendUrl,
+    frontend: { mode: 'proxy', url: frontendUrl },
+    controlPort: 0,
+    faultPreset: 'off',
+    runId: 'test-run-1',
+    bootstrapStorage: { 'demo.api': '{{slot.origin}}' },
+    errorEnvelope: (status, code, message) => ({ status, errCode: code, detail: message }),
+  });
+
+  try {
+    const normalUrl = cluster.slots.find((s) => s.id === 'normal').url;
+    const chaosUrl = cluster.slots.find((s) => s.id === 'chaos').url;
+
+    // 1. Live dev server HTML gets bootstrapStorage injected with the slot's own origin.
+    const htmlRes = await fetch(`${chaosUrl}/`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.match(html, /Live Dev/);
+    assert.match(html, new RegExp(chaosUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+
+    // 2. Non-HTML dev asset passes straight through.
+    const jsRes = await fetch(`${normalUrl}/app.js`);
+    assert.equal(await jsRes.text(), 'console.log("dev bundle");');
+
+    // 3. Switch chaos slot to write-500 via control endpoint.
+    const setWrite500 = await fetch(`${cluster.controlUrl}/_autoqa/faults`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'write-500' }),
+    });
+    assert.equal(setWrite500.status, 200);
+
+    // Normal slot is unaffected by faults.
+    const normalPost = await fetch(`${normalUrl}/api/items`, { method: 'POST' });
+    assert.equal(normalPost.status, 200);
+    assert.equal(normalPost.headers.get('x-autoqa-fault'), null);
+
+    // Chaos slot GET passes; POST fails with 500 + custom errorEnvelope + X-AutoQA-Fault.
+    const chaosGet = await fetch(`${chaosUrl}/api/items`);
+    assert.equal(chaosGet.status, 200);
+
+    const chaosPost = await fetch(`${chaosUrl}/api/items`, { method: 'POST' });
+    assert.equal(chaosPost.status, 500);
+    assert.equal(chaosPost.headers.get('x-autoqa-fault'), 'write-500');
+    const errJson = await chaosPost.json();
+    assert.equal(errJson.errCode, 'internal');
+
+    // 4. Switch to html-502.
+    await fetch(`${cluster.controlUrl}/_autoqa/faults`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'html-502' }),
+    });
+    const html502Res = await fetch(`${chaosUrl}/api/items`);
+    assert.equal(html502Res.status, 502);
+    assert.equal(html502Res.headers.get('x-autoqa-fault'), 'html-502');
+    assert.match(html502Res.headers.get('content-type') || '', /text\/html/);
+    assert.match(await html502Res.text(), /502 Bad Gateway/);
+
+    // 5. Switch preset off, queue deterministic one-shot fail-next 503.
+    await fetch(`${cluster.controlUrl}/_autoqa/faults`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: 'off' }),
+    });
+    await fetch(`${cluster.controlUrl}/_autoqa/faults`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'fail-next', method: 'POST', path: '/api/orders', outcome: '503' }),
+    });
+
+    const failOnce = await fetch(`${chaosUrl}/api/orders`, { method: 'POST' });
+    assert.equal(failOnce.status, 503);
+    assert.equal(failOnce.headers.get('x-autoqa-fault'), 'fail-next-503');
+
+    const retryOk = await fetch(`${chaosUrl}/api/orders`, { method: 'POST' });
+    assert.equal(retryOk.status, 200);
+    assert.equal(retryOk.headers.get('x-autoqa-fault'), null);
+  } finally {
+    await cluster.close();
+    await closeServer(backend);
+    await closeServer(devFrontend);
+  }
+});
+
+test('proxy cluster serves static bundle + SPA fallback cleanly', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-static-test-'));
+  fs.writeFileSync(
+    path.join(tmpDir, 'index.html'),
+    '<!doctype html><html><head></head><body>SPA Root</body></html>',
+    'utf8',
+  );
+  fs.writeFileSync(path.join(tmpDir, 'style.css'), 'body { color: black; }', 'utf8');
+
+  const cluster = await startProxyCluster({
+    slots: [{ id: 's1', port: 0, faultInjected: false }],
+    frontend: { mode: 'static', dir: tmpDir },
+    controlPort: 0,
+    runId: 'static-run',
+  });
+
+  try {
+    const slotUrl = cluster.slots[0].url;
+    const cssRes = await fetch(`${slotUrl}/style.css`);
+    assert.equal(cssRes.status, 200);
+    assert.match(cssRes.headers.get('content-type') || '', /text\/css/);
+
+    // Unknown route falls back to SPA index.html with injected slot metadata.
+    const spaRes = await fetch(`${slotUrl}/dashboard/settings`);
+    assert.equal(spaRes.status, 200);
+    const body = await spaRes.text();
+    assert.match(body, /SPA Root/);
+    assert.match(body, /window\.__AUTOQA_SLOT__/);
+  } finally {
+    await cluster.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

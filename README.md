@@ -1,0 +1,124 @@
+# AutoQA
+
+**Auto-QA & Principal Design Reviewer** — Multi-user isolated CUJ testing, live fault-injection proxy, automated DOM layout auditing, screenshot deduplication, and multi-agent QA / Design Review.
+
+`autoqa` runs multiple concurrent AI tester agents (or scripts) against **one real backend**, giving each slot its own isolated localhost origin (`127.0.0.1:8101..8199`) and its own token-scoped headless Chromium driver. Dedicated chaos slots sit behind a live fault-injection proxy so you can flip between `flaky`, `write-500`, `html-502`, `auth-401`, `hang`, `offline`, and deterministic `fail-next` rules **without restarting browsers or wiping client state**.
+
+Every screenshot automatically captures a paired `.meta.json` sidecar with route, viewport, scroll container geometry, recent network calls (tagged with `X-AutoQA-Fault`), and zero-token passive DOM layout audit warnings (`mid-word-wrap`, `small-tap-target`, `horizontal-overflow`, `fixed-bar-occlusion`, `offscreen-alert`), then deduplicates into a clean `design-review-shots/` bundle + `INDEX.md`.
+
+> Read the full 8-agent usability survey and architecture blueprint in [docs/SURVEY-AND-ARCHITECTURE.md](./docs/SURVEY-AND-ARCHITECTURE.md).
+
+---
+
+## Quickstart
+
+Requires **Node.js >= 22**.
+
+```bash
+# 1. Install dependencies & Chromium
+npm install
+npx playwright install chromium
+
+# 2. Initialize autoqa.config.mjs and .autoqa/ templates in your project
+npx autoqa init
+
+# 3. Start the multi-origin proxy cluster & per-slot browsers
+npx autoqa start
+
+# 4. Drive an isolated slot from any shell or agent
+/tmp/autoqa-<app>/current/slots/user-primary/drive open /
+/tmp/autoqa-<app>/current/slots/user-primary/drive inspect
+/tmp/autoqa-<app>/current/slots/user-primary/drive click @1
+/tmp/autoqa-<app>/current/slots/user-primary/drive shot 01-home
+
+# 5. Live-switch network faults on chaos slots (no browser restart)
+npx autoqa faults write-500
+npx autoqa faults fail-next POST /api/orders html-502
+npx autoqa faults offline
+npx autoqa faults off
+
+# 6. Inspect backend + fault logs, deduplicate screenshots, and stop
+npx autoqa logs --errors --tail 100
+npx autoqa dedup
+npx autoqa stop
+```
+
+See [examples/basic-web/](./examples/basic-web/) for a complete starter configuration.
+
+---
+
+## Architecture Overview
+
+```mermaid
+flowchart LR
+    Cfg["autoqa.config.mjs\n+ .autoqa/"] --> Harness["Harness Orchestrator\n(src/harness.mjs)"]
+    Harness --> Proxy["Multi-Origin + Fault Proxy\n(src/proxy.mjs)"]
+    Proxy --> Backend["Single Real Backend"]
+    Proxy --> Frontend["Static Dist OR Live Dev Server"]
+    Proxy --> Drivers["Per-Slot Playwright Drivers\n(src/driver.mjs + DOM Audit)"]
+    Drivers --> Dedup["Screenshot Curator\n(src/dedup.mjs -> INDEX.md)"]
+    Dedup --> Skills["Portable Skills\nautoqa-cuj & autoqa-design-review"]
+```
+
+- **Zero app-specific hardcoding**: `apiPrefixes`, `healthPaths`, `authPaths`, `writeMethods`, `errorEnvelope`, `bootstrapStorage`, and `frontend` (`static` or `proxy` to Vite/Next/Expo) are all configured in `autoqa.config.mjs`.
+- **Survey-hardened driver**: Built directly from usability feedback across 8 QA & visual-review agents — active-layer `inspect` (`@1`, `@2`, …), `click @N` / `fill @N`, interactive-first matching with fail-fast `disabled`, non-draining `errors --all`, `netlog` ring buffer with `X-AutoQA-Fault` attribution, and automatic DOM layout auditing on every `shot`.
+
+---
+
+## CLI Reference
+
+| Command | Description |
+|---|---|
+| `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md}` |
+| `autoqa start [--config <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild]` | Start backend/frontend (or attach), multi-origin proxy cluster, optional seed hook, and per-slot browsers |
+| `autoqa status` | Inspect process health, active slots, and live `/_autoqa/status` |
+| `autoqa faults <preset>` | Live-switch fault preset: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom` |
+| `autoqa faults fail-next <METHOD\|*> <PATH\|*> <STATUS\|drop\|hang\|html-502\|delay> [--count N]` | Queue a deterministic one-shot fault rule (takes priority even when preset is `off`) |
+| `autoqa faults clear-rules` | Clear all pending `fail-next` rules |
+| `autoqa logs [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger |
+| `autoqa dedup [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate screenshots (exact + perceptual hash) and emit `design-review-shots/` + `INDEX.md` |
+| `autoqa stop` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
+
+### Per-Slot Driver Commands (`<runDir>/slots/<slot>/drive`)
+
+| Command | Description |
+|---|---|
+| `open <path>` | Navigate to a path on the slot's isolated origin |
+| `inspect [--json]` | List visible active-layer interactive controls with `@1`, `@2`, … ref handles, roles, labels, placeholders, values, `disabled`/`selected`, and rects |
+| `text [maxChars]` | Extract visible active-layer text (filtering hidden SPA tabs/modals) |
+| `click <@ref\|text> [--exact] [--role <r>] [--nth n]` | Click by `@ref`, interactive role, text, `--testid`, or `--css` (fails fast on `disabled`) |
+| `fill <@ref\|label\|ph> <value>` | Fill an input/textarea by `@ref`, label/placeholder, `--testid`, or `--css` |
+| `press <key>` / `scroll [dy]` / `back` / `reload` | Keyboard, nested-ScrollView-aware scrolling, and navigation |
+| `wait <ms> \| --text <t> \| --gone <t> \| --idle` | Bounded wait primitives |
+| `shot <name> [--full]` | Capture `<name>.png` + `<name>.meta.json` sidecar (route, viewport, scroll metrics, recent network, layout audit warnings) |
+| `audit` | Run the passive DOM layout & chaos auditor on the current view |
+| `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-AutoQA-Fault` attribution, and capped error preview |
+| `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |
+| `eval <js>` / `where` | Evaluate JS in page / print current URL and title |
+
+### Viewport Presets
+
+`iphone-se` (`375×667`), `iphone-15` (`390×844`, default), `pixel-8` (`412×915`), `desktop-1440` (`1440×900`), or any custom `WxH` (e.g. `1280x800`).
+
+---
+
+## Portable Agent Skills
+
+`autoqa` ships two drop-in agent skills under `skills/`:
+
+- **[skills/autoqa-cuj/SKILL.md](./skills/autoqa-cuj/SKILL.md)** — End-to-end multi-user CUJ + multi-phase chaos testing workflow with [triage-rubric.md](./skills/autoqa-cuj/references/triage-rubric.md).
+- **[skills/autoqa-design-review/SKILL.md](./skills/autoqa-design-review/SKILL.md)** — Principal Mobile/Web Design Reviewer workflow evaluating deduplicated screens + DOM audit telemetry across 6 design dimensions and emitting concrete **Before → After** redesign specs.
+
+---
+
+## Testing
+
+```bash
+npm test
+```
+
+Runs Node's built-in test runner (`node --test test/*.test.mjs`) with zero external services required.
+
+## License
+
+[MIT](./LICENSE)

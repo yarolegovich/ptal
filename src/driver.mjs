@@ -1,0 +1,1042 @@
+#!/usr/bin/env node
+/**
+ * Isolated headless browser driver for one AutoQA slot, driven over HTTP.
+ *
+ * harness.mjs starts one driver per slot and writes that slot's token-scoped
+ * command script (`<run>/slots/<slot>/drive`). Each agent only gets its own
+ * script and token, preventing cross-slot interference.
+ *
+ *   node src/driver.mjs serve --slot <id> --origin <url> --port <n> --token <t> \
+ *     --shots <dir> [--viewport iphone-15] [--locale en-US] [--color-scheme light] \
+ *     [--control-url http://127.0.0.1:8100] [--no-auto-audit]
+ *   node src/driver.mjs send --port <n> --token <t> -- <command> [args]
+ *
+ * Commands:
+ *   open <path>                        navigate to a path on the slot's origin
+ *   inspect [--json]                   list visible active-layer interactive elements (@1, @2, ...)
+ *   text [maxChars]                    visible active-layer text of the page
+ *   click <@ref|text> [--exact] [--role <r>] [--nth n]
+ *   click --testid <id> | --css <sel>
+ *   fill <@ref|label|ph> <value>       or  fill --testid <id> <value> | fill --css <sel> <value>
+ *   press <key>                        e.g. press Enter
+ *   scroll [dy]                        scroll active scroll container or page (default 600)
+ *   back | reload
+ *   wait <ms> | wait --text <text> | wait --gone <text> | wait --idle
+ *   shot <name> [--full]               save <name>.png + <name>.meta.json sidecar with layout audit
+ *   audit                              run DOM layout & chaos invariants audit on current view
+ *   netlog [limit] [--errors] [--json] inspect recent HTTP requests (includes X-AutoQA-Fault flag)
+ *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
+ *   eval <js>                          evaluate an expression in the page
+ *   where                              current URL and title
+ */
+
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const ACTION_TIMEOUT_MS = 10_000;
+const MAX_WAIT_MS = 15_000;
+const MAX_TEXT_CHARS = 12_000;
+const NETLOG_CAPACITY = 200;
+const ERROR_PREVIEW_CHARS = 300;
+
+export const VIEWPORT_PRESETS = {
+  'iphone-se': {
+    name: 'iphone-se',
+    width: 375,
+    height: 667,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true,
+  },
+  'iphone-15': {
+    name: 'iphone-15',
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true,
+  },
+  'pixel-8': {
+    name: 'pixel-8',
+    width: 412,
+    height: 915,
+    deviceScaleFactor: 2.625,
+    isMobile: true,
+    hasTouch: true,
+  },
+  'desktop-1440': {
+    name: 'desktop-1440',
+    width: 1440,
+    height: 900,
+    deviceScaleFactor: 1,
+    isMobile: false,
+    hasTouch: false,
+  },
+};
+
+export function resolveViewport(spec = 'iphone-15') {
+  if (!spec) return { ...VIEWPORT_PRESETS['iphone-15'] };
+  const key = String(spec).trim().toLowerCase();
+  if (VIEWPORT_PRESETS[key]) {
+    return { ...VIEWPORT_PRESETS[key] };
+  }
+  const match = key.match(/^(\d{3,4})x(\d{3,4})$/);
+  if (match) {
+    const width = Number(match[1]);
+    const height = Number(match[2]);
+    const isMobile = width <= 600;
+    return {
+      name: `${width}x${height}`,
+      width,
+      height,
+      deviceScaleFactor: isMobile ? 2 : 1,
+      isMobile,
+      hasTouch: isMobile,
+    };
+  }
+  throw new Error(
+    `Unknown viewport "${spec}". Valid presets: ${Object.keys(VIEWPORT_PRESETS).join(', ')} or WxH (e.g. 1280x800).`,
+  );
+}
+
+function argValue(args, flag, fallback = '') {
+  const i = args.indexOf(flag);
+  return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
+}
+
+function tokensMatch(given, expected) {
+  const a = Buffer.from(String(given ?? ''));
+  const b = Buffer.from(expected);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Splits `click Save --nth 2` style argv into positional words and --flags. */
+export function parseCommand(argv) {
+  const [action = '', ...rest] = argv;
+  const flags = {};
+  const words = [];
+  for (let i = 0; i < rest.length; i++) {
+    const w = rest[i];
+    if (w.startsWith('--') && w.length > 2) {
+      const eqIdx = w.indexOf('=');
+      if (eqIdx > 2) {
+        flags[w.slice(2, eqIdx)] = w.slice(eqIdx + 1);
+      } else {
+        const next = rest[i + 1];
+        flags[w.slice(2)] = next !== undefined && !next.startsWith('--') ? (i++, next) : true;
+      }
+    } else {
+      words.push(w);
+    }
+  }
+  return { action, words, flags };
+}
+
+/** Parses `@3` into `3`, or returns `null` if not an inspect ref token. */
+export function parseRefToken(token) {
+  if (typeof token !== 'string') return null;
+  const m = token.trim().match(/^@(\d+)$/);
+  return m ? Number(m[1]) : null;
+}
+
+/** Formats one inspected element into a concise human/agent-readable line. */
+export function formatInspectLine(item) {
+  const ref = `@${item.ref}`.padEnd(4);
+  const role = String(item.role || 'element').padEnd(10);
+  const parts = [];
+  if (item.text) parts.push(JSON.stringify(item.text));
+  if (item.ariaLabel && item.ariaLabel !== item.text) {
+    parts.push(`label=${JSON.stringify(item.ariaLabel)}`);
+  }
+  if (item.placeholder) parts.push(`ph=${JSON.stringify(item.placeholder)}`);
+  if (item.value !== undefined && item.value !== '') {
+    parts.push(`value=${JSON.stringify(item.value)}`);
+  }
+  if (item.testid) parts.push(`testid=${JSON.stringify(item.testid)}`);
+  const states = [];
+  states.push(item.disabled ? 'disabled' : 'enabled');
+  if (item.selected) states.push('selected');
+  if (item.checked) states.push('checked');
+  const rect = item.rect
+    ? `(${Math.round(item.rect.x)},${Math.round(item.rect.y)} ${Math.round(item.rect.width)}x${Math.round(item.rect.height)})`
+    : '';
+  return `${ref} ${role} ${parts.join(' ').padEnd(36)} [${states.join(',')}] ${rect}`.trimEnd();
+}
+
+/** Bounded ring buffer of recent network requests with X-AutoQA-Fault attribution. */
+export function createNetlogBuffer(capacity = NETLOG_CAPACITY) {
+  const entries = [];
+  let seq = 0;
+
+  return {
+    push(entry) {
+      const record = {
+        id: ++seq,
+        ts: entry.ts || new Date().toISOString(),
+        method: String(entry.method || 'GET').toUpperCase(),
+        url: String(entry.url || ''),
+        status: entry.status ?? 0,
+        durationMs: entry.durationMs ?? 0,
+        injected: Boolean(entry.injected),
+        faultReason: entry.faultReason || null,
+        errorPreview: entry.errorPreview
+          ? String(entry.errorPreview).slice(0, ERROR_PREVIEW_CHARS)
+          : null,
+      };
+      entries.push(record);
+      if (entries.length > capacity) entries.shift();
+      return record;
+    },
+    list({ limit = 20, errorsOnly = false } = {}) {
+      const filtered = errorsOnly
+        ? entries.filter((e) => e.status === 0 || e.status >= 400)
+        : entries;
+      return filtered.slice(-Math.max(1, limit));
+    },
+    recent(n = 5) {
+      return entries.slice(-n);
+    },
+    size() {
+      return entries.length;
+    },
+    clear() {
+      entries.length = 0;
+    },
+  };
+}
+
+/** Non-draining error log with cursor support (`--all`, `--since-last`, `--clear`). */
+export function createErrorLog(capacity = 500) {
+  const items = [];
+  let cursor = 0;
+
+  return {
+    push(message) {
+      items.push({ ts: new Date().toISOString(), message: String(message) });
+      if (items.length > capacity) {
+        items.shift();
+        cursor = Math.max(0, cursor - 1);
+      }
+    },
+    read({ all = false } = {}) {
+      if (all) {
+        return items.map((i) => i.message);
+      }
+      const slice = items.slice(cursor).map((i) => i.message);
+      cursor = items.length;
+      return slice;
+    },
+    count() {
+      return items.length;
+    },
+    clear() {
+      items.length = 0;
+      cursor = 0;
+    },
+  };
+}
+
+/**
+ * Browser-side active-layer inspection + DOM layout audit routines.
+ * Executed inside page.evaluate().
+ */
+function browserInspectActiveLayer() {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  function isHiddenSubtree(el) {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      if (cur.hasAttribute('hidden') || cur.hasAttribute('inert')) return true;
+      if (cur.getAttribute('aria-hidden') === 'true') return true;
+      const st = window.getComputedStyle(cur);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
+        return true;
+      }
+      if (st.pointerEvents === 'none' && cur === el) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  // Detect a topmost modal/dialog layer if one is open.
+  const dialogs = Array.from(
+    document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], [aria-modal="true"]'),
+  ).filter((d) => {
+    if (isHiddenSubtree(d)) return false;
+    const r = d.getBoundingClientRect();
+    return r.width > 10 && r.height > 10;
+  });
+  const scopeRoot = dialogs.length > 0 ? dialogs[dialogs.length - 1] : document.body;
+
+  // Clear previous ref markers.
+  document.querySelectorAll('[data-autoqa-ref]').forEach((n) => n.removeAttribute('data-autoqa-ref'));
+
+  const selector = [
+    'button',
+    'a[href]',
+    'input:not([type="hidden"])',
+    'textarea',
+    'select',
+    '[role="button"]',
+    '[role="link"]',
+    '[role="tab"]',
+    '[role="menuitem"]',
+    '[role="checkbox"]',
+    '[role="radio"]',
+    '[role="switch"]',
+    '[role="option"]',
+    '[role="textbox"]',
+    '[role="combobox"]',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(',');
+
+  const candidates = Array.from(scopeRoot.querySelectorAll(selector));
+  const results = [];
+  let ref = 0;
+
+  for (const el of candidates) {
+    if (isHiddenSubtree(el)) continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) continue;
+    // Skip elements completely outside viewport horizontally (e.g. offscreen slide tabs).
+    if (rect.right <= 0 || rect.left >= vw) continue;
+
+    // Hit-test center point if element is inside the vertical viewport to skip occluded tabs.
+    const cx = Math.min(Math.max(rect.left + rect.width / 2, 1), vw - 1);
+    const cy = Math.min(Math.max(rect.top + rect.height / 2, 1), vh - 1);
+    if (rect.bottom > 0 && rect.top < vh) {
+      const topEl = document.elementFromPoint(cx, cy);
+      if (topEl && !el.contains(topEl) && !topEl.contains(el)) {
+        // Could be occluded by another tab panel or modal backdrop.
+        continue;
+      }
+    }
+
+    const tag = el.tagName.toLowerCase();
+    const explicitRole = el.getAttribute('role');
+    let role = explicitRole || tag;
+    if (tag === 'a') role = 'link';
+    if (tag === 'input') role = el.getAttribute('type') || 'input';
+
+    const rawText = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+    const ariaLabel = (el.getAttribute('aria-label') || '').trim();
+    const placeholder = (el.getAttribute('placeholder') || '').trim();
+    const testid = (el.getAttribute('data-testid') || '').trim();
+    const isInput = tag === 'input' || tag === 'textarea' || tag === 'select';
+    const value = isInput ? String(el.value ?? '').slice(0, 80) : '';
+    const disabled =
+      Boolean(el.disabled) ||
+      el.getAttribute('aria-disabled') === 'true' ||
+      el.hasAttribute('disabled');
+    const selected = el.getAttribute('aria-selected') === 'true';
+    const checked =
+      Boolean(el.checked) || el.getAttribute('aria-checked') === 'true';
+
+    // Skip generic tabindex containers with no label/text unless input.
+    if (!isInput && !rawText && !ariaLabel && !placeholder && !testid && !explicitRole) continue;
+
+    ref++;
+    el.setAttribute('data-autoqa-ref', String(ref));
+    results.push({
+      ref,
+      role,
+      text: rawText.slice(0, 80),
+      ariaLabel: ariaLabel.slice(0, 80),
+      placeholder: placeholder.slice(0, 80),
+      value,
+      testid,
+      disabled,
+      selected,
+      checked,
+      rect: {
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+      },
+    });
+  }
+
+  return results;
+}
+
+function browserAuditLayout(isMobileViewport) {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const warnings = [];
+  const minTap = isMobileViewport ? 44 : 24;
+
+  function isVisible(el) {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      if (cur.hasAttribute('hidden') || cur.hasAttribute('inert')) return false;
+      if (cur.getAttribute('aria-hidden') === 'true') return false;
+      const st = window.getComputedStyle(cur);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
+        return false;
+      }
+      cur = cur.parentElement;
+    }
+    const r = el.getBoundingClientRect();
+    return r.width > 1 && r.height > 1 && r.right > 0 && r.left < vw;
+  }
+
+  // 1. Page-level horizontal overflow
+  if (document.documentElement.scrollWidth > vw + 2) {
+    warnings.push({
+      rule: 'horizontal-overflow',
+      severity: 'warn',
+      message: `Document scrollWidth (${document.documentElement.scrollWidth}px) exceeds viewport width (${vw}px)`,
+      element: 'documentElement',
+    });
+  }
+
+  // 2. Fixed/sticky bars (top header / bottom tab bar)
+  const fixedBars = [];
+  for (const el of document.querySelectorAll('*')) {
+    if (!isVisible(el)) continue;
+    const st = window.getComputedStyle(el);
+    if (st.position !== 'fixed' && st.position !== 'sticky') continue;
+    const r = el.getBoundingClientRect();
+    if (r.width >= vw * 0.6 && r.height >= 36 && r.height <= 140) {
+      if (r.bottom >= vh - 8 || r.top <= 8) {
+        fixedBars.push({ el, rect: r, edge: r.top <= 8 ? 'top' : 'bottom' });
+      }
+    }
+  }
+
+  // 3. Interactive elements: small tap targets, mid-word badge wraps, fixed-bar occlusion
+  const interactiveSelector =
+    'button, a[href], input:not([type="hidden"]), textarea, select, [role="button"], [role="tab"], [role="link"]';
+  for (const el of document.querySelectorAll(interactiveSelector)) {
+    if (!isVisible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > vh) continue;
+    const label = (
+      el.getAttribute('aria-label') ||
+      el.innerText ||
+      el.getAttribute('placeholder') ||
+      el.tagName
+    )
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 50);
+
+    // Small tap target
+    if (r.width < minTap || r.height < minTap) {
+      warnings.push({
+        rule: 'small-tap-target',
+        severity: 'warn',
+        message: `Interactive target "${label}" is ${Math.round(r.width)}x${Math.round(r.height)}px (min ${minTap}x${minTap}px)`,
+        element: label,
+        rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
+      });
+    }
+
+    // Horizontal clipping inside control/input
+    if (el.scrollWidth > el.clientWidth + 3 && el.clientWidth > 0) {
+      const st = window.getComputedStyle(el);
+      if (st.overflowX === 'hidden' || el.tagName === 'INPUT') {
+        warnings.push({
+          rule: 'horizontal-overflow',
+          severity: 'warn',
+          message: `Clipped horizontal content in "${label}" (scrollWidth ${el.scrollWidth} > clientWidth ${el.clientWidth})`,
+          element: label,
+        });
+      }
+    }
+
+    // Fixed-bar occlusion (skip elements that belong to the bar itself)
+    for (const bar of fixedBars) {
+      if (bar.el.contains(el) || el.contains(bar.el)) continue;
+      const overlapY = Math.min(r.bottom, bar.rect.bottom) - Math.max(r.top, bar.rect.top);
+      const overlapX = Math.min(r.right, bar.rect.right) - Math.max(r.left, bar.rect.left);
+      if (overlapY > 4 && overlapX > 4) {
+        warnings.push({
+          rule: 'fixed-bar-occlusion',
+          severity: 'error',
+          message: `Interactive control "${label}" is occluded by fixed ${bar.edge} bar (${Math.round(overlapY)}px overlap)`,
+          element: label,
+          rect: { x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) },
+        });
+      }
+    }
+  }
+
+  // 4. Mid-word wrapping on single-word badges/pills/buttons
+  const badgeCandidates = document.querySelectorAll('button, [role="button"], span, div, a');
+  for (const el of badgeCandidates) {
+    if (!isVisible(el) || el.children.length > 0) continue;
+    const text = (el.textContent || '').trim();
+    if (!text || /\s/.test(text) || text.length < 4 || text.length > 24) continue;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const rects = Array.from(range.getClientRects()).filter((cr) => cr.width > 0 && cr.height > 0);
+    if (rects.length > 1) {
+      warnings.push({
+        rule: 'mid-word-wrap',
+        severity: 'error',
+        message: `Single word "${text}" wrapped mid-word across ${rects.length} lines`,
+        element: text,
+      });
+    }
+  }
+
+  // 5. Offscreen alert/status banners
+  for (const el of document.querySelectorAll('[role="alert"], [role="status"]')) {
+    if (!isVisible(el)) continue;
+    const r = el.getBoundingClientRect();
+    if (r.bottom <= 0 || r.top >= vh) {
+      const txt = (el.innerText || '').trim().slice(0, 60);
+      warnings.push({
+        rule: 'offscreen-alert',
+        severity: 'error',
+        message: `Live alert/status "${txt}" mounted offscreen (y=${Math.round(r.y)}, viewportHeight=${vh})`,
+        element: txt || el.getAttribute('role'),
+      });
+    }
+  }
+
+  // Deduplicate identical warnings and cap list length.
+  const seen = new Set();
+  const unique = [];
+  for (const w of warnings) {
+    const k = `${w.rule}|${w.element}|${w.message}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    unique.push(w);
+    if (unique.length >= 40) break;
+  }
+
+  // Active scroll container metrics (detect nested ScrollView / overflow-y container).
+  let bestScroll = {
+    target: 'documentElement',
+    scrollTop: Math.round(window.scrollY || document.documentElement.scrollTop || 0),
+    scrollHeight: Math.round(document.documentElement.scrollHeight),
+    clientHeight: Math.round(window.innerHeight),
+    scrollable: document.documentElement.scrollHeight > window.innerHeight + 4,
+    atBottom:
+      (window.scrollY || document.documentElement.scrollTop || 0) + window.innerHeight >=
+      document.documentElement.scrollHeight - 4,
+  };
+  let bestDelta = bestScroll.scrollHeight - bestScroll.clientHeight;
+  for (const el of document.querySelectorAll('*')) {
+    if (!isVisible(el)) continue;
+    const st = window.getComputedStyle(el);
+    if (st.overflowY !== 'auto' && st.overflowY !== 'scroll') continue;
+    const delta = el.scrollHeight - el.clientHeight;
+    if (delta > bestDelta && el.clientHeight > vh * 0.3) {
+      bestDelta = delta;
+      bestScroll = {
+        target: el.getAttribute('data-testid') || el.tagName.toLowerCase(),
+        scrollTop: Math.round(el.scrollTop),
+        scrollHeight: Math.round(el.scrollHeight),
+        clientHeight: Math.round(el.clientHeight),
+        scrollable: delta > 4,
+        atBottom: el.scrollTop + el.clientHeight >= el.scrollHeight - 4,
+      };
+    }
+  }
+
+  return { warnings: unique, scroll: bestScroll };
+}
+
+function browserActiveLayerText() {
+  const vw = window.innerWidth;
+  function isHidden(el) {
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      if (cur.hasAttribute('hidden') || cur.hasAttribute('inert')) return true;
+      if (cur.getAttribute('aria-hidden') === 'true') return true;
+      const st = window.getComputedStyle(cur);
+      if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity) === 0) {
+        return true;
+      }
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+
+  const dialogs = Array.from(
+    document.querySelectorAll('[role="dialog"], [role="alertdialog"], dialog[open], [aria-modal="true"]'),
+  ).filter((d) => !isHidden(d) && d.getBoundingClientRect().width > 10);
+  const root = dialogs.length > 0 ? dialogs[dialogs.length - 1] : document.body;
+
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const chunks = [];
+  let node;
+  while ((node = walker.nextNode())) {
+    const val = (node.nodeValue || '').trim();
+    if (!val) continue;
+    const parent = node.parentElement;
+    if (!parent || isHidden(parent)) continue;
+    const tag = parent.tagName.toLowerCase();
+    if (tag === 'script' || tag === 'style' || tag === 'noscript') continue;
+    const rect = parent.getBoundingClientRect();
+    if (rect.width < 1 || rect.height < 1 || rect.right <= 0 || rect.left >= vw) continue;
+    chunks.push(val);
+  }
+  return chunks.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+async function fetchActiveFaultPreset(controlUrl) {
+  if (!controlUrl) return null;
+  try {
+    const r = await fetch(`${controlUrl.replace(/\/+$/, '')}/_autoqa/faults`, {
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!r.ok) return null;
+    const data = await r.json();
+    return data?.config?.preset ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function serve(args) {
+  const slot = argValue(args, '--slot');
+  const origin = argValue(args, '--origin').replace(/\/+$/, '');
+  const port = Number(argValue(args, '--port'));
+  const token = argValue(args, '--token');
+  const shotsDir = path.resolve(argValue(args, '--shots', `shots/${slot}`));
+  const viewportSpec = argValue(args, '--viewport', 'iphone-15');
+  const locale = argValue(args, '--locale', 'en-US');
+  const colorScheme = argValue(args, '--color-scheme', 'light');
+  const controlUrl = argValue(args, '--control-url', '');
+  const autoAuditOnShot = !args.includes('--no-auto-audit');
+
+  if (!slot || !origin || !port || !token) {
+    throw new Error('serve needs --slot, --origin, --port and --token');
+  }
+  const viewport = resolveViewport(viewportSpec);
+  fs.mkdirSync(shotsDir, { recursive: true });
+
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({
+    viewport: { width: viewport.width, height: viewport.height },
+    deviceScaleFactor: viewport.deviceScaleFactor,
+    isMobile: viewport.isMobile,
+    hasTouch: viewport.hasTouch,
+    locale,
+    colorScheme,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS);
+
+  const errorLog = createErrorLog();
+  const netlog = createNetlogBuffer();
+  const requestStartTimes = new WeakMap();
+  let lastAction = null;
+
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errorLog.push(`console: ${msg.text()}`);
+  });
+  page.on('pageerror', (err) => errorLog.push(`page error: ${err.message}`));
+  page.on('request', (req) => {
+    requestStartTimes.set(req, Date.now());
+  });
+  page.on('response', async (res) => {
+    const req = res.request();
+    const started = requestStartTimes.get(req) ?? Date.now();
+    const durationMs = Math.max(0, Date.now() - started);
+    const headers = res.headers();
+    const faultReason = headers['x-autoqa-fault'] || null;
+    const status = res.status();
+    let errorPreview = null;
+    if (status >= 400) {
+      try {
+        errorPreview = (await res.text()).slice(0, ERROR_PREVIEW_CHARS);
+      } catch {
+        errorPreview = null;
+      }
+      const tag = faultReason ? ` [injected:${faultReason}]` : '';
+      errorLog.push(
+        `${status} ${req.method()} ${res.url()}${tag}${errorPreview ? ` :: ${errorPreview.replace(/\s+/g, ' ').slice(0, 160)}` : ''}`,
+      );
+    }
+    netlog.push({
+      method: req.method(),
+      url: res.url(),
+      status,
+      durationMs,
+      injected: Boolean(faultReason),
+      faultReason,
+      errorPreview,
+    });
+  });
+  page.on('requestfailed', (req) => {
+    const started = requestStartTimes.get(req) ?? Date.now();
+    const durationMs = Math.max(0, Date.now() - started);
+    const errText = req.failure()?.errorText || 'request failed';
+    errorLog.push(`failed ${req.method()} ${req.url()}: ${errText}`);
+    netlog.push({
+      method: req.method(),
+      url: req.url(),
+      status: 0,
+      durationMs,
+      injected: false,
+      faultReason: null,
+      errorPreview: errText,
+    });
+  });
+
+  const pick = async (loc, flags) => {
+    const visible = loc.filter({ visible: true });
+    const n = flags.nth !== undefined ? Number(flags.nth) : 0;
+    if ((await visible.count()) > n) return visible.nth(n);
+    return null;
+  };
+
+  async function resolveClickTarget(cmd) {
+    const { words, flags } = cmd;
+    if (flags.testid) return await pick(page.getByTestId(String(flags.testid)), flags);
+    if (flags.css) return await pick(page.locator(String(flags.css)), flags);
+
+    const token = words[0];
+    if (!token) throw new Error('specify what to click: @ref, text, --testid, or --css');
+
+    const refNum = parseRefToken(token);
+    if (refNum !== null) {
+      const refLoc = page.locator(`[data-autoqa-ref="${refNum}"]`).first();
+      if ((await refLoc.count()) === 0) {
+        throw new Error(`ref @${refNum} not found; run "inspect" first to refresh refs`);
+      }
+      return refLoc;
+    }
+
+    const exact = Boolean(flags.exact);
+    if (flags.role) {
+      return await pick(page.getByRole(String(flags.role), { name: token, exact }), flags);
+    }
+
+    // Prioritize interactive roles over static headings/paragraphs.
+    const interactiveRoles = ['button', 'link', 'tab', 'menuitem', 'checkbox', 'radio', 'switch', 'option'];
+    for (const exactPass of exact ? [true] : [true, false]) {
+      for (const role of interactiveRoles) {
+        const hit = await pick(page.getByRole(role, { name: token, exact: exactPass }), flags);
+        if (hit) return hit;
+      }
+    }
+
+    // Fallback to visible text (exact first, then substring unless --exact).
+    const exactText = await pick(page.getByText(token, { exact: true }), flags);
+    if (exactText) return exactText;
+    if (!exact) {
+      const partialText = await pick(page.getByText(token), flags);
+      if (partialText) return partialText;
+    }
+    return null;
+  }
+
+  const commands = {
+    async open({ words }) {
+      const p = words[0] || '/';
+      if (/^[a-z]+:/i.test(p)) throw new Error(`open takes a path on ${origin}, not a full URL`);
+      await page.goto(`${origin}${p.startsWith('/') ? p : `/${p}`}`, { waitUntil: 'domcontentloaded' });
+      await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
+      return page.url();
+    },
+
+    async inspect({ flags }) {
+      const items = await page.evaluate(browserInspectActiveLayer);
+      if (flags.json) return JSON.stringify(items, null, 2);
+      if (!items.length) return '(no visible interactive elements in active layer)';
+      return items.map(formatInspectLine).join('\n');
+    },
+
+    async text({ words }) {
+      const max = Math.min(Number(words[0]) || MAX_TEXT_CHARS, MAX_TEXT_CHARS);
+      const t = await page.evaluate(browserActiveLayerText);
+      return t.length > max ? `${t.slice(0, max)}\n… (${t.length - max} more chars)` : t;
+    },
+
+    async click(cmd) {
+      const target = await resolveClickTarget(cmd);
+      if (!target) {
+        throw new Error(`nothing visible to click for ${JSON.stringify(cmd.words[0] ?? cmd.flags)}`);
+      }
+      // Fail fast on disabled controls instead of hanging 10s.
+      const isDisabled = await target
+        .evaluate((el) => Boolean(el.disabled) || el.getAttribute('aria-disabled') === 'true')
+        .catch(() => false);
+      if (isDisabled) {
+        throw new Error(`target is disabled (${cmd.words[0] ?? JSON.stringify(cmd.flags)})`);
+      }
+      await target.click();
+      await page.waitForTimeout(250);
+      return 'clicked';
+    },
+
+    async fill({ words, flags }) {
+      let target = null;
+      let value = '';
+      if (flags.testid || flags.css) {
+        const field = flags.testid ? page.getByTestId(String(flags.testid)) : page.locator(String(flags.css));
+        value = words[0] ?? '';
+        target = await pick(field, flags);
+      } else {
+        const [first, v = ''] = words;
+        const refNum = parseRefToken(first);
+        if (refNum !== null) {
+          value = v;
+          const refLoc = page.locator(`[data-autoqa-ref="${refNum}"]`).first();
+          if ((await refLoc.count()) === 0) {
+            throw new Error(`ref @${refNum} not found; run "inspect" first to refresh refs`);
+          }
+          target = refLoc;
+        } else {
+          value = v;
+          const field = page.getByLabel(first).or(page.getByPlaceholder(first));
+          target = await pick(field, flags);
+        }
+      }
+      if (!target) throw new Error('no visible field matches');
+      const isDisabled = await target
+        .evaluate((el) => Boolean(el.disabled) || el.getAttribute('aria-disabled') === 'true')
+        .catch(() => false);
+      if (isDisabled) throw new Error('field is disabled');
+      await target.fill(value);
+      return 'filled';
+    },
+
+    async press({ words }) {
+      await page.keyboard.press(words[0] || 'Enter');
+      return 'pressed';
+    },
+
+    async scroll({ words }) {
+      const dy = Number(words[0]) || 600;
+      const scrolledInner = await page.evaluate((delta) => {
+        const vh = window.innerHeight;
+        let best = null;
+        let bestDelta = 0;
+        for (const el of document.querySelectorAll('*')) {
+          const st = window.getComputedStyle(el);
+          if (st.overflowY !== 'auto' && st.overflowY !== 'scroll') continue;
+          const d = el.scrollHeight - el.clientHeight;
+          if (d > bestDelta && el.clientHeight > vh * 0.3) {
+            bestDelta = d;
+            best = el;
+          }
+        }
+        if (best) {
+          best.scrollTop += delta;
+          return true;
+        }
+        return false;
+      }, dy);
+      if (!scrolledInner) {
+        await page.mouse.wheel(0, dy);
+      }
+      await page.waitForTimeout(200);
+      return 'scrolled';
+    },
+
+    async back() {
+      await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
+      return page.url();
+    },
+
+    async reload() {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      return page.url();
+    },
+
+    async wait({ words, flags }) {
+      if (flags.idle) {
+        await page.waitForLoadState('networkidle', { timeout: MAX_WAIT_MS }).catch(() => undefined);
+        return 'idle';
+      }
+      if (flags.text) {
+        await page.getByText(String(flags.text)).first().waitFor({ state: 'visible', timeout: MAX_WAIT_MS });
+        return 'visible';
+      }
+      if (flags.gone) {
+        await page.getByText(String(flags.gone)).first().waitFor({ state: 'hidden', timeout: MAX_WAIT_MS });
+        return 'gone';
+      }
+      await page.waitForTimeout(Math.min(Number(words[0]) || 1000, MAX_WAIT_MS));
+      return 'waited';
+    },
+
+    async audit() {
+      const result = await page.evaluate(browserAuditLayout, viewport.isMobile);
+      return JSON.stringify(result, null, 2);
+    },
+
+    async shot({ words, flags }) {
+      const name = (words[0] || `shot-${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, '_').replace(/\.png$/, '');
+      const file = path.join(shotsDir, `${name}.png`);
+      const metaFile = path.join(shotsDir, `${name}.meta.json`);
+      await page.screenshot({ path: file, fullPage: Boolean(flags.full) });
+
+      const auditData = autoAuditOnShot
+        ? await page.evaluate(browserAuditLayout, viewport.isMobile).catch(() => ({ warnings: [], scroll: null }))
+        : { warnings: [], scroll: null };
+      const activeFaultPreset = await fetchActiveFaultPreset(controlUrl);
+      let route = '/';
+      try {
+        const u = new URL(page.url());
+        route = `${u.pathname}${u.search}${u.hash}`;
+      } catch {
+        route = page.url();
+      }
+      const meta = {
+        name,
+        file,
+        ts: new Date().toISOString(),
+        slot,
+        url: page.url(),
+        route,
+        viewport,
+        locale,
+        colorScheme,
+        activeFaultPreset,
+        lastAction,
+        scroll: auditData.scroll,
+        recentNetwork: netlog.recent(5),
+        errorCount: errorLog.count(),
+        layoutAudit: auditData.warnings,
+      };
+      fs.writeFileSync(metaFile, JSON.stringify(meta, null, 2) + '\n', 'utf8');
+      const warnSuffix =
+        auditData.warnings.length > 0 ? ` (${auditData.warnings.length} layout audit warnings)` : '';
+      return `${file}${warnSuffix}`;
+    },
+
+    async netlog({ words, flags }) {
+      const limit = Number(words[0]) || 20;
+      const list = netlog.list({ limit, errorsOnly: Boolean(flags.errors) });
+      if (flags.json) return JSON.stringify(list, null, 2);
+      if (!list.length) return 'none';
+      return list
+        .map((e) => {
+          const faultTag = e.injected ? ` [injected:${e.faultReason}]` : '';
+          const preview = e.errorPreview ? ` :: ${e.errorPreview.replace(/\s+/g, ' ').slice(0, 120)}` : '';
+          return `#${e.id} ${e.status || 'ERR'} ${e.method} ${e.url} (${e.durationMs}ms)${faultTag}${preview}`;
+        })
+        .join('\n');
+    },
+
+    async errors({ flags }) {
+      if (flags.clear) {
+        errorLog.clear();
+        return 'cleared';
+      }
+      const list = errorLog.read({ all: Boolean(flags.all) });
+      return list.length ? list.join('\n') : 'none';
+    },
+
+    async eval({ words }) {
+      const result = await page.evaluate(words.join(' '));
+      return typeof result === 'string' ? result : JSON.stringify(result, null, 2);
+    },
+
+    async where() {
+      return `${page.url()}\n${await page.title()}`;
+    },
+  };
+
+  let queue = Promise.resolve();
+  const server = http.createServer((req, res) => {
+    const reply = (status, body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (req.method === 'GET' && req.url === '/health') return reply(200, { ok: true, slot, viewport });
+    if (req.method !== 'POST' || req.url !== '/cmd') return reply(404, { ok: false, error: 'not found' });
+    if (!tokensMatch(req.headers['x-autoqa-token'], token)) {
+      return reply(403, { ok: false, error: 'invalid slot token' });
+    }
+    let raw = '';
+    req.on('data', (c) => {
+      raw += c;
+      if (raw.length > 64_000) req.destroy();
+    });
+    req.on('end', () => {
+      queue = queue.then(async () => {
+        let parsed;
+        let cmd;
+        try {
+          parsed = JSON.parse(raw);
+          cmd = parseCommand(parsed.argv ?? []);
+        } catch {
+          return reply(400, { ok: false, error: 'bad request' });
+        }
+        const fn = commands[cmd.action];
+        if (!fn) return reply(400, { ok: false, error: `unknown command "${cmd.action}"` });
+        try {
+          const result = await fn(cmd);
+          if (cmd.action !== 'shot' && cmd.action !== 'errors' && cmd.action !== 'netlog') {
+            lastAction = { action: cmd.action, args: parsed.argv?.slice(1) ?? [], ts: new Date().toISOString(), ok: true };
+          }
+          console.log(`[${new Date().toISOString()}] ${cmd.action} ok`);
+          reply(200, { ok: true, result, url: page.url() });
+        } catch (err) {
+          lastAction = { action: cmd.action, args: parsed.argv?.slice(1) ?? [], ts: new Date().toISOString(), ok: false };
+          console.log(`[${new Date().toISOString()}] ${cmd.action} failed: ${err.message}`);
+          reply(200, { ok: false, error: err.message.split('\n')[0], url: page.url() });
+        }
+      });
+    });
+  });
+
+  server.listen(port, '127.0.0.1', () => {
+    console.log(
+      `autoqa driver ${slot} on :${port} -> ${origin} (${viewport.name}, ${locale}, ${colorScheme})`,
+    );
+  });
+
+  const shutdown = async () => {
+    server.close();
+    await browser.close().catch(() => undefined);
+    process.exit(0);
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}
+
+async function send(args) {
+  const port = Number(argValue(args, '--port'));
+  const token = argValue(args, '--token');
+  const sep = args.indexOf('--');
+  const argv = sep >= 0 ? args.slice(sep + 1) : [];
+  if (!argv.length) {
+    const header = fs.readFileSync(new URL(import.meta.url), 'utf8').match(/Commands:[\s\S]*?\*\//);
+    console.log(header ? header[0].replace(/^ \* ?/gm, '').replace(/\*\/$/, '').trim() : 'autoqa driver');
+    return;
+  }
+  const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': token },
+    body: JSON.stringify({ argv }),
+  }).catch((err) => {
+    throw new Error(`the browser for this slot isn't running (${err.cause?.code ?? err.message})`);
+  });
+  const body = await res.json();
+  if (!body.ok) {
+    console.error(`error: ${body.error}${body.url ? `\n(at ${body.url})` : ''}`);
+    process.exit(1);
+  }
+  console.log(body.result);
+}
+
+const [mode, ...rest] = process.argv.slice(2);
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  try {
+    if (mode === 'serve') await serve(rest);
+    else if (mode === 'send') await send(rest);
+    else {
+      console.log('usage: node src/driver.mjs serve|send ...');
+      process.exit(2);
+    }
+  } catch (err) {
+    console.error(`[driver] ${err.message}`);
+    process.exit(1);
+  }
+}
