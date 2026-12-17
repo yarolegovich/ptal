@@ -10,6 +10,7 @@
 ### Changed
 
 - README gains a Layout table and links into the docs site; further reading lists the Pages pages.
+- Package `homepage` / `repository` URLs point at `yarolegovich/ptal` and `https://yarolegovich.github.io/ptal/`.
 
 ### Changed
 
