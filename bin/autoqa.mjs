@@ -16,6 +16,7 @@ import {
   cmdStatus,
   cmdStop,
 } from '../src/harness.mjs';
+import { cmdReport } from '../src/report.mjs';
 import { cmdSkills } from '../src/skills.mjs';
 import { cmdWorkflow } from '../src/workflow.mjs';
 
@@ -66,6 +67,11 @@ Commands:
       Build nav-graph.json from unique screens (after dedup). Edges are labelled
       with the transition action and its frequency. Entry points and dead ends are flagged.
 
+  report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]
+      Judge the run against .autoqa/review.json. Writes report.md and report.html.
+      Appends new verdicts to .autoqa/decisions.jsonl. --expect-no-new fails when a
+      second run raises anything already decided.
+
   stop [--config <path>]
       Stop all running AutoQA processes while preserving logs, screenshots, and manifest.json.
 
@@ -114,6 +120,9 @@ try {
       break;
     case 'graph':
       await cmdGraph(rest);
+      break;
+    case 'report':
+      await cmdReport(rest);
       break;
     case 'stop':
       await cmdStop(rest);
