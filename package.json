@@ -36,13 +36,15 @@
     "./advocate": "./src/advocate.mjs",
     "./adjudicate": "./src/adjudicate.mjs",
     "./ledger-match": "./src/ledger-match.mjs",
+    "./pushback-eval": "./src/pushback-eval.mjs",
     "./findings-report": "./src/findings-report.mjs",
     "./design-review": "./src/design-review.mjs",
     "./verify": "./src/verify.mjs",
     "./timeline": "./src/timeline.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "pushback-eval": "node ./bin/autoqa.mjs pushback-eval"
   },
   "dependencies": {
     "playwright": "^1.52.0"

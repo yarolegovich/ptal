@@ -17,5 +17,7 @@ jobs:
       - run: npm install
       - run: npx playwright install --with-deps chromium
       - run: npm test
+      - name: pushback quality scorecard
+        run: npm run pushback-eval
       - name: start, drive, faults, dedup, report
         run: node examples/buggy-shop/run-ci.mjs

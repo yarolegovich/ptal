@@ -1,0 +1,48 @@
+name: pushback-eval
+
+# Scorecard for the advocate + judge track. Runs when skills, prompts, or the
+# labelled fixtures change (and always on main so regressions still surface).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'skills/**'
+      - 'src/advocate.mjs'
+      - 'src/adjudicate.mjs'
+      - 'src/ledger-match.mjs'
+      - 'src/pushback-eval.mjs'
+      - 'src/decisions.mjs'
+      - 'src/findings.mjs'
+      - 'examples/buggy-shop/.autoqa/**'
+      - 'test/pushback-eval.test.mjs'
+      - '.github/workflows/pushback-eval.yml'
+      - 'package.json'
+      - 'bin/autoqa.mjs'
+  pull_request:
+    paths:
+      - 'skills/**'
+      - 'src/advocate.mjs'
+      - 'src/adjudicate.mjs'
+      - 'src/ledger-match.mjs'
+      - 'src/pushback-eval.mjs'
+      - 'src/decisions.mjs'
+      - 'src/findings.mjs'
+      - 'examples/buggy-shop/.autoqa/**'
+      - 'test/pushback-eval.test.mjs'
+      - '.github/workflows/pushback-eval.yml'
+      - 'package.json'
+      - 'bin/autoqa.mjs'
+
+jobs:
+  scorecard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: pushback quality scorecard
+        run: npm run pushback-eval
