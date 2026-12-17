@@ -4,6 +4,7 @@
  */
 
 import fs from 'node:fs';
+import { cmdAdvocate } from '../src/advocate.mjs';
 import { cmdBudget } from '../src/budget.mjs';
 import { cmdCapture } from '../src/capture.mjs';
 import { cmdDecisions } from '../src/decisions.mjs';
@@ -157,6 +158,12 @@ Commands:
       to filtered.jsonl and appended to the ledger as reject lines by the filter actor.
       --dry-run prints the proposal. --confirm is the LLM pass. Ledger match runs after.
 
+  advocate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>] [--by-design <path>] [--json]
+      One evidence-backed position per open finding, at most one rebuttal.
+      Writes advocate.jsonl and records the case on the finding. Uses the
+      read-only advocate slot and batches per screen. Does not append ledger lines.
+      A case with no checkable evidence is rejected. Schema: skills/autoqa/references/advocate.md.
+
   report [--config <path>] [--run-dir <path>] [--ledger <path>] [--findings] [--review] [--expect-no-new]
       Write report.md and a self-contained report.html from findings.jsonl.
       The table sorts and filters by severity, title, what happened, why it
@@ -243,6 +250,9 @@ try {
       break;
     case 'findings':
       await cmdFindings(rest);
+      break;
+    case 'advocate':
+      await cmdAdvocate(rest);
       break;
     case 'report':
       await cmdReport(rest);

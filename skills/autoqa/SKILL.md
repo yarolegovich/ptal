@@ -312,15 +312,30 @@ Role: advocate. This is a separate subagent with a fresh context. It is not a
 tester, not the design reviewer, and not the judge.
 
 Show it the finding and the evidence, not the reviewer's private notes. It
-argues for the current behavior with checkable evidence, or it concedes. One
-pass. It does not file new findings. On a design pass, every finding with
-`advocate` `required` is in this set, including every radical item. A
-`defaultVerdict` of `defer-human` means the dispute is taste-only. Leave the
-verdict to the judge. If
-[references/advocate.md](./references/advocate.md) exists, the advocate follows
-that file. Record the position, argument, and evidence on the finding. If
+gets read-only repo access, `git log` and `git blame` for the cited code,
+`by-design.md`, `app-model.md`, and the decision ledger. Its driver slot is
+`advocate` only. Batch findings per screen, or per nav-graph node when the
+graph has that screen.
+
+Follow [references/advocate.md](./references/advocate.md). Exactly one
+evidence-backed position per finding, and at most one rebuttal. If the finding
+already has an advocate case, keep it. If the current ledger line for that
+fingerprint is not a reopen, do not write a new position. On a design pass,
+every radical item is in this set. A `defaultVerdict` of `defer-human` is
+taste-only: leave the verdict to the judge. Do not file new findings and do
+not append ledger lines.
+
+```bash
+npx autoqa advocate --run-dir <runDir>
+```
+
+The command writes `<runDir>/advocate.jsonl` and copies `position`, `argument`,
+and `evidence` onto the finding. A candidate with a case becomes `contested`.
+Output with no checkable evidence is rejected and not written. Dispatch only
+findings that survive filtering with severity at least `advocateMinSeverity`
+(default P2). Radical items qualify at any severity and still use a call. If
 nothing remained open, mark `complete` without dispatching. Otherwise mark
-`complete` after every open finding has a case.
+`complete` after every open finding has a case or was held by the ledger.
 
 ### adjudicate
 
