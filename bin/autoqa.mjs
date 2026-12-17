@@ -9,6 +9,7 @@ import { cmdAdvocate } from '../src/advocate.mjs';
 import { cmdBudget } from '../src/budget.mjs';
 import { cmdCapture } from '../src/capture.mjs';
 import { cmdDecisions } from '../src/decisions.mjs';
+import { cmdProductMap } from '../src/product-map.mjs';
 import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import { cmdFinding } from '../src/findings.mjs';
@@ -135,6 +136,16 @@ Commands:
       overwrite one. A rejection reason current on 3 or more decisions is suggested
       as a by-design.md line. Invalid writes are rejected and not written.
 
+  product-map [build|summary|answer] [--dir <path>] [--run-dir <path>]
+              [--nav-graph <path>] [--ledger <path>] [--question <text>]
+      Write .autoqa/product-map.json, product-map.md, product-map.html, and
+      product-summary.md. Nodes are features, screens, loops, mechanics, and
+      decisions (ledger id D-0001, not a line number). Edges are depends-on,
+      part-of, decided-by, and affects. Seeded from app-model.md and
+      nav-graph.json, then refreshed when a decision is appended.
+      product-map.html opens offline (zoom, pan, filter, select a node).
+      summary prints the get-up-to-speed text. answer reads only that file.
+
   verify [--run-dir <dir>] [--scenarios <file>] [--json]
       Check each scenario's screenshots in order against the expected state
       (content, data from other users, error states). Append candidate findings
@@ -249,6 +260,9 @@ try {
       break;
     case 'decisions':
       await cmdDecisions(rest);
+      break;
+    case 'product-map':
+      await cmdProductMap(rest);
       break;
     case 'verify':
       await cmdVerify(rest);

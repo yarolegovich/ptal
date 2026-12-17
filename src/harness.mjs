@@ -1525,6 +1525,7 @@ export async function cmdGraph(args = []) {
   console.log(`  Entries:    ${graph.entryPoints.join(', ') || '(none)'}`);
   console.log(`  Dead ends:  ${graph.deadEnds.join(', ') || '(none)'}`);
   console.log(`  Graph:      ${graph.graphPath}`);
+  if (graph.productMapPath) console.log(`  Product map: ${graph.productMapPath}`);
 }
 
 async function resolveDesignLedger(args) {

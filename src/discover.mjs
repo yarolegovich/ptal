@@ -17,6 +17,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { DEFAULT_CONFIG_FILE, DEFAULT_PROXY_CONFIG, loadConfig, resolveSlots } from './config.mjs';
+import { writeProductMap } from './product-map.mjs';
 
 export const DEFAULT_DISCOVER_DEPTH = 4;
 export const DEFAULT_DISCOVER_MAX_PAGES = 50;
@@ -62,6 +63,8 @@ Writes .autoqa/app-model.md (screens, entities, roles, permissions, key states).
 --run-dir also writes <runDir>/app-model.md for the understand phase.
 --out replaces the .autoqa/app-model.md path.
 Scaffolds .autoqa/brand-rubric.md when that file is missing.
+Refreshes .autoqa/product-map.json, product-map.md, product-map.html, and
+product-summary.md from the app model.
 
   --config <path>     autoqa.config.mjs. Default: <dir>/autoqa.config.mjs.
   --dir <path>        Project root to read and where .autoqa/ is written.
@@ -833,7 +836,16 @@ export async function readProjectSources(rootDir) {
   for (const file of walkFiles(root)) {
     const rel = path.relative(root, file).split(path.sep).join('/');
     const base = path.basename(file);
-    if (base === 'app-model.md' || base === 'brand-rubric.md' || base === 'decisions.jsonl') continue;
+    if (
+      base === 'app-model.md'
+      || base === 'brand-rubric.md'
+      || base === 'decisions.jsonl'
+      || base === 'product-map.json'
+      || base === 'product-map.md'
+      || base === 'product-map.html'
+      || base === 'product-summary.md'
+      || base === 'product-questions.json'
+    ) continue;
     let text = '';
     try {
       const stat = fs.statSync(file);
@@ -1225,6 +1237,10 @@ export async function discover(options = {}) {
       fs.writeFileSync(file, markdown, 'utf8');
     }
     const rubric = scaffoldBrandRubric(baseDir);
+    const productMap = writeProductMap(baseDir, {
+      runDir: options.runDir || '',
+      appModel: outputs[0],
+    });
     return {
       markdown,
       outputs,
@@ -1238,6 +1254,7 @@ export async function discover(options = {}) {
       baseUrl: crawled.baseUrl,
       brandRubricPath: rubric.path,
       brandRubricCreated: rubric.created,
+      productMap,
       model,
     };
   } finally {
@@ -1297,5 +1314,6 @@ export async function cmdDiscover(args = []) {
   );
   if (result.brandRubricCreated) console.log(`[autoqa] scaffolded ${result.brandRubricPath}`);
   else console.log(`[autoqa] brand rubric left in place at ${result.brandRubricPath}`);
+  if (result.productMap?.jsonPath) console.log(`[autoqa] product map ${result.productMap.jsonPath}`);
   return result;
 }

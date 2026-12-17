@@ -20,6 +20,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { curateScreenshots } from './dedup.mjs';
+import { refreshProductMapNear } from './product-map.mjs';
 
 export const NAV_GRAPH_VERSION = 1;
 export const NAV_GRAPH_KIND = 'autoqa.nav-graph';
@@ -345,5 +346,12 @@ export function buildNavGraph({ inputDir, outputDir, threshold = 0.98 } = {}) {
   const graph = assembleNavGraph(manifest);
   const graphPath = path.join(manifest.outputDir, NAV_GRAPH_FILENAME);
   fs.writeFileSync(graphPath, `${JSON.stringify(graph, null, 2)}\n`, 'utf8');
-  return { ...graph, graphPath };
+  let productMapPath = null;
+  try {
+    const written = refreshProductMapNear(manifest.outputDir, { navGraph: graphPath });
+    productMapPath = written?.jsonPath || null;
+  } catch {
+    productMapPath = null;
+  }
+  return { ...graph, graphPath, productMapPath };
 }

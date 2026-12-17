@@ -46,6 +46,26 @@ const POSITION_VALUES = [...ADVOCATE_POSITIONS, ...FILTER_REASONS];
 
 export const OPTIONAL_DECISION_FIELDS = ['finding_id', 'action'];
 
+const decisionAppendListeners = [];
+
+/**
+ * Derived views (the product map) register here. Listeners run after a
+ * successful append and must not append to the ledger themselves.
+ */
+export function onDecisionsAppended(listener) {
+  if (typeof listener === 'function') decisionAppendListeners.push(listener);
+}
+
+function notifyDecisionsAppended(ledgerFile) {
+  for (const listener of decisionAppendListeners) {
+    try {
+      listener(ledgerFile);
+    } catch {
+      // A view of the ledger must not roll back a line that was already appended.
+    }
+  }
+}
+
 /** A rejection reason current on this many decisions is a by-design suggestion. */
 export const BY_DESIGN_REPEAT = 3;
 
@@ -534,16 +554,16 @@ export function appendDecisions(ledgerFile, inputs, { writer = 'agent' } = {}) {
   if (!Array.isArray(inputs) || inputs.length === 0) return [];
   const file = path.resolve(ledgerFile);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  return withLedgerLock(file, () => {
+  const written = withLedgerLock(file, () => {
     const existing = fs.existsSync(file) ? readDecisionLines(file) : [];
     const staged = existing.slice();
-    const written = [];
+    const appended = [];
     for (const input of inputs) {
       const decision = normalizeDecision(input);
       assertWriter(decision, writer);
       assertCanAppend(staged, decision);
       staged.push(decision);
-      written.push(decision);
+      appended.push(decision);
     }
     if (fs.existsSync(file)) {
       const existingText = fs.readFileSync(file);
@@ -551,9 +571,11 @@ export function appendDecisions(ledgerFile, inputs, { writer = 'agent' } = {}) {
         fs.appendFileSync(file, '\n');
       }
     }
-    fs.appendFileSync(file, `${written.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
-    return written;
+    fs.appendFileSync(file, `${appended.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
+    return appended;
   });
+  notifyDecisionsAppended(file);
+  return written;
 }
 
 export function appendDecision(ledgerFile, input, options) {

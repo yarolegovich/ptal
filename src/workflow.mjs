@@ -305,8 +305,11 @@ Run-folder chain:
 
 Both modes run ledger-match → advocate → adjudicate before the report.
 The decision ledger is .autoqa/decisions.jsonl in the target repo (append-only).
-The advocate and the judge are separate subagents. Pass the printed run
-directory to \`autoqa start --run-dir\` so start does not open a second folder.
+The product mind map is .autoqa/product-map.json plus product-summary.md.
+Reviewers, the advocate, and the judge read that summary for features, loops,
+mechanics, and decision ids. The advocate and the judge are separate subagents.
+Pass the printed run directory to \`autoqa start --run-dir\` so start does not
+open a second folder.
 `;
 
 export function phaseById(id) {
