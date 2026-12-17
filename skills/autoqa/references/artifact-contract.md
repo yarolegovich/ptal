@@ -174,6 +174,15 @@ driver slot is `slots/advocate`, and it does not write the repo. Findings are
 batched by screen or nav-graph node. A finding that already has a case is not
 argued again. A current ledger line that is not a reopen is not argued again.
 
+`autoqa adjudicate` is the judge pass. It reads each finding the advocate
+examined, applies the ordered rubric in
+[adjudicate.md](./adjudicate.md), appends one ledger line per verdict with
+`decided_by` `judge`, and updates finding `status` / `decision_ref`. It writes
+`<runDir>/adjudicate.jsonl`. At most one reviewer rebuttal and one
+`needs-evidence` retest per finding. A current human ledger line is never
+overturned. After one `needs-evidence` line, the next judge write on that id
+must be a final verdict.
+
 ## Run controls
 
 `budget.json` in the run folder is written by `autoqa start` and
