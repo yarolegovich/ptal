@@ -413,6 +413,7 @@ async function startDrivers(slots, {
     if (slot.faultInjected && faultMatchPath) driverArgs.push('--fault-injected', '--fault-match', faultMatchPath);
     if (!autoAuditOnShot) driverArgs.push('--no-auto-audit');
     if (budget) driverArgs.push(...driverBudgetArgs(budget, { deadline }));
+    driverArgs.push('--run-dir', runDir);
 
     let child;
     try {
@@ -433,6 +434,7 @@ async function startDrivers(slots, {
         '#!/bin/sh',
         `# Drives the ${slot.id} browser (${origin}) and no other.`,
         `# Run with no arguments for command help. Screenshots go to ${shotsDir}.`,
+        `# Record a candidate finding with: drive note --json '<object>'`,
         `exec ${shellQuote(process.execPath)} ${shellQuote(DRIVER_PATH)} send --port ${port} --token ${token} -- "$@"`,
         '',
       ].join('\n'),

@@ -145,10 +145,19 @@ Inputs: tester or reviewer notes from the previous phase.
 Output: `<runDir>/findings.jsonl` (one JSON object per line; empty if there
 are none).
 
-Each candidate needs an id, where it happened, what was observed, why it
-matters, and evidence pointers (screenshot path, netlog id, or log line). Keep
-candidates you doubt. Later phases decide them. Mark `in-progress` before
-creating the file, then `complete`.
+Record candidates with `drive note --json` during execute, or:
+
+```bash
+npx autoqa finding add --run-dir <runDir> --json '<object>'
+```
+
+The object must match
+[references/findings-schema.md](./references/findings-schema.md). Invalid
+objects are rejected and not written. Free prose is rejected. Keep candidates
+you doubt. `status` stays `candidate` here (`decision_ref` and `advocate` stay
+null). qa categories are `correctness`, `network`, `ux`, and `clarity`; design
+candidates use `design`. Later phases set `decision_ref`, `advocate`, and the
+other statuses. Mark `in-progress` before creating the file, then `complete`.
 
 ### timeline
 

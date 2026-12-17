@@ -108,10 +108,18 @@ For **every** subagent brief:
      error previews and `[injected:<reason>]` tags from `X-AutoQA-Fault`).
    - Use `errors --all` at the end of the session (non-draining) to capture the
      complete console/page/network error ledger.
-4. Require structured findings across four lenses — **Correctness / Bugs**,
-   **Network Resilience**, **UX / Usability**, and **Clarity & Copy** — citing
-   route, repro steps, observed vs. expected behavior, `netlog`/`errors` lines,
-   and screenshot paths.
+4. Record each finding with `drive note --json '<object>'` using the
+   [findings schema](../autoqa/references/findings-schema.md). Do not write
+   free-prose notes. `drive note` appends one candidate to
+   `<runDir>/findings.jsonl` and rejects an invalid object without writing it.
+   Cover four lenses — **Correctness / Bugs** (`correctness`), **Network
+   Resilience** (`network`), **UX / Usability** (`ux`), and **Clarity & Copy**
+   (`clarity`). Each candidate includes `scenario`, `step`, `category`,
+   `severity` (`P0`, `P1`, or `P2`), `observed`, `expected`, `why_it_matters`,
+   `suggested_fix`, `risk`, `evidence` (`screenshots`, `netlog_ids`,
+   `log_refs`), and `fingerprint` (including `direction`). Leave `status` as
+   `candidate`. Do not set `decision_ref` or `advocate`. The slot's `drive`
+   script fills `slot`.
 
 Wait for all tester subagents to report evidence back to the orchestrator.
 The orchestrator records findings and continues with the parent phases.
@@ -177,11 +185,13 @@ npx autoqa stop
 
 ### 6. Hand findings back to the orchestrator
 
-Do not write the final report from this sub-skill. Return each tester's
-evidence to the `autoqa` orchestrator: screenshot paths, sidecar audit
+Do not write the final report from this sub-skill. Testers append candidates
+with `drive note --json`. If the orchestrator still needs to record one, it
+uses `npx autoqa finding add --run-dir <runDir> --json '<object>'` and the same
+schema. Free prose is rejected. Also return screenshot paths, sidecar audit
 warnings, `netlog` lines, `errors --all`, and backend log refs. The
-orchestrator records `findings.jsonl` and `timeline.jsonl`, then runs
-merge-filter, ledger-match, the solution advocate, and the judge.
+orchestrator records `timeline.jsonl`, then runs merge-filter, ledger-match,
+the solution advocate, and the judge.
 
 Use [triage-rubric.md](./references/triage-rubric.md) and `.autoqa/by-design.md`
 as the evidence checklist for what testers must attach. Filtering,

@@ -374,6 +374,9 @@ test('parseBatchSteps accepts JSON argv, command strings, objects, and stdin lin
   assert.equal(commandReadsStdin(['batch', '[["where"]]']), false);
   assert.equal(commandReadsStdin(['batch', '--json', '[["where"]]']), false);
   assert.equal(commandReadsStdin(['open', '/']), false);
+  assert.equal(commandReadsStdin(['note', '--json']), true);
+  assert.equal(commandReadsStdin(['note', '--json', '{"id":"F-0001"}']), false);
+  assert.equal(commandReadsStdin(['note', 'the button is wrong']), false);
 
   const clickThen = parseCommand(['click-then', '@3', '--after-ms', '150', '@2']);
   assert.equal(clickThen.action, 'click-then');
@@ -451,6 +454,7 @@ test('driver help lists batch, double-click, click-then, and stale refs', async 
   assert.match(result.stdout, /click-then/);
   assert.match(result.stdout, /\bbatch\b/);
   assert.match(result.stdout, /stale @N/);
+  assert.match(result.stdout, /note --json/);
 });
 
 function createFixturePage() {

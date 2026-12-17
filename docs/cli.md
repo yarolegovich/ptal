@@ -20,6 +20,7 @@ Requires **Node.js >= 22**.
 | `autoqa logs [--config <path>] [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger. In direct mode, tail `faults.jsonl` and per-slot driver logs (there is no backend log). |
 | `autoqa dedup [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate screenshots (exact + perceptual hash) and emit `design-review-shots/` + `INDEX.md` |
 | `autoqa graph [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate, then write `design-review-shots/nav-graph.json`. Edges are labelled with the transition action and its frequency. Entry points and dead ends are flagged. |
+| `autoqa finding add [--run-dir <dir>] [--slot <id>] [--json <object>]` | Append one candidate to `<runDir>/findings.jsonl`. Invalid findings are rejected and not written. Schema: `skills/autoqa/references/findings-schema.md`. |
 | `autoqa report [--config <path>] [--run-dir <path>] [--ledger <path>] [--expect-no-new]` | Judge the run against `.autoqa/review.json`, write `report.md` and `report.html`, and append new verdicts to `.autoqa/decisions.jsonl`. `--expect-no-new` fails when a second run raises anything already decided. |
 | `autoqa stop [--config <path>]` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
 | `autoqa skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the `autoqa`, `autoqa-cuj`, and `autoqa-design-review` skills into `.claude/skills` and `.agents/skills` (both, unless `--target` is set). Re-running refreshes those skills and leaves any other skills in place. |
@@ -64,6 +65,7 @@ Pass the printed run directory to `autoqa start --run-dir`. A qa pass does not m
 | `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-AutoQA-Fault` attribution, and capped error preview |
 | `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |
 | `eval <js>` / `where` | Evaluate JS in the page / print current URL and title |
+| `note --json <object>` | Append one candidate finding for this slot. `--json` is the object, or stdin when the flag has no value. Free prose is rejected. |
 
 `open`, `back`, `reload`, and any click that changes the URL silently re-run `inspect`, so `open /` followed by `fill @1` targets the current layer. A stale `@N` returns that refreshed list together with the error.
 
