@@ -22,7 +22,8 @@
     "./proxy": "./src/proxy.mjs",
     "./driver": "./src/driver.mjs",
     "./dedup": "./src/dedup.mjs",
-    "./workflow": "./src/workflow.mjs"
+    "./workflow": "./src/workflow.mjs",
+    "./graph": "./src/graph.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

@@ -27,17 +27,22 @@ typography, or ergonomic issues slip past.
    warning rollups.
 2. Every unique PNG in `<runDir>/design-review-shots/` plus its paired
    `*.meta.json` sidecar (inspect `layoutAudit`, `scroll`, `viewport`,
-   `activeFaultPreset`, `pendingFailNextRules`, and `lastAction`).
+   `activeFaultPreset`, `pendingFailNextRules`, `lastAction`, `prevShot`,
+   and `transition`).
    Normal slots record `null` for both fault fields. Chaos slots record the
    live preset and any pending `fail-next` rules.
-3. Target repo's `.autoqa/by-design.md` (to avoid flagging deliberate product
+3. `<runDir>/design-review-shots/nav-graph.json` — unique-screen nodes, edges
+   labelled with the transition action and its frequency, entry points, and
+   dead ends.
+4. Target repo's `.autoqa/by-design.md` (to avoid flagging deliberate product
    decisions) and `.autoqa/brand-rubric.md` (if present, for brand voice,
    palette, and typography standards).
 
-If `design-review-shots/` has not been generated yet for a run directory, run:
+If `design-review-shots/` or `nav-graph.json` has not been generated yet for a run directory, run:
 
 ```bash
 npx autoqa dedup --run-dir <runDir>
+npx autoqa graph --run-dir <runDir>
 ```
 
 ## The 6 Evaluation Dimensions

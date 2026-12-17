@@ -155,7 +155,10 @@ bundle (`design-review-shots/INDEX.md`):
 
 ```bash
 npx autoqa dedup
+npx autoqa graph
 ```
+
+`nav-graph.json` sits next to that bundle: one node per unique screen, edges labelled with the transition action and its frequency, plus entry points and dead ends.
 
 ### 5. Stop the Harness
 
