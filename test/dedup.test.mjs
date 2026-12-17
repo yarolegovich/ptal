@@ -165,6 +165,43 @@ test('curateScreenshots keeps an error banner and different alert or audit state
   }
 });
 
+test('curateScreenshots skips after shots and radical mockups', () => {
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-dedup-proposal-'));
+  const slotDir = path.join(runDir, 'shots', 'user-primary');
+  fs.mkdirSync(slotDir, { recursive: true });
+  const png = makeTestPng(8, 8, () => [20, 40, 60, 255]);
+  fs.writeFileSync(path.join(slotDir, 'before.png'), png);
+  fs.writeFileSync(path.join(slotDir, 'before.meta.json'), JSON.stringify({
+    route: '/cart',
+    slot: 'user-primary',
+    capture: 'before',
+    viewport: { name: 'iphone-15' },
+  }));
+  fs.writeFileSync(path.join(slotDir, 'after.png'), Buffer.from([137, 80, 78, 71]));
+  fs.writeFileSync(path.join(slotDir, 'after.meta.json'), JSON.stringify({
+    route: '/cart',
+    slot: 'user-primary',
+    capture: 'after',
+    viewport: { name: 'iphone-15' },
+  }));
+  fs.writeFileSync(path.join(slotDir, 'mockup.png'), Buffer.from([137, 80, 78, 71]));
+  fs.writeFileSync(path.join(slotDir, 'mockup.meta.json'), JSON.stringify({
+    route: '/cart',
+    slot: 'user-primary',
+    capture: 'mockup',
+  }));
+  try {
+    const manifest = curateScreenshots({ inputDir: runDir });
+    assert.equal(manifest.totalScanned, 1);
+    assert.equal(manifest.uniqueCount, 1);
+    const names = fs.readdirSync(manifest.outputDir).filter((name) => name.endsWith('.png'));
+    assert.equal(names.length, 1);
+    assert.match(names[0], /before/);
+  } finally {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+});
+
 test('browserVisibleAlerts records on-screen banners and skips hidden ones', async (t) => {
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());

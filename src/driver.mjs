@@ -27,7 +27,19 @@
  *   scroll [dy]                        scroll active scroll container or page (default 600)
  *   back | reload                      navigate and silently refresh @N refs
  *   wait <ms> | wait --text <text> | wait --gone <text> | wait --idle
- *   shot <name> [--full]               save <name>.png + <name>.meta.json sidecar with layout audit.
+ *   inject-css <file> [--finding DF-0001]
+ *                                      Inject a CSS file into the live page.
+ *   patch [--css <file>] [--dom <file>] [--finding DF-0001]
+ *   patch <file.css|file.json> | patch (stdin JSON) | patch --clear
+ *                                      Apply a CSS and/or DOM change. --clear reloads without it.
+ *                                      The patch stays applied across open, back, reload, and viewport
+ *                                      changes, so a later shot can show a regression on another screen
+ *                                      or viewport.
+ *   viewport <preset|WxH>              Resize the live page. The next shot records that viewport.
+ *   mockup <html> [--css <file>] --finding DF-0001 [--shot <name>]
+ *                                      Render an HTML/CSS mockup, screenshot it, and restore the page.
+ *   shot <name> [--full] [--finding DF-0001]
+ *                                      save <name>.png + <name>.meta.json sidecar with layout audit.
  *                                      Records prevShot and transition (the last open/click/fill/
  *                                      press/scroll/back/reload since the previous shot — not inspect or wait).
  *                                      activeFaultPreset and pendingFailNextRules are set only
@@ -35,6 +47,9 @@
  *                                      alerts and visibleText are recorded for screenshot dedup.
  *                                      A successful write stores a capped JSON body on recentNetwork.json.
  *                                      Refuses when --max-shots is already used or --deadline has passed.
+ *                                      With a patch applied, capture is "after" and the sidecar keeps the
+ *                                      same route, viewport, slot, locale, and color scheme as a before shot.
+ *                                      After shots and mockups do not advance the navigation chain.
  *   audit                              run DOM layout & chaos invariants audit on current view
  *   netlog [limit] [--errors] [--json] inspect recent HTTP requests (includes X-AutoQA-Fault flag)
  *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
@@ -347,9 +362,194 @@ export function commandReadsStdin(argv) {
     if (cmd.words.length > 0) return false;
     return cmd.flags.json === true || (typeof cmd.flags.json === 'string' && !cmd.flags.json.trim());
   }
+  if (cmd.action === 'patch') {
+    if (cmd.flags.clear === true) return false;
+    if (typeof cmd.flags.css === 'string' && cmd.flags.css.trim()) return false;
+    if (typeof cmd.flags.dom === 'string' && cmd.flags.dom.trim()) return false;
+    return cmd.words.length === 0;
+  }
   if (cmd.action !== 'batch') return false;
   if (typeof cmd.flags.json === 'string' && cmd.flags.json.trim()) return false;
   return cmd.words.length === 0;
+}
+
+const PATCH_CSS_BYTES = 200_000;
+const PATCH_HTML_BYTES = 500_000;
+const PATCH_JSON_BYTES = 200_000;
+const MAX_DOM_OPERATIONS = 40;
+const FINDING_ID_RE = /^DF-\d{4}$/;
+
+function driverUserError(message) {
+  const err = new Error(message);
+  err.expose = true;
+  return err;
+}
+
+/** `DF-0001`, or null when the flag was omitted. */
+export function requireFindingId(value, { required = false } = {}) {
+  if (value == null || value === '' || value === true) {
+    if (required) throw driverUserError('finding must look like DF-0001');
+    return null;
+  }
+  const id = String(value).trim();
+  if (!FINDING_ID_RE.test(id)) throw driverUserError(`finding must look like DF-0001 (got ${value})`);
+  return id;
+}
+
+export function readDriverText(file, { label, maxBytes }) {
+  if (!file || typeof file !== 'string' || !file.trim() || file === 'true') {
+    throw driverUserError(`${label} needs a file path`);
+  }
+  const abs = path.resolve(file);
+  let stat;
+  try {
+    stat = fs.statSync(abs);
+  } catch {
+    throw driverUserError(`${label} file not found: ${file}`);
+  }
+  if (!stat.isFile()) throw driverUserError(`${label} file not found: ${file}`);
+  if (stat.size > maxBytes) throw driverUserError(`${label} file exceeds ${maxBytes} bytes`);
+  return fs.readFileSync(abs, 'utf8');
+}
+
+/**
+ * DOM operations a live patch may apply. Selectors are CSS selectors.
+ * Each operation sets text, attributes, inline style, and/or hidden.
+ */
+export function normalizeDomOperations(raw) {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) throw driverUserError('dom patch must be an array of operations');
+  if (raw.length > MAX_DOM_OPERATIONS) {
+    throw driverUserError(`dom patch cannot list more than ${MAX_DOM_OPERATIONS} operations`);
+  }
+  return raw.map((op, index) => {
+    const label = `dom patch operation ${index + 1}`;
+    if (!op || typeof op !== 'object' || Array.isArray(op)) throw driverUserError(`${label} must be an object`);
+    const extra = Object.keys(op).filter((key) => !['selector', 'text', 'attributes', 'style', 'hidden'].includes(key));
+    if (extra.length) throw driverUserError(`${label} has unknown fields ${extra.join(', ')}`);
+    if (typeof op.selector !== 'string' || !op.selector.trim() || op.selector.length > 300) {
+      throw driverUserError(`${label} needs a CSS selector`);
+    }
+    const normalized = { selector: op.selector };
+    if (op.text !== undefined) {
+      if (typeof op.text !== 'string' || op.text.length > 2000) throw driverUserError(`${label} text must be a string`);
+      normalized.text = op.text;
+    }
+    if (op.attributes !== undefined) {
+      if (!op.attributes || typeof op.attributes !== 'object' || Array.isArray(op.attributes)) {
+        throw driverUserError(`${label} attributes must be an object`);
+      }
+      normalized.attributes = {};
+      for (const [key, value] of Object.entries(op.attributes)) {
+        if (!key.trim() || /\s/.test(key) || typeof value !== 'string') {
+          throw driverUserError(`${label} attribute ${key} must be a string`);
+        }
+        normalized.attributes[key] = value;
+      }
+    }
+    if (op.style !== undefined) {
+      if (!op.style || typeof op.style !== 'object' || Array.isArray(op.style)) {
+        throw driverUserError(`${label} style must be an object`);
+      }
+      normalized.style = {};
+      for (const [key, value] of Object.entries(op.style)) {
+        if (!/^[a-zA-Z_][a-zA-Z0-9_-]*$/.test(key) || typeof value !== 'string') {
+          throw driverUserError(`${label} style ${key} must be a string`);
+        }
+        normalized.style[key] = value;
+      }
+    }
+    if (op.hidden !== undefined) {
+      if (typeof op.hidden !== 'boolean') throw driverUserError(`${label} hidden must be a boolean`);
+      normalized.hidden = op.hidden;
+    }
+    if (Object.keys(normalized).length === 1) {
+      throw driverUserError(`${label} needs text, attributes, style, or hidden`);
+    }
+    return normalized;
+  });
+}
+
+/** Parse a patch JSON object, or a bare array of DOM operations. */
+export function parsePatchDocument(value) {
+  let data = value;
+  if (typeof value === 'string') {
+    const text = value.replace(/^\uFEFF/, '').trim();
+    if (!text) throw driverUserError('patch JSON is empty');
+    try {
+      data = JSON.parse(text);
+    } catch (err) {
+      throw driverUserError(`patch JSON parse error: ${err.message}`);
+    }
+  }
+  if (Array.isArray(data)) return { css: '', operations: normalizeDomOperations(data), finding: null };
+  if (!data || typeof data !== 'object') {
+    throw driverUserError('patch JSON must be an object or an array of DOM operations');
+  }
+  const css = data.css == null ? '' : String(data.css);
+  const operations = normalizeDomOperations(data.dom ?? data.operations ?? []);
+  return { css, operations, finding: data.finding ?? null };
+}
+
+/**
+ * Wrap a radical mockup. A full document gets the CSS in its head.
+ * A fragment is wrapped in a document.
+ */
+export function composeMockupHtml(html, css = '') {
+  const source = String(html ?? '');
+  const trimmedCss = String(css ?? '').trim();
+  if (!trimmedCss) return source;
+  const style = `<style id="autoqa-mockup-css">\n${trimmedCss}\n</style>`;
+  if (/<\/head>/i.test(source)) return source.replace(/<\/head>/i, `${style}</head>`);
+  if (/<html[\s>]/i.test(source)) return source.replace(/<html([^>]*)>/i, `<html$1><head>${style}</head>`);
+  return `<!DOCTYPE html><html><head><meta charset="utf-8">${style}</head><body>${source}</body></html>`;
+}
+
+/**
+ * Apply one CSS string and DOM operations inside the page.
+ * Replacing the style tag keeps a second apply from stacking rules.
+ */
+export function browserApplyLivePatch(payload = {}) {
+  const css = typeof payload.css === 'string' ? payload.css : '';
+  const operations = Array.isArray(payload.operations) ? payload.operations : [];
+  const styleId = 'autoqa-patch-css';
+  let style = document.getElementById(styleId);
+  if (!style) {
+    style = document.createElement('style');
+    style.id = styleId;
+    const parent = document.head || document.documentElement;
+    parent.appendChild(style);
+  }
+  style.textContent = css;
+  const applied = [];
+  const missing = [];
+  for (const op of operations) {
+    const nodes = document.querySelectorAll(op.selector);
+    if (!nodes.length) {
+      missing.push(op.selector);
+      continue;
+    }
+    for (const node of nodes) {
+      if (op.text !== undefined) node.textContent = op.text;
+      if (op.attributes) {
+        for (const key of Object.keys(op.attributes)) node.setAttribute(key, op.attributes[key]);
+      }
+      if (op.style) {
+        for (const key of Object.keys(op.style)) node.style[key] = op.style[key];
+      }
+      if (op.hidden === true) node.setAttribute('hidden', '');
+      if (op.hidden === false) node.removeAttribute('hidden');
+    }
+    applied.push({ selector: op.selector, count: nodes.length });
+  }
+  return { cssBytes: css.length, applied, missing };
+}
+
+/** Remove the injected style tag. DOM mutations stay until the page reloads. */
+export function browserClearLivePatch() {
+  const style = document.getElementById('autoqa-patch-css');
+  if (style && style.parentNode) style.parentNode.removeChild(style);
+  return { cleared: Boolean(style) };
 }
 
 /** Renders a batch run. `planned` counts steps that were skipped after a failure. */
@@ -1169,7 +1369,7 @@ export async function startDriverServer(args, options = {}) {
   if (storageStatePath && !fs.existsSync(storageStatePath)) {
     throw new Error(`storageState file not found at ${storageStatePath}`);
   }
-  const viewport = resolveViewport(viewportSpec);
+  let viewport = resolveViewport(viewportSpec);
   fs.mkdirSync(shotsDir, { recursive: true });
 
   let browser = null;
@@ -1213,6 +1413,48 @@ export async function startDriverServer(args, options = {}) {
     lastAction = entry;
     navigation.note(entry);
   };
+  let activePatch = null;
+
+  function rememberPatch({ css, operations, sources, finding }) {
+    const text = String(css ?? '');
+    const ops = operations ?? [];
+    if (!text.trim() && ops.length === 0) throw driverUserError('patch needs CSS or at least one DOM operation');
+    const kind = text.trim() && ops.length ? 'css+dom' : ops.length ? 'dom' : 'css';
+    activePatch = {
+      css: text,
+      operations: ops,
+      sources: sources.filter(Boolean),
+      finding: requireFindingId(finding),
+      kind,
+    };
+    return activePatch;
+  }
+
+  function publicPatch(patch) {
+    if (!patch) return null;
+    return {
+      finding: patch.finding,
+      kind: patch.kind,
+      sources: [...patch.sources],
+      cssBytes: patch.css.length,
+      domOperations: patch.operations.length,
+    };
+  }
+
+  async function reapplyActivePatch() {
+    if (!activePatch) return null;
+    return page.evaluate(browserApplyLivePatch, {
+      css: activePatch.css,
+      operations: activePatch.operations,
+    });
+  }
+
+  function formatPatchResult(prefix, applied) {
+    const missing = applied?.missing?.length ? `, missing: ${applied.missing.join(', ')}` : '';
+    const finding = activePatch.finding ? `, finding ${activePatch.finding}` : '';
+    const dom = activePatch.operations.length ? `, ${activePatch.operations.length} dom` : '';
+    return `${prefix} ${activePatch.kind}${finding}${dom} (${activePatch.css.length} css bytes${missing})`;
+  }
 
   function reserveTraceSeq() {
     if (!runDir) return null;
@@ -1406,7 +1648,80 @@ export async function startDriverServer(args, options = {}) {
     } catch {
       return;
     }
-    if (now !== urlBefore) await refreshRefs();
+    if (now !== urlBefore) {
+      await refreshRefs();
+      await reapplyActivePatch();
+    }
+  }
+
+  function pageRoute() {
+    try {
+      const current = new URL(page.url());
+      return { url: page.url(), route: `${current.pathname}${current.search}${current.hash}` };
+    } catch {
+      return { url: page.url(), route: page.url() };
+    }
+  }
+
+  /**
+   * Write a screenshot and the same sidecar fields `shot` always writes.
+   * After shots and mockups record that metadata without advancing prevShot,
+   * so a proposal capture does not become a navigation-graph screen.
+   */
+  async function writeShot({
+    name,
+    full = false,
+    capture,
+    finding = null,
+    mockup = null,
+    routeOverride = null,
+    urlOverride = null,
+    recordNavigation = true,
+  }) {
+    await settleNetwork();
+    assertScreenshotAllowed({ shotsDir, maxShots, deadline });
+    const safe = String(name || `shot-${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, '_').replace(/\.png$/, '');
+    const file = path.join(shotsDir, `${safe}.png`);
+    const metaFile = path.join(shotsDir, `${safe}.meta.json`);
+    await page.screenshot({ path: file, fullPage: Boolean(full) });
+
+    const auditData = autoAuditOnShot
+      ? await page.evaluate(browserAuditLayout, viewport.isMobile).catch(() => ({ warnings: [], scroll: null }))
+      : { warnings: [], scroll: null };
+    const faultMeta = await fetchScreenshotFaultMetadata(controlUrl, slot);
+    const alerts = await page.evaluate(browserVisibleAlerts).catch(() => []);
+    const visibleText = await page.evaluate(browserActiveLayerText).catch(() => '');
+    const located = pageRoute();
+    const recordedNav = recordNavigation ? navigation.noteShot(safe) : navigation.peek();
+    const meta = {
+      name: safe,
+      file,
+      ts: new Date().toISOString(),
+      slot,
+      url: urlOverride ?? located.url,
+      route: routeOverride ?? located.route,
+      viewport,
+      locale,
+      colorScheme,
+      activeFaultPreset: faultMeta.activeFaultPreset,
+      pendingFailNextRules: faultMeta.pendingFailNextRules,
+      lastAction,
+      prevShot: recordedNav.prevShot,
+      transition: recordedNav.transition,
+      scroll: auditData.scroll,
+      recentNetwork: netlog.recent(5),
+      errorCount: errorLog.count(),
+      layoutAudit: auditData.warnings,
+      alerts: Array.isArray(alerts) ? alerts : [],
+      visibleText: String(visibleText ?? '').slice(0, MAX_TEXT_CHARS),
+      capture,
+      finding,
+      patch: capture === 'after' ? publicPatch(activePatch) : null,
+      mockup,
+    };
+    fs.writeFileSync(metaFile, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+    const warnSuffix = auditData.warnings.length > 0 ? ` (${auditData.warnings.length} layout audit warnings)` : '';
+    return { file, metaFile, meta, result: `${file}${warnSuffix}` };
   }
 
   function throwStaleRef(refNum, items) {
@@ -1475,6 +1790,7 @@ export async function startDriverServer(args, options = {}) {
       await page.goto(`${origin}${p.startsWith('/') ? p : `/${p}`}`, { waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => undefined);
       await refreshRefs();
+      await reapplyActivePatch();
       return page.url();
     },
 
@@ -1612,12 +1928,14 @@ export async function startDriverServer(args, options = {}) {
     async back() {
       await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
       await refreshRefs();
+      await reapplyActivePatch();
       return page.url();
     },
 
     async reload() {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await refreshRefs();
+      await reapplyActivePatch();
       return page.url();
     },
 
@@ -1643,54 +1961,122 @@ export async function startDriverServer(args, options = {}) {
       return JSON.stringify(result, null, 2);
     },
 
-    async shot({ words, flags }) {
-      await settleNetwork();
-      assertScreenshotAllowed({ shotsDir, maxShots, deadline });
-      const name = (words[0] || `shot-${Date.now()}`).replace(/[^A-Za-z0-9_.-]/g, '_').replace(/\.png$/, '');
-      const file = path.join(shotsDir, `${name}.png`);
-      const metaFile = path.join(shotsDir, `${name}.meta.json`);
-      await page.screenshot({ path: file, fullPage: Boolean(flags.full) });
+    async 'inject-css'(cmd) {
+      const css = readDriverText(cmd.words[0], { label: 'inject-css', maxBytes: PATCH_CSS_BYTES });
+      if (!css.trim()) throw driverUserError('inject-css file is empty');
+      rememberPatch({
+        css,
+        operations: [],
+        sources: [cmd.words[0]],
+        finding: cmd.flags.finding,
+      });
+      const applied = await reapplyActivePatch();
+      return formatPatchResult('injected', applied);
+    },
 
-      const auditData = autoAuditOnShot
-        ? await page.evaluate(browserAuditLayout, viewport.isMobile).catch(() => ({ warnings: [], scroll: null }))
-        : { warnings: [], scroll: null };
-      const faultMeta = await fetchScreenshotFaultMetadata(controlUrl, slot);
-      const alerts = await page.evaluate(browserVisibleAlerts).catch(() => []);
-      const visibleText = await page.evaluate(browserActiveLayerText).catch(() => '');
-      let route = '/';
-      try {
-        const u = new URL(page.url());
-        route = `${u.pathname}${u.search}${u.hash}`;
-      } catch {
-        route = page.url();
+    async patch(cmd) {
+      if (cmd.flags.clear === true) {
+        activePatch = null;
+        await page.evaluate(browserClearLivePatch).catch(() => undefined);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await refreshRefs();
+        return 'cleared patch and reloaded';
       }
-      const recordedNav = navigation.noteShot(name);
-      const meta = {
-        name,
-        file,
-        ts: new Date().toISOString(),
-        slot,
-        url: page.url(),
-        route,
-        viewport,
-        locale,
-        colorScheme,
-        activeFaultPreset: faultMeta.activeFaultPreset,
-        pendingFailNextRules: faultMeta.pendingFailNextRules,
-        lastAction,
-        prevShot: recordedNav.prevShot,
-        transition: recordedNav.transition,
-        scroll: auditData.scroll,
-        recentNetwork: netlog.recent(5),
-        errorCount: errorLog.count(),
-        layoutAudit: auditData.warnings,
-        alerts: Array.isArray(alerts) ? alerts : [],
-        visibleText: String(visibleText ?? '').slice(0, MAX_TEXT_CHARS),
-      };
-      fs.writeFileSync(metaFile, JSON.stringify(meta, null, 2) + '\n', 'utf8');
-      const warnSuffix =
-        auditData.warnings.length > 0 ? ` (${auditData.warnings.length} layout audit warnings)` : '';
-      return `${file}${warnSuffix}`;
+      let css = '';
+      let operations = [];
+      let finding = cmd.flags.finding;
+      const sources = [];
+      const positional = cmd.words[0];
+      if (positional) {
+        const text = readDriverText(positional, {
+          label: 'patch',
+          maxBytes: positional.endsWith('.json') ? PATCH_JSON_BYTES : PATCH_CSS_BYTES,
+        });
+        if (positional.endsWith('.json')) {
+          const parsed = parsePatchDocument(text);
+          css = parsed.css;
+          operations = parsed.operations;
+          if (finding == null) finding = parsed.finding;
+        } else {
+          css = text;
+        }
+        sources.push(positional);
+      }
+      if (typeof cmd.flags.css === 'string') {
+        css = readDriverText(cmd.flags.css, { label: 'patch css', maxBytes: PATCH_CSS_BYTES });
+        sources.push(cmd.flags.css);
+      }
+      if (typeof cmd.flags.dom === 'string') {
+        const text = readDriverText(cmd.flags.dom, { label: 'patch dom', maxBytes: PATCH_JSON_BYTES });
+        operations = parsePatchDocument(text).operations;
+        if (!operations.length) throw driverUserError('patch dom file has no operations');
+        sources.push(cmd.flags.dom);
+      }
+      if (!positional && cmd.flags.css == null && cmd.flags.dom == null) {
+        const parsed = parsePatchDocument(cmd.stdin || '');
+        css = parsed.css;
+        operations = parsed.operations;
+        if (finding == null) finding = parsed.finding;
+        sources.push('stdin');
+      }
+      rememberPatch({ css, operations, sources, finding });
+      const applied = await reapplyActivePatch();
+      return formatPatchResult('patched', applied);
+    },
+
+    async viewport({ words }) {
+      const spec = words[0];
+      if (!spec) throw driverUserError('viewport needs a preset or WxH (e.g. iphone-se or 1280x800)');
+      const next = resolveViewport(spec);
+      if (typeof page.setViewportSize !== 'function') {
+        throw driverUserError('this browser cannot resize the viewport');
+      }
+      await page.setViewportSize({ width: next.width, height: next.height });
+      viewport = next;
+      return `${next.name} (${next.width}x${next.height})`;
+    },
+
+    async mockup(cmd) {
+      const htmlFile = cmd.words[0];
+      const html = readDriverText(htmlFile, { label: 'mockup', maxBytes: PATCH_HTML_BYTES });
+      if (!html.trim()) throw driverUserError('mockup HTML file is empty');
+      const cssFile = typeof cmd.flags.css === 'string' ? cmd.flags.css : '';
+      const css = cssFile ? readDriverText(cssFile, { label: 'mockup css', maxBytes: PATCH_CSS_BYTES }) : '';
+      const finding = requireFindingId(cmd.flags.finding, { required: true });
+      const shotName = (typeof cmd.flags.shot === 'string' && cmd.flags.shot) || cmd.words[1] || `mockup-${finding}`;
+      const located = pageRoute();
+      const composed = composeMockupHtml(html, css);
+      try {
+        await page.setContent(composed, { waitUntil: 'domcontentloaded' });
+        const written = await writeShot({
+          name: shotName,
+          full: true,
+          capture: 'mockup',
+          finding,
+          mockup: { html: htmlFile, css: cssFile || null },
+          routeOverride: located.route,
+          urlOverride: located.url,
+          recordNavigation: false,
+        });
+        return written.result;
+      } finally {
+        await page.goto(located.url, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
+        await refreshRefs().catch(() => undefined);
+        await reapplyActivePatch().catch(() => undefined);
+      }
+    },
+
+    async shot({ words, flags }) {
+      const flagged = requireFindingId(flags.finding);
+      const capture = activePatch ? 'after' : 'before';
+      const written = await writeShot({
+        name: words[0],
+        full: Boolean(flags.full),
+        capture,
+        finding: flagged ?? activePatch?.finding ?? null,
+        recordNavigation: capture === 'before',
+      });
+      return written.result;
     },
 
     async netlog({ words, flags }) {

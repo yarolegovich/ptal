@@ -75,6 +75,17 @@ export function createNavigationTracker() {
   let prevShot = null;
   let transition = null;
 
+  function copyTransition() {
+    if (!transition) return null;
+    return {
+      action: transition.action,
+      args: [...transition.args],
+      label: transition.label,
+      ok: transition.ok,
+      ts: transition.ts,
+    };
+  }
+
   return {
     note(entry) {
       if (!entry || !TRANSITION_ACTIONS.has(entry.action)) return false;
@@ -90,20 +101,14 @@ export function createNavigationTracker() {
       return true;
     },
 
+    /** Current prevShot and transition without consuming them. */
+    peek() {
+      return { prevShot, transition: copyTransition() };
+    },
+
     noteShot(name) {
       const shotName = String(name ?? '').replace(/\.png$/i, '') || null;
-      const recorded = {
-        prevShot,
-        transition: transition
-          ? {
-              action: transition.action,
-              args: [...transition.args],
-              label: transition.label,
-              ok: transition.ok,
-              ts: transition.ts,
-            }
-          : null,
-      };
+      const recorded = { prevShot, transition: copyTransition() };
       if (shotName) prevShot = shotName;
       transition = null;
       return recorded;

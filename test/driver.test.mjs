@@ -14,17 +14,24 @@ import {
   hammingSimilarity,
   parsePngRaw,
 } from '../src/dedup.mjs';
+import { createContext, runInContext } from 'node:vm';
+
 import {
   VIEWPORT_PRESETS,
+  browserApplyLivePatch,
+  browserClearLivePatch,
   commandReadsStdin,
+  composeMockupHtml,
   createErrorLog,
   createNetlogBuffer,
   fetchScreenshotFaultMetadata,
   formatBatchReport,
   formatInspectLine,
   formatStaleRefMessage,
+  normalizeDomOperations,
   parseBatchSteps,
   parseCommand,
+  parsePatchDocument,
   parseRefToken,
   resolveBatchInput,
   resolveViewport,
@@ -387,6 +394,11 @@ test('parseBatchSteps accepts JSON argv, command strings, objects, and stdin lin
   assert.equal(commandReadsStdin(['note', '--json']), true);
   assert.equal(commandReadsStdin(['note', '--json', '{"id":"F-0001"}']), false);
   assert.equal(commandReadsStdin(['note', 'the button is wrong']), false);
+  assert.equal(commandReadsStdin(['patch']), true);
+  assert.equal(commandReadsStdin(['patch', '--clear']), false);
+  assert.equal(commandReadsStdin(['patch', '--css', 'a.css']), false);
+  assert.equal(commandReadsStdin(['patch', 'a.json']), false);
+  assert.equal(commandReadsStdin(['inject-css', 'a.css']), false);
 
   const clickThen = parseCommand(['click-then', '@3', '--after-ms', '150', '@2']);
   assert.equal(clickThen.action, 'click-then');
@@ -457,7 +469,7 @@ function spawnDriver(args, stdinText) {
   });
 }
 
-test('driver help lists batch, double-click, click-then, and stale refs', async () => {
+test('driver help lists batch, double-click, click-then, patch, and mockup', async () => {
   const result = await spawnDriver(['send']);
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /double-click/);
@@ -465,6 +477,10 @@ test('driver help lists batch, double-click, click-then, and stale refs', async 
   assert.match(result.stdout, /\bbatch\b/);
   assert.match(result.stdout, /stale @N/);
   assert.match(result.stdout, /note --json/);
+  assert.match(result.stdout, /inject-css/);
+  assert.match(result.stdout, /\bpatch\b/);
+  assert.match(result.stdout, /viewport/);
+  assert.match(result.stdout, /mockup/);
 });
 
 function createFixturePage() {
@@ -491,6 +507,9 @@ function createFixturePage() {
   const clicks = [];
   const waits = [];
   const keys = [];
+  const patches = [];
+  const viewports = [];
+  const contents = [];
 
   function route() {
     return routes[currentPath] || { title: '', controls: [] };
@@ -540,8 +559,19 @@ function createFixturePage() {
     clicks,
     waits,
     keys,
+    patches,
+    viewports,
+    contents,
     setDefaultTimeout() {},
     on() {},
+    async setViewportSize(size) {
+      viewports.push(size);
+    },
+    async setContent(html) {
+      contents.push(html);
+      currentPath = '/__mockup__';
+      stamped = false;
+    },
     url() {
       return `${origin}${currentPath}`;
     },
@@ -581,7 +611,7 @@ function createFixturePage() {
     mouse: {
       async wheel() {},
     },
-    async evaluate(fn) {
+    async evaluate(fn, arg) {
       if (typeof fn === 'string') return fn;
       const name = typeof fn === 'function' ? fn.name : '';
       const src = typeof fn === 'function' ? fn.toString() : '';
@@ -606,6 +636,18 @@ function createFixturePage() {
           .controls.map((control) => control.ariaLabel || control.text)
           .filter(Boolean)
           .join('\n');
+      }
+      if (name === 'browserApplyLivePatch') {
+        patches.push(arg);
+        return {
+          cssBytes: String(arg?.css || '').length,
+          applied: (arg?.operations || []).map((op) => ({ selector: op.selector, count: 1 })),
+          missing: [],
+        };
+      }
+      if (name === 'browserClearLivePatch') {
+        patches.push(null);
+        return { cleared: true };
       }
       throw new Error(`unexpected page.evaluate ${name || src.slice(0, 80)}`);
     },
@@ -640,12 +682,12 @@ function createFixturePage() {
   };
 }
 
-async function postCmd(port, token, argv, extra = {}) {
+async function postCmd(port, token, argv, extra = {}, timeoutMs = 4000) {
   const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-AutoQA-Token': token },
     body: JSON.stringify({ argv, ...extra }),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   return res.json();
 }
@@ -899,4 +941,348 @@ test('shot metadata records prevShot and the transition action, not a later insp
     assert.equal(named.transition.action, 'click');
     assert.equal(named.transition.label, 'click @1');
   });
+});
+
+function fakePatchDocument() {
+  function element(tag) {
+    return {
+      tag,
+      id: '',
+      textContent: '',
+      attrs: {},
+      style: {},
+      children: [],
+      parentNode: null,
+      setAttribute(key, value) {
+        this.attrs[key] = value;
+      },
+      removeAttribute(key) {
+        delete this.attrs[key];
+      },
+      appendChild(child) {
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+      },
+      removeChild(child) {
+        this.children = this.children.filter((item) => item !== child);
+        child.parentNode = null;
+        return child;
+      },
+    };
+  }
+  const head = element('head');
+  const button = element('button');
+  const body = element('body');
+  body.appendChild(button);
+  const root = element('html');
+  root.appendChild(head);
+  root.appendChild(body);
+  const walk = (node, id) => {
+    if (!node) return null;
+    if (node.id === id) return node;
+    for (const child of node.children || []) {
+      const hit = walk(child, id);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return {
+    head,
+    documentElement: root,
+    button,
+    getElementById(id) {
+      return walk(root, id);
+    },
+    createElement(tag) {
+      return element(tag);
+    },
+    querySelectorAll(selector) {
+      return selector === 'button.pay' ? [button] : [];
+    },
+  };
+}
+
+function runInDocument(fn, doc, payload) {
+  const context = createContext({ document: doc });
+  const source = payload === undefined
+    ? `(${fn.toString()})()`
+    : `(${fn.toString()})(${JSON.stringify(payload)})`;
+  return JSON.parse(JSON.stringify(runInContext(source, context)));
+}
+
+test('normalizeDomOperations, composeMockupHtml, and the live patch apply text and CSS', () => {
+  const ops = normalizeDomOperations([
+    { selector: 'button.pay', text: 'Pay now', style: { minHeight: '44px' }, hidden: false },
+  ]);
+  assert.equal(ops[0].text, 'Pay now');
+  assert.throws(() => normalizeDomOperations([{ selector: 'button.pay', click: true }]), /unknown fields/);
+  assert.throws(() => parsePatchDocument('{'), /JSON parse error/);
+
+  const fragment = composeMockupHtml('<h1>Move deletion</h1>', 'h1 { color: #040; }');
+  assert.match(fragment, /autoqa-mockup-css/);
+  assert.match(fragment, /<body><h1>Move deletion<\/h1><\/body>/);
+  const wrapped = composeMockupHtml('<html><head><title>Mock</title></head><body></body></html>', 'h1{}');
+  assert.match(wrapped, /<style id="autoqa-mockup-css">/);
+  assert.match(wrapped, /<\/style><\/head>/);
+  assert.equal(composeMockupHtml('<h1>Same</h1>', '  '), '<h1>Same</h1>');
+
+  const doc = fakePatchDocument();
+  const applied = runInDocument(browserApplyLivePatch, doc, {
+    css: 'button.pay { min-height: 44px; }',
+    operations: [{ selector: 'button.pay', text: 'Pay now', style: { minHeight: '44px' } }],
+  });
+  assert.equal(doc.button.textContent, 'Pay now');
+  assert.equal(doc.button.style.minHeight, '44px');
+  assert.equal(doc.getElementById('autoqa-patch-css').textContent, 'button.pay { min-height: 44px; }');
+  assert.equal(applied.applied[0].count, 1);
+  assert.deepEqual(applied.missing, []);
+
+  const replaced = runInDocument(browserApplyLivePatch, doc, {
+    css: 'button.pay { color: red; }',
+    operations: [{ selector: '.missing', text: 'x' }],
+  });
+  assert.equal(doc.getElementById('autoqa-patch-css').textContent, 'button.pay { color: red; }');
+  assert.deepEqual(replaced.missing, ['.missing']);
+
+  const cleared = runInDocument(browserClearLivePatch, doc);
+  assert.equal(cleared.cleared, true);
+  assert.equal(doc.getElementById('autoqa-patch-css'), null);
+});
+
+test('after shots keep the before metadata, and a mockup restores the page', async () => {
+  await withDriver(async ({ port, token, page, shots }) => {
+    const readMeta = (name) => JSON.parse(fs.readFileSync(path.join(shots, `${name}.meta.json`), 'utf8'));
+    const cssFile = path.join(shots, 'pay.css');
+    fs.writeFileSync(cssFile, 'button.pay { min-height: 44px; }\n');
+    const htmlFile = path.join(shots, 'move.html');
+    fs.writeFileSync(htmlFile, '<h1>Move deletion</h1>');
+    const cssMock = path.join(shots, 'move.css');
+    fs.writeFileSync(cssMock, 'h1 { color: #040; }');
+
+    assert.equal((await postCmd(port, token, ['open', '/'])).ok, true);
+    const before = await postCmd(port, token, ['shot', 'cart-before', '--finding', 'DF-0001']);
+    assert.equal(before.ok, true, before.error);
+
+    const injected = await postCmd(port, token, ['inject-css', cssFile, '--finding', 'DF-0001']);
+    assert.equal(injected.ok, true, injected.error);
+    assert.match(injected.result, /injected css/);
+    assert.match(injected.result, /DF-0001/);
+    assert.equal(page.patches.length, 1);
+    assert.match(page.patches[0].css, /min-height: 44px/);
+
+    const patched = await postCmd(port, token, ['patch', '--finding', 'DF-0001'], {
+      stdin: JSON.stringify({
+        css: 'button.pay { min-height: 44px; }',
+        dom: [{ selector: 'button.pay', text: 'Pay now', style: { minHeight: '44px' } }],
+      }),
+    });
+    assert.equal(patched.ok, true, patched.error);
+    assert.match(patched.result, /css\+dom/);
+    assert.equal(page.patches.at(-1).operations[0].text, 'Pay now');
+
+    const after = await postCmd(port, token, ['shot', 'cart-after']);
+    assert.equal(after.ok, true, after.error);
+    const beforeMeta = readMeta('cart-before');
+    const afterMeta = readMeta('cart-after');
+    assert.equal(beforeMeta.capture, 'before');
+    assert.equal(beforeMeta.finding, 'DF-0001');
+    assert.equal(beforeMeta.patch, null);
+    assert.equal(afterMeta.capture, 'after');
+    assert.equal(afterMeta.finding, 'DF-0001');
+    assert.equal(afterMeta.patch.finding, 'DF-0001');
+    assert.equal(afterMeta.patch.kind, 'css+dom');
+    assert.equal(afterMeta.patch.domOperations, 1);
+    assert.equal(afterMeta.route, beforeMeta.route);
+    assert.equal(afterMeta.slot, beforeMeta.slot);
+    assert.equal(afterMeta.locale, beforeMeta.locale);
+    assert.equal(afterMeta.colorScheme, beforeMeta.colorScheme);
+    assert.equal(afterMeta.viewport.name, beforeMeta.viewport.name);
+    assert.equal(afterMeta.viewport.width, beforeMeta.viewport.width);
+    assert.equal(afterMeta.viewport.height, beforeMeta.viewport.height);
+    assert.equal(afterMeta.prevShot, 'cart-before');
+    assert.equal(afterMeta.transition, null);
+    for (const key of Object.keys(beforeMeta)) assert.ok(Object.hasOwn(afterMeta, key), key);
+
+    const resized = await postCmd(port, token, ['viewport', 'iphone-se']);
+    assert.equal(resized.ok, true, resized.error);
+    assert.deepEqual(page.viewports.at(-1), { width: 375, height: 667 });
+    assert.equal((await postCmd(port, token, ['shot', 'cart-narrow'])).ok, true);
+    const narrowMeta = readMeta('cart-narrow');
+    assert.equal(narrowMeta.capture, 'after');
+    assert.equal(narrowMeta.viewport.name, 'iphone-se');
+    assert.equal(narrowMeta.viewport.width, 375);
+    assert.equal(narrowMeta.finding, 'DF-0001');
+    assert.equal(narrowMeta.route, beforeMeta.route);
+
+    const moved = await postCmd(port, token, ['open', '/home']);
+    assert.equal(moved.ok, true, moved.error);
+    assert.ok(page.patches.length >= 3);
+    assert.equal((await postCmd(port, token, ['shot', 'home-after'])).ok, true);
+    const otherMeta = readMeta('home-after');
+    assert.equal(otherMeta.route, '/home');
+    assert.equal(otherMeta.capture, 'after');
+    assert.equal(otherMeta.finding, 'DF-0001');
+    assert.equal(otherMeta.patch.kind, 'css+dom');
+
+    const cleared = await postCmd(port, token, ['patch', '--clear']);
+    assert.equal(cleared.ok, true, cleared.error);
+    assert.match(cleared.result, /cleared patch and reloaded/);
+    assert.equal((await postCmd(port, token, ['shot', 'home-plain'])).ok, true);
+    const plainMeta = readMeta('home-plain');
+    assert.equal(plainMeta.capture, 'before');
+    assert.equal(plainMeta.patch, null);
+    assert.equal(plainMeta.prevShot, 'cart-before');
+
+    const mocked = await postCmd(port, token, [
+      'mockup',
+      htmlFile,
+      '--css',
+      cssMock,
+      '--finding',
+      'DF-0002',
+      '--shot',
+      'settings-mockup',
+    ]);
+    assert.equal(mocked.ok, true, mocked.error);
+    const mockMeta = readMeta('settings-mockup');
+    assert.equal(mockMeta.capture, 'mockup');
+    assert.equal(mockMeta.finding, 'DF-0002');
+    assert.equal(mockMeta.patch, null);
+    assert.equal(mockMeta.mockup.html, htmlFile);
+    assert.equal(mockMeta.mockup.css, cssMock);
+    assert.equal(mockMeta.route, '/home');
+    assert.match(page.contents[0], /autoqa-mockup-css/);
+    assert.match(page.contents[0], /Move deletion/);
+    const where = await postCmd(port, token, ['where']);
+    assert.equal(where.ok, true, where.error);
+    assert.match(where.result, /\/home/);
+
+    const bad = await postCmd(port, token, ['inject-css', cssFile, '--finding', 'nope']);
+    assert.equal(bad.ok, false);
+    assert.match(bad.error, /DF-0001/);
+    const empty = await postCmd(port, token, ['patch'], { stdin: '{}' });
+    assert.equal(empty.ok, false);
+    assert.match(empty.error, /CSS or at least one DOM/);
+  });
+});
+
+test('a live CSS and DOM patch changes the real page and survives another screen', { timeout: 120_000 }, async () => {
+  const shots = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-live-patch-'));
+  const html = `<!doctype html><html><head><title>Cart</title>
+    <style>button.pay { width: 8px; height: 8px; }</style>
+  </head><body>
+    <button class="pay" id="pay">Pay</button>
+  </body></html>`;
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const cssFile = path.join(shots, 'pay.css');
+  fs.writeFileSync(cssFile, 'button.pay { width: 120px; height: 48px; background: #c00000; }\n');
+  const patchFile = path.join(shots, 'pay.json');
+  fs.writeFileSync(patchFile, JSON.stringify({
+    css: 'button.pay { width: 120px; height: 48px; background: #c00000; }',
+    dom: [{ selector: 'button.pay', text: 'Pay now', style: { minHeight: '44px' } }],
+  }));
+  const mockHtml = path.join(shots, 'radical.html');
+  fs.writeFileSync(
+    mockHtml,
+    '<!doctype html><html><head><title>Mock</title></head><body><h1>MOCKUP-RADICAL</h1></body></html>',
+  );
+  let handle;
+  const readMeta = (name) => JSON.parse(fs.readFileSync(path.join(shots, `${name}.meta.json`), 'utf8'));
+  try {
+    handle = await startDriverServer(
+      [
+        '--slot', 'user-primary',
+        '--origin', origin,
+        '--port', '0',
+        '--token', 'live-token',
+        '--shots', shots,
+        '--viewport', 'iphone-15',
+        '--no-auto-audit',
+      ],
+    );
+    const send = (argv, extra) => postCmd(handle.port, 'live-token', argv, extra, 20_000);
+    const evalText = async (expression) => {
+      const result = await send(['eval', expression]);
+      assert.equal(result.ok, true, result.error);
+      return result.result;
+    };
+
+    assert.equal((await send(['open', '/cart'])).ok, true);
+    assert.equal((await send(['shot', 'before', '--finding', 'DF-0001'])).ok, true);
+    const injected = await send(['inject-css', cssFile, '--finding', 'DF-0001']);
+    assert.equal(injected.ok, true, injected.error);
+    const widened = JSON.parse(await evalText(
+      'JSON.stringify({ text: document.querySelector("button.pay").textContent, width: document.querySelector("button.pay").getBoundingClientRect().width, css: document.getElementById("autoqa-patch-css").textContent })',
+    ));
+    assert.equal(widened.text, 'Pay');
+    assert.ok(widened.width >= 100, `expected the patched button to widen, got ${widened.width}`);
+    assert.match(widened.css, /width: 120px/);
+
+    assert.equal((await send(['shot', 'after'])).ok, true);
+    const beforeMeta = readMeta('before');
+    const afterMeta = readMeta('after');
+    assert.equal(afterMeta.capture, 'after');
+    assert.equal(afterMeta.route, beforeMeta.route);
+    assert.equal(afterMeta.route, '/cart');
+    assert.equal(afterMeta.slot, beforeMeta.slot);
+    assert.equal(afterMeta.locale, beforeMeta.locale);
+    assert.equal(afterMeta.colorScheme, beforeMeta.colorScheme);
+    assert.equal(afterMeta.viewport.name, 'iphone-15');
+    assert.equal(afterMeta.finding, 'DF-0001');
+    const beforePng = fs.readFileSync(path.join(shots, 'before.png'));
+    const afterPng = fs.readFileSync(path.join(shots, 'after.png'));
+    assert.equal(beforePng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.equal(afterPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    assert.notEqual(beforePng.toString('base64'), afterPng.toString('base64'));
+
+    const patched = await send(['patch', patchFile, '--finding', 'DF-0001']);
+    assert.equal(patched.ok, true, patched.error);
+    assert.equal(await evalText('document.querySelector("button.pay").textContent'), 'Pay now');
+
+    assert.equal((await send(['open', '/other'])).ok, true);
+    const survived = JSON.parse(await evalText(
+      'JSON.stringify({ text: document.querySelector("button.pay").textContent, css: document.getElementById("autoqa-patch-css").textContent, route: location.pathname })',
+    ));
+    assert.equal(survived.route, '/other');
+    assert.equal(survived.text, 'Pay now');
+    assert.match(survived.css, /width: 120px/);
+
+    assert.equal((await send(['viewport', 'desktop-1440'])).ok, true);
+    assert.equal((await send(['shot', 'other-desktop'])).ok, true);
+    const desktop = readMeta('other-desktop');
+    assert.equal(desktop.capture, 'after');
+    assert.equal(desktop.route, '/other');
+    assert.equal(desktop.viewport.name, 'desktop-1440');
+    assert.equal(desktop.viewport.width, 1440);
+    assert.equal(desktop.finding, 'DF-0001');
+
+    const mocked = await send(['mockup', mockHtml, '--finding', 'DF-0002', '--shot', 'radical']);
+    assert.equal(mocked.ok, true, mocked.error);
+    const mockMeta = readMeta('radical');
+    assert.equal(mockMeta.capture, 'mockup');
+    assert.equal(mockMeta.finding, 'DF-0002');
+    assert.equal(mockMeta.route, '/other');
+    assert.equal(fs.readFileSync(path.join(shots, 'radical.png')).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    const restored = await evalText('document.body.innerText');
+    assert.equal(restored.includes('MOCKUP-RADICAL'), false);
+    assert.match(restored, /Pay now/);
+
+    const cleared = await send(['patch', '--clear']);
+    assert.equal(cleared.ok, true, cleared.error);
+    const back = JSON.parse(await evalText(
+      'JSON.stringify({ text: document.querySelector("button.pay").textContent, css: document.getElementById("autoqa-patch-css") })',
+    ));
+    assert.equal(back.text, 'Pay');
+    assert.equal(back.css, null);
+  } finally {
+    if (handle) await handle.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(shots, { recursive: true, force: true });
+  }
 });

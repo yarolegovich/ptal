@@ -15,9 +15,11 @@ import {
   DESIGN_FINDINGS_FILENAME,
   DESIGN_FINDINGS_KIND,
   DESIGN_LENSES,
+  applyDesignCaptures,
   assertDesignFindings,
   countAssessmentWords,
   prepareDesignFinding,
+  readShotSidecars,
   renderDesignAssessment,
   reviewDesignGraph,
   toCandidateFinding,
@@ -566,6 +568,12 @@ test('the design-review skill, contract, and CLI describe tactical and radical f
   assert.match(skill, /defer-human/);
   assert.match(skill, /per screen/i);
   assert.match(skill, /edge/);
+  assert.match(skill, /inject-css/);
+  assert.match(skill, /drive patch/);
+  assert.match(skill, /mockup/);
+  assert.match(skill, /viewport/);
+  assert.match(skill, /--captures/);
+  assert.match(skill, /does not write `design-review\.html`/);
 
   const blocks = [...skill.matchAll(/```json\n([\s\S]*?)```/g)].map((match) => JSON.parse(match[1]));
   assert.ok(blocks.length >= 2);
@@ -575,6 +583,13 @@ test('the design-review skill, contract, and CLI describe tactical and radical f
   assert.equal(taste.tier, 'radical');
   assert.equal(taste.advocate, 'required');
   assert.equal(taste.defaultVerdict, 'defer-human');
+  assert.equal(taste.before, null);
+  assert.equal(taste.after, null);
+  assert.equal(typeof taste.mockup, 'string');
+  assert.equal(typeof local.before, 'string');
+  assert.equal(typeof local.after, 'string');
+  assert.equal(local.mockup, null);
+  assert.ok(local.regressions.length >= 1);
   assertDesignFindings(documentOf(blocks.map((block, index) => ({ ...block, id: block.id || `DF-${String(index + 1).padStart(4, '0')}` }))));
 
   assert.match(router, /design-findings\.json/);
@@ -590,4 +605,251 @@ test('the design-review skill, contract, and CLI describe tactical and radical f
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /design-review \[--run-dir <path>\]/);
   assert.match(help.stdout, /design-findings\.json/);
+  assert.match(help.stdout, /--captures/);
+});
+
+function writeProposalShot(runDir, slot, name, fields) {
+  const dir = path.join(runDir, 'shots', slot);
+  fs.mkdirSync(dir, { recursive: true });
+  const png = path.join(dir, `${name}.png`);
+  fs.writeFileSync(png, Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  const meta = {
+    name,
+    file: png,
+    slot,
+    route: fields.route,
+    viewport: { name: fields.viewport || 'iphone-15', width: fields.width || 390, height: fields.height || 844 },
+    capture: fields.capture,
+    finding: fields.finding,
+    patch: fields.capture === 'after'
+      ? { finding: fields.finding, kind: 'css', sources: ['pay.css'], cssBytes: 12, domOperations: 0 }
+      : null,
+    mockup: fields.mockup ?? null,
+    locale: fields.locale ?? null,
+    colorScheme: fields.colorScheme ?? null,
+    ts: fields.ts || '2026-12-17T00:00:02.000Z',
+  };
+  fs.writeFileSync(path.join(dir, `${name}.meta.json`), `${JSON.stringify(meta, null, 2)}\n`);
+  return png;
+}
+
+test('tactical captures pair on the same route and viewport, and radical captures need a mockup', () => {
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-captures-'));
+  const outDir = path.join(runDir, 'design-review-shots');
+  fs.mkdirSync(outDir, { recursive: true });
+  const beforePng = writeProposalShot(runDir, 'user-primary', 'cart', {
+    route: '/cart',
+    capture: 'before',
+    finding: 'DF-0001',
+    locale: 'en-US',
+    colorScheme: 'light',
+  });
+  fs.writeFileSync(path.join(outDir, 'cart.meta.json'), JSON.stringify({
+    route: '/cart',
+    slot: 'user-primary',
+    viewport: { name: 'iphone-15' },
+  }));
+  const graph = {
+    outputDir: outDir,
+    nodes: [{
+      id: 'cart',
+      route: '/cart',
+      slots: ['user-primary'],
+      shot: 'cart.png',
+      meta: 'cart.meta.json',
+      sources: ['shots/user-primary/cart.png'],
+    }],
+    edges: [],
+  };
+  const tactical = prepareDesignFinding({
+    tier: 'tactical',
+    lens: 'ergonomics',
+    dimension: 'layout',
+    changeKind: 'local',
+    direction: 'enlarge-target',
+    title: 'Enlarge Pay',
+    nodes: ['cart'],
+    proposal: 'Make Pay at least 44 by 44 pixels on this screen.',
+    tasteOnly: false,
+  });
+  const radical = prepareDesignFinding(tasteFinding());
+  const doc = documentOf(
+    [
+      { ...tactical, id: 'DF-0001' },
+      { ...radical, id: 'DF-0002', nodes: ['cart'] },
+    ],
+    { nodeCount: 1, edgeCount: 0 },
+  );
+  writeProposalShot(runDir, 'user-primary', 'cart-after', {
+    route: '/cart',
+    capture: 'after',
+    finding: 'DF-0001',
+    locale: 'en-US',
+    colorScheme: 'light',
+    ts: '2026-12-17T00:00:03.000Z',
+  });
+  writeProposalShot(runDir, 'user-primary', 'cart-desktop', {
+    route: '/cart',
+    viewport: 'desktop-1440',
+    width: 1440,
+    height: 900,
+    capture: 'after',
+    finding: 'DF-0001',
+    locale: 'en-US',
+    colorScheme: 'light',
+    ts: '2026-12-17T00:00:04.000Z',
+  });
+  writeProposalShot(runDir, 'user-primary', 'cart-other', {
+    route: '/settings',
+    capture: 'after',
+    finding: 'DF-0001',
+    locale: 'en-US',
+    colorScheme: 'light',
+    ts: '2026-12-17T00:00:05.000Z',
+  });
+
+  assert.throws(
+    () => applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir }),
+    /DF-0002: radical finding needs a rendered mockup/,
+  );
+
+  writeProposalShot(runDir, 'user-primary', 'settings-mockup', {
+    route: '/cart',
+    capture: 'mockup',
+    finding: 'DF-0002',
+    mockup: { html: 'settings.html', css: null },
+  });
+  const paired = applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir });
+  const enlarge = paired.findings.find((finding) => finding.id === 'DF-0001');
+  const move = paired.findings.find((finding) => finding.id === 'DF-0002');
+  assert.equal(enlarge.before, 'shots/user-primary/cart.png');
+  assert.equal(enlarge.after, 'shots/user-primary/cart-after.png');
+  assert.equal(enlarge.mockup, null);
+  assert.deepEqual(enlarge.regressions, [
+    'shots/user-primary/cart-desktop.png',
+    'shots/user-primary/cart-other.png',
+  ]);
+  assert.equal(move.mockup, 'shots/user-primary/settings-mockup.png');
+  assert.equal(move.before, null);
+  assert.equal(move.after, null);
+  assert.equal(fs.existsSync(path.join(runDir, enlarge.before)), true);
+  assert.equal(fs.existsSync(beforePng), true);
+
+  const candidate = toCandidateFinding(enlarge, graph, 0);
+  assert.equal(candidate.evidence.screenshots[0], enlarge.before);
+  assert.equal(candidate.evidence.screenshots[1], enlarge.after);
+  assert.ok(candidate.evidence.screenshots.includes(enlarge.regressions[0]));
+
+  fs.rmSync(path.join(runDir, 'shots/user-primary/cart-after.png'));
+  fs.rmSync(path.join(runDir, 'shots/user-primary/cart.meta.json'));
+  fs.rmSync(path.join(runDir, 'shots/user-primary/cart.png'));
+  assert.throws(
+    () => applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir }),
+    /does not match a before shot on the same route and viewport/,
+  );
+  fs.rmSync(runDir, { recursive: true, force: true });
+});
+
+test('autoqa design-review --captures records every example pair and ignores proposal shots in the graph', () => {
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'autoqa-captures-cli-'));
+  try {
+    writeExampleRun(runDir);
+    const written = spawnSync(process.execPath, [cli, 'design-review', '--run-dir', runDir], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(written.status, 0, written.stderr);
+    const outDir = path.join(runDir, 'design-review-shots');
+    const findingsPath = path.join(outDir, DESIGN_FINDINGS_FILENAME);
+    const beforeBytes = fs.readFileSync(findingsPath);
+    const doc = JSON.parse(beforeBytes.toString('utf8'));
+    const graph = JSON.parse(fs.readFileSync(path.join(outDir, 'nav-graph.json'), 'utf8'));
+    graph.outputDir = outDir;
+
+    const tactical = doc.findings.filter((finding) => finding.tier === 'tactical');
+    const radical = doc.findings.filter((finding) => finding.tier === 'radical');
+    assert.ok(tactical.length >= 1);
+    assert.ok(radical.length >= 1);
+    for (const finding of radical) {
+      writeProposalShot(runDir, 'user-primary', `mockup-${finding.id}`, {
+        route: '/mock',
+        capture: 'mockup',
+        finding: finding.id,
+        mockup: { html: 'mock.html', css: null },
+      });
+    }
+    for (const finding of tactical.slice(1)) {
+      const node = graph.nodes.find((item) => item.id === finding.nodes[0]);
+      const meta = JSON.parse(fs.readFileSync(path.join(outDir, node.meta), 'utf8'));
+      writeProposalShot(runDir, meta.slot, `after-${finding.id}`, {
+        route: meta.route,
+        viewport: meta.viewport.name,
+        capture: 'after',
+        finding: finding.id,
+      });
+    }
+
+    const missing = spawnSync(process.execPath, [cli, 'design-review', '--captures', '--run-dir', runDir], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /design captures incomplete/);
+    assert.match(missing.stderr, new RegExp(`${tactical[0].id}: tactical finding needs an after screenshot`));
+    assert.equal(fs.readFileSync(findingsPath).equals(beforeBytes), true);
+
+    const first = tactical[0];
+    const node = graph.nodes.find((item) => item.id === first.nodes[0]);
+    const meta = JSON.parse(fs.readFileSync(path.join(outDir, node.meta), 'utf8'));
+    writeProposalShot(runDir, meta.slot, `after-${first.id}`, {
+      route: meta.route,
+      viewport: meta.viewport.name,
+      capture: 'after',
+      finding: first.id,
+      ts: '2026-12-17T00:00:03.000Z',
+    });
+    writeProposalShot(runDir, meta.slot, `regress-${first.id}`, {
+      route: meta.route,
+      viewport: 'desktop-1440',
+      width: 1440,
+      height: 900,
+      capture: 'after',
+      finding: first.id,
+      ts: '2026-12-17T00:00:04.000Z',
+    });
+
+    const again = buildNavGraph({ inputDir: runDir, outputDir: outDir });
+    assert.deepEqual(again.nodes.map((item) => item.id), graph.nodes.map((item) => item.id));
+    assert.equal(again.edgeCount, graph.edgeCount);
+
+    const ok = spawnSync(process.execPath, [cli, 'design-review', '--captures', '--run-dir', runDir], {
+      cwd: repoRoot,
+      encoding: 'utf8',
+    });
+    assert.equal(ok.status, 0, `${ok.stderr}\n${ok.stdout}`);
+    assert.match(ok.stdout, new RegExp(`${tactical.length} before/after pairs`));
+    assert.match(ok.stdout, new RegExp(`${radical.length} mockups`));
+    assert.match(ok.stdout, /1 regressions/);
+
+    const filled = JSON.parse(fs.readFileSync(findingsPath, 'utf8'));
+    for (const finding of filled.findings) {
+      if (finding.tier === 'tactical') {
+        assert.equal(typeof finding.before, 'string');
+        assert.equal(typeof finding.after, 'string');
+        assert.equal(finding.mockup, null);
+        assert.equal(fs.existsSync(path.join(runDir, finding.before)), true);
+        assert.equal(fs.existsSync(path.join(runDir, finding.after)), true);
+      } else {
+        assert.equal(typeof finding.mockup, 'string');
+        assert.equal(finding.before, null);
+        assert.equal(finding.after, null);
+        assert.equal(fs.existsSync(path.join(runDir, finding.mockup)), true);
+      }
+    }
+    const lead = filled.findings.find((finding) => finding.id === first.id);
+    assert.equal(lead.regressions.length, 1);
+    assert.match(lead.regressions[0], /desktop|regress/);
+  } finally {
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
 });

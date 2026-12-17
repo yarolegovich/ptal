@@ -184,8 +184,13 @@ Add `--config <path>` when the config is not `./autoqa.config.mjs`. Add
 `--scenarios <file>` to replay that file instead of crawling. Follow the
 autoqa-design-review sub-skill. It reviews every screen and every graph edge
 and writes `design-review-shots/design-findings.json` plus
-`design-assessment.md` (one page). Bring those candidates back. Do not write
-the ledger here. Mark `complete`.
+`design-assessment.md` (one page). For each tactical finding, apply the
+proposed CSS or DOM change with `drive inject-css` or `drive patch` and take
+the after screenshot with `drive shot` on that same route and viewport. For
+each radical finding, `drive mockup` renders the HTML/CSS mockup. Then run
+`npx autoqa design-review --captures --run-dir <runDir>`. Bring those
+candidates back. Do not write the ledger here, and do not write
+`design-review.html`. Mark `complete`.
 
 ### findings
 

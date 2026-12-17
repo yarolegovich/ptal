@@ -32,8 +32,10 @@ import {
 import { curateScreenshots } from './dedup.mjs';
 import {
   DESIGN_FINDINGS_FILENAME,
+  applyDesignCaptures,
   assertDesignFindings,
   readDesignJson,
+  readShotSidecars,
   writeDesignReview,
 } from './design-review.mjs';
 import { BRAND_RUBRIC_TEMPLATE } from './discover.mjs';
@@ -1514,7 +1516,7 @@ export async function cmdDesignReview(args = []) {
   const { runDir, threshold } = await resolveRunDir(args);
   const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
   const graphPath = path.join(outDir, NAV_GRAPH_FILENAME);
-  if (hasFlag(args, '--check')) {
+  if (hasFlag(args, '--check') || hasFlag(args, '--captures')) {
     const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
     if (!fs.existsSync(findingsPath)) throw new Error(`design findings not found: ${findingsPath}`);
     if (!fs.existsSync(graphPath)) {
@@ -1524,6 +1526,15 @@ export async function cmdDesignReview(args = []) {
     const graph = readDesignJson(graphPath, 'navigation graph');
     graph.outputDir = outDir;
     assertDesignFindings(doc, graph);
+    if (hasFlag(args, '--captures')) {
+      const next = applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir });
+      fs.writeFileSync(findingsPath, `${JSON.stringify(next, null, 2)}\n`);
+      const tactical = next.findings.filter((finding) => finding.tier === 'tactical').length;
+      const radical = next.findings.filter((finding) => finding.tier === 'radical').length;
+      const regressions = next.findings.reduce((sum, finding) => sum + (finding.regressions?.length || 0), 0);
+      console.log(`[autoqa] design captures ok (${tactical} before/after pairs, ${radical} mockups, ${regressions} regressions)`);
+      return;
+    }
     const count = Array.isArray(doc.findings) ? doc.findings.length : 0;
     console.log(`[autoqa] design findings ok (${count} items)`);
     return;

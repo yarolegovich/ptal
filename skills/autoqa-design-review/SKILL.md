@@ -59,8 +59,9 @@ every edge yourself and add findings in the same schema. Do not drop a
 structural finding unless `by-design.md` excludes it. When you drop one, say
 so in one line of the assessment.
 
-This pass records the proposed change in `proposal`. It does not capture a
-paired after screenshot and it does not render an HTML report.
+The structural pass records the proposed change in `proposal`. It leaves
+`before`, `after`, and `mockup` null. Capture those screenshots before you
+hand the findings back. This skill does not write `design-review.html`.
 
 ## Lenses
 
@@ -118,6 +119,59 @@ default to `defaultVerdict` `defer-human`. Leave `tasteOnly` false, and
 `defaultVerdict` null, when a person can get stuck, miss a state, or meet an
 inconsistent pattern. Do not adjudicate in this skill.
 
+## Before, after, and mockups
+
+The linked node screenshot is the before shot. Stay on that screen in the
+slot driver.
+
+For each **tactical** finding, write the proposed CSS or DOM change and apply
+it live. Pass the finding id so the after sidecar can be paired:
+
+```bash
+<runDir>/slots/<slot>/drive inject-css proposals/enlarge-pay.css --finding DF-0001
+<runDir>/slots/<slot>/drive patch --css proposals/enlarge-pay.css --dom proposals/enlarge-pay.json --finding DF-0001
+<runDir>/slots/<slot>/drive shot 04-cart-after
+```
+
+`patch` reads a `.css` file, a `.json` file (`css` plus `dom` operations), or
+stdin JSON. A DOM operation has a `selector` and at least one of `text`,
+`attributes`, `style`, or `hidden`. `shot` then writes the after screenshot
+with `capture` `after` and the same route, viewport, slot, locale, and color
+scheme as the before shot. `inject-css` and `patch` are not navigation, so
+they do not replace `transition`.
+
+The patch stays applied across `open`, `back`, `reload`, and `viewport`. The
+solution advocate uses that to show the fix regressing on another viewport or
+screen. Those extra shots are regressions, not the matching pair:
+
+```bash
+<runDir>/slots/<slot>/drive viewport iphone-se
+<runDir>/slots/<slot>/drive shot 04-cart-iphone-se
+<runDir>/slots/<slot>/drive open /settings
+<runDir>/slots/<slot>/drive shot settings-after
+```
+
+`drive patch --clear` reloads the page without the patch.
+
+For each **radical** finding, write an HTML mockup and optional CSS. The
+driver renders that document, screenshots it (`capture` `mockup`), and
+restores the live page:
+
+```bash
+<runDir>/slots/<slot>/drive mockup proposals/settings.html --css proposals/settings.css --finding DF-0002 --shot settings-mockup
+```
+
+Then check every tactical pair and every radical mockup:
+
+```bash
+npx autoqa design-review --captures --run-dir <runDir>
+```
+
+`--captures` writes `before`, `after`, `mockup`, and `regressions` onto
+`design-findings.json`. A tactical after shot counts only when its route and
+viewport match the before shot. A radical finding needs the rendered mockup.
+Do not write `design-review.html` in this skill.
+
 ## Output
 
 1. **Assessment** — `design-assessment.md`, one page (500 words or fewer).
@@ -142,7 +196,11 @@ inconsistent pattern. Do not adjudicate in this skill.
   "risk": null,
   "tasteOnly": false,
   "advocate": "optional",
-  "defaultVerdict": null
+  "defaultVerdict": null,
+  "before": "shots/user-primary/04-cart.png",
+  "after": "shots/user-primary/04-cart-after.png",
+  "mockup": null,
+  "regressions": ["shots/user-primary/04-cart-iphone-se.png"]
 }
 ```
 
@@ -162,7 +220,11 @@ inconsistent pattern. Do not adjudicate in this skill.
   "risk": "A separate flow adds a step someone who already found the control would have to learn.",
   "tasteOnly": true,
   "advocate": "required",
-  "defaultVerdict": "defer-human"
+  "defaultVerdict": "defer-human",
+  "before": null,
+  "after": null,
+  "mockup": "shots/user-primary/settings-mockup.png",
+  "regressions": []
 }
 ```
 
