@@ -330,7 +330,18 @@ not write the finding and did not write the advocate's case.
 
 Output: append one line per verdict to `.autoqa/decisions.jsonl` (create the
 file if it is absent). Never rewrite earlier lines. The line shape is in
-[references/artifact-contract.md](./references/artifact-contract.md).
+[references/artifact-contract.md](./references/artifact-contract.md) and
+[references/decisions-schema.md](./references/decisions-schema.md).
+
+Check the line before appending. An invalid line is rejected and is not
+written. The same id can gain later lines. `npx autoqa decisions show <id>`
+prints that history. A person supersedes a verdict with
+`npx autoqa decisions override <id> <verdict> --reason "<reason>"`, which
+appends a line and is shown as final, or reopens it with
+`npx autoqa decisions reopen <id>`. Do not write `decided_by` `human:<name>`
+from the judge. When the same rejection reason is current on 3 or more
+decisions, `npx autoqa decisions list` suggests a `by-design.md` line. Do not
+edit that file unless a person asks.
 
 Each verdict is `accept`, `accept-modified`, `reject`, `defer-human`, or
 `needs-evidence`. At most one reviewer rebuttal and at most one

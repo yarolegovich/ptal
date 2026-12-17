@@ -44,7 +44,12 @@ export const ARTIFACTS = {
   decisions: DECISIONS_ARTIFACT,
 };
 
-/** Fields on one decisions.jsonl line. Schema validation belongs to the ledger writer. */
+/**
+ * Fields on one decisions.jsonl line. Schema validation belongs to the ledger
+ * writer in src/decisions.mjs. Optional `finding_id` and `action`
+ * (`override` or `reopen`) are not in this list, so a judge line stays these
+ * fields in this order.
+ */
 export const DECISION_FIELDS = [
   'id',
   'fingerprint',

@@ -8,7 +8,7 @@ Requires **Node.js >= 22**.
 
 | Command | Description |
 |---|---|
-| `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}` |
+| `autoqa init [--dir <path>] [--force]` | Scaffold `autoqa.config.mjs` and `.autoqa/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}`. Also creates an empty `.autoqa/decisions.jsonl`. An existing ledger is never overwritten. |
 | `autoqa discover [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>] [--depth N] [--max-pages N]` | Read the README, router definitions, and API schema, then breadth-first crawl from `/` using inspect. Writes `.autoqa/app-model.md` (screens, entities, roles, permissions, key states) and `<runDir>/app-model.md` when `--run-dir` is set. Sends GET only. Scaffolds `.autoqa/brand-rubric.md` when it is missing. |
 | `autoqa capture [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>] [--scenarios <path>] [--viewports <list>] [--themes light,dark] [--font-scales 1,1.25] [--states ready,empty,loading,error] [--depth N] [--max-pages N]` | Design sweep without QA testers. Crawls from `/`, or replays `open` and GET `click` steps from a scenario file. Covers viewports, light/dark, and font scales. Empty, loading, and error states use the fault presets `offline`, `slow`, and `html-502`. Sends GET only. Writes `shots/`, a deduplicated `design-review-shots/` bundle, and `nav-graph.json`. |
 | `autoqa scenarios [--config <path>] [--dir <path>] [--run-dir <path>] [--model <path>] [--force]` | Read the app model and write journeys, personas, and ranked scenarios. Includes at least one case where users interact: actors, ordered steps per actor, sync points, and the effect across users (A invites → B sees the invite). Ranked by risk, value, and coverage. Personas export `defaultSlots()` for `start`. Does not start a run. Edit the files before execution. Existing files stay unless they are the init scaffold or `--force` is set. |
@@ -24,6 +24,7 @@ Requires **Node.js >= 22**.
 | `autoqa graph [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate, then write `design-review-shots/nav-graph.json`. Edges are labelled with the transition action and its frequency. Entry points and dead ends are flagged. |
 | `autoqa design-review [--run-dir <path>] [--out <dir>] [--threshold 0.98] [--check] [--captures] [--file <path>]` | Review each screen and each graph edge. Writes `design-findings.json` (`tier` `tactical` or `radical`, each with `direction`) and a one-page `design-assessment.md`. Radical items go through the solution advocate. A taste-only dispute defaults to `defer-human`. `--check` validates an existing file against `nav-graph.json`. `--captures` requires a before/after pair on each tactical finding and a rendered mockup on each radical finding, then writes those paths. |
 | `autoqa finding add [--run-dir <dir>] [--slot <id>] [--json <object>]` | Append one candidate to `<runDir>/findings.jsonl`. Invalid findings are rejected and not written. Schema: `skills/autoqa/references/findings-schema.md`. |
+| `autoqa decisions list\|show\|override\|reopen\|export\|init` | Append-only `.autoqa/decisions.jsonl`. `show <id>` prints history. `override <id> <verdict> --reason <text>` appends a final human line. `reopen <id>` appends a reopen. `export` writes Markdown. `init` creates an empty ledger and does not overwrite one. A rejection reason current on 3 or more decisions is suggested as a `by-design.md` line. |
 | `autoqa verify [--run-dir <dir>] [--scenarios <file>] [--json]` | Check each scenario's screenshots in order against the expected state (content, data from other users, error states). Append candidate findings with screenshot evidence. Does not write the decision ledger. |
 | `autoqa timeline [--run-dir <path>] [--slot <id>] [--json]` | Merge driver actions, netlog, console errors, the server log, and faults into one time-ordered stream. Writes `<runDir>/timeline.jsonl`. `--slot` prints that slot; server lines that name no slot stay. |
 | `autoqa timeline analyze [--run-dir <path>] [--slot <id>] [--json]` | Append candidate findings for slow actions (more than 1s with no feedback), silent failures, retry storms, real backend errors (not injected), and surprising redirects. Status stays `candidate`. |
@@ -70,6 +71,21 @@ autoqa workflow mark <phase> <pending|in-progress|complete|skipped> --mode qa|de
 `design` runs understand → capture → findings → merge-filter → ledger-match → advocate → adjudicate → report.
 
 Pass the printed run directory to `autoqa start --run-dir`. A qa pass does not mark the design pass complete.
+
+### `autoqa decisions`
+
+```text
+autoqa decisions list [--ledger <path>] [--dir <path>] [--all] [--json]
+autoqa decisions show <id> [--ledger <path>] [--dir <path>] [--json]
+autoqa decisions override <id> <verdict> --reason <text> [--by <name>] [--rationale <text>]
+autoqa decisions reopen <id> [--reason <text>] [--by <name>]
+autoqa decisions export [--out <file>] [--ledger <path>] [--dir <path>]
+autoqa decisions init [--dir <path>]
+```
+
+The ledger is `.autoqa/decisions.jsonl` in the target repo. Each command appends a line or reads the file. Nothing rewrites an earlier line. `show` prints every line for that id, oldest first. The last line is the current verdict. `override` appends a `decided_by` `human:<name>` line and list/show mark it final. `reopen` appends a human reopen, which is not final, so a later judge line can continue the same id. `init` creates an empty file and leaves an existing ledger untouched, including when `autoqa init --force` rewrites the other scaffold files.
+
+`list` and `export` suggest a `by-design.md` line when the same rejection `reason` is the current verdict on 3 or more decisions. They do not write `by-design.md`. The fingerprint function is `computeFingerprint`. The same finding fields, including `direction`, produce the same fingerprint on a later run. Schema: `skills/autoqa/references/decisions-schema.md`.
 
 ### Per-slot driver commands (`<runDir>/slots/<slot>/drive`)
 

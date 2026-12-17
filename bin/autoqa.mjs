@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import { cmdBudget } from '../src/budget.mjs';
 import { cmdCapture } from '../src/capture.mjs';
+import { cmdDecisions } from '../src/decisions.mjs';
 import { cmdDiscover } from '../src/discover.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import { cmdFinding } from '../src/findings.mjs';
@@ -36,6 +37,7 @@ Usage:
 Commands:
   init [--dir <path>] [--force]
       Scaffold autoqa.config.mjs and .autoqa/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}.
+      Also creates an empty .autoqa/decisions.jsonl. An existing ledger is never overwritten.
 
   doctor [--config <path>]
       Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver
@@ -112,6 +114,18 @@ Commands:
       Append one candidate to <runDir>/findings.jsonl. Pass --json '<object>' or pipe
       the object on stdin. Invalid findings are rejected and not written. Free prose
       is rejected. Schema: skills/autoqa/references/findings-schema.md.
+
+  decisions list [--ledger <path>] [--dir <path>] [--all] [--json]
+  decisions show <id> [--ledger <path>] [--json]
+  decisions override <id> <verdict> --reason <text> [--by <name>] [--rationale <text>]
+  decisions reopen <id> [--reason <text>] [--by <name>]
+  decisions export [--out <file>] [--ledger <path>]
+  decisions init [--dir <path>]
+      Append-only .autoqa/decisions.jsonl in the target repo. show prints the full
+      history of an id. override appends a human line and is shown as final.
+      reopen appends a human reopen. init creates an empty ledger and does not
+      overwrite one. A rejection reason current on 3 or more decisions is suggested
+      as a by-design.md line. Invalid writes are rejected and not written.
 
   verify [--run-dir <dir>] [--scenarios <file>] [--json]
       Check each scenario's screenshots in order against the expected state
@@ -205,6 +219,9 @@ try {
       break;
     case 'finding':
       await cmdFinding(rest);
+      break;
+    case 'decisions':
+      await cmdDecisions(rest);
       break;
     case 'verify':
       await cmdVerify(rest);
