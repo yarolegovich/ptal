@@ -443,6 +443,8 @@ async function startDrivers(slots, {
         `# Drives the ${slot.id} browser (${origin}) and no other.`,
         `# Run with no arguments for command help. Screenshots go to ${shotsDir}.`,
         `# Record a candidate finding with: drive note --json '<object>'`,
+        `# Coordinate with other slots: sync signal <name> | sync wait <name> [--timeout <ms>]`,
+        `# Those events append to ${path.join(runDir, 'scenario.log')}.`,
         `exec ${shellQuote(process.execPath)} ${shellQuote(DRIVER_PATH)} send --port ${port} --token ${token} -- "$@"`,
         '',
       ].join('\n'),
@@ -693,6 +695,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
   const { stateFile, runId, runDir } = beginRun(config, args);
   const manifestPath = path.join(runDir, 'manifest.json');
   const faultsLogPath = path.join(runDir, 'faults.jsonl');
+  const scenarioLogPath = path.join(runDir, 'scenario.log');
   const faultMatchPath = path.join(runDir, 'fault-match.json');
   const faultControlLogPath = path.join(runDir, 'fault-control.log');
   const faultControlCfgPath = path.join(runDir, 'fault-control.json');
@@ -784,6 +787,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
           controlPort: config.proxy.controlPort,
           faultPreset,
           faultsLogPath,
+          scenarioLogPath,
           targetUrl,
           apiPrefixes: config.proxy.apiPrefixes,
           healthPaths: config.proxy.healthPaths,
@@ -906,6 +910,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
       `  Faults:   ${faultsActive ? `in-browser (${faultPreset}), including cross-origin APIs` : 'not applied (no fault-injected slots)'}`,
     );
     console.log(`  Control:  ${controlUrl}/_autoqa/faults`);
+    console.log(`  Sync log: ${scenarioLogPath}`);
     console.log(`  Manifest: ${manifestPath}`);
     console.log('\n  Isolated slots:');
     for (const s of manifest.slots) {
@@ -984,6 +989,7 @@ export async function cmdStart(args = [], hooks = {}) {
   const frontendLogPath = path.join(runDir, config.target.frontend?.logFile || 'frontend.log');
   const proxyLogPath = path.join(runDir, 'proxy.log');
   const faultsLogPath = path.join(runDir, 'faults.jsonl');
+  const scenarioLogPath = path.join(runDir, 'scenario.log');
   const manifestPath = path.join(runDir, 'manifest.json');
   fs.writeFileSync(faultsLogPath, '', 'utf8');
 
@@ -1094,6 +1100,7 @@ export async function cmdStart(args = [], hooks = {}) {
           controlPort,
           faultPreset,
           faultsLogPath,
+          scenarioLogPath,
           runId,
           apiPrefixes: config.proxy.apiPrefixes,
           healthPaths: config.proxy.healthPaths,
@@ -1201,6 +1208,7 @@ export async function cmdStart(args = [], hooks = {}) {
     if (backendUrl) console.log(`  Backend:  ${backendUrl}`);
     console.log(`  Frontend: ${config.target.frontend.mode} (${config.target.frontend.dir || config.target.frontend.url})`);
     console.log(`  Control:  ${controlUrl}/_autoqa/status`);
+    console.log(`  Sync log: ${scenarioLogPath}`);
     console.log(`  Manifest: ${manifestPath}`);
     console.log('\n  Isolated Slots:');
     for (const s of manifest.slots) {

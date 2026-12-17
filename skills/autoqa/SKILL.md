@@ -141,9 +141,13 @@ npx autoqa start --run-dir <runDir>
 ```
 
 Add `--config <path>` when the config is not `./autoqa.config.mjs`. Give each
-tester its own slot and only its own `drive` script. Wait until every tester
-has reported screenshots, `netlog` lines, and errors. The sub-skill then stops
-the harness; logs and screenshots stay on disk for the later phases. Mark
+tester its own slot and only its own `drive` script. When a scenario lists a
+sync point, the signaling slot runs `drive sync signal <name>` and each waiting
+slot runs `drive sync wait <name>` before it opens the screen that should show
+the other user's change. An invite uses `drive sync signal invited`. The control
+server appends both to `<runDir>/scenario.log`. Wait until every tester has
+reported screenshots, `netlog` lines, and errors. The sub-skill then stops the
+harness; logs and screenshots stay on disk for the later phases. Mark
 `complete`.
 
 ### verify

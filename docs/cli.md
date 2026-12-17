@@ -96,12 +96,16 @@ Pass the printed run directory to `autoqa start --run-dir`. A qa pass does not m
 | `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |
 | `eval <js>` / `where` | Evaluate JS in the page / print current URL and title |
 | `note --json <object>` | Append one candidate finding for this slot. `--json` is the object, or stdin when the flag has no value. Free prose is rejected. |
+| `sync signal <name>` | Publish `<name>` on the control server for the other slots. An invite uses `invited`. A second signal keeps the first slot. |
+| `sync wait <name> [--timeout <ms>]` | Block until `<name>` has been signaled, then continue. Returns immediately when it already was. Default timeout is 30000ms (maximum 120000). |
 
 `open`, `back`, `reload`, and any click that changes the URL silently re-run `inspect`, so `open /` followed by `fill @1` targets the current layer. A stale `@N` returns that refreshed list together with the error.
 
 `batch` accepts a JSON array of argv lists (`[["open","/"],["fill","@1","hi"]]`), command strings, `{cmd,args}` objects, or stdin (the same JSON, or one command per line). Add `--json` to print the step report as JSON. `double-click @3 --gap-ms 50` and `click-then @3 --after-ms 150 @2` issue the two clicks inside one command so the gap stays under a CLI round trip.
 
 Screenshots are written to `<runDir>/shots/<slot>/`.
+
+`sync signal` and `sync wait` let parallel slots coordinate on the control server without the orchestrator relaying a message. The waiting slot blocks, then opens the screen that should show the other user's change (A signals `invited`, B waits, then B opens the inbox). Each signal and wait appends one JSON line to the shared `<runDir>/scenario.log`.
 
 ### Viewport presets
 

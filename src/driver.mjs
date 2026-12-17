@@ -57,6 +57,10 @@
  *   where                              current URL and title
  *   note --json <object>               append one candidate finding (stdin when --json has no value).
  *                                      Free prose is rejected. See findings.jsonl schema.
+ *   sync signal <name>                 publish <name> on the control server (an invite uses invited)
+ *   sync wait <name> [--timeout <ms>]  block until <name> is signaled (default 30000, max 120000).
+ *                                      Returns immediately when the signal is already recorded.
+ *                                      Both append a JSON line to <runDir>/scenario.log.
  *   batch [json] [--json]              run commands in one round trip (JSON argv, or stdin JSON/lines)
  *
  * @N refs refresh after open/back/reload and any click that changes the URL.
@@ -73,6 +77,7 @@ import { assertScreenshotAllowed } from './budget.mjs';
 import { FindingValidationError, appendFinding, parseFindingJson } from './findings.mjs';
 import { createNavigationTracker } from './graph.mjs';
 import { isProxyApiPath } from './proxy.mjs';
+import { parseSyncTimeout } from './sync.mjs';
 import { appendSlotTrace } from './timeline.mjs';
 
 const NON_API_RESOURCE_TYPES = new Set([
@@ -2133,6 +2138,55 @@ export async function startDriverServer(args, options = {}) {
         if (err && typeof err === 'object') err.expose = true;
         throw err;
       }
+    },
+
+    async sync({ words, flags }) {
+      const fail = (message) => {
+        const err = new Error(message);
+        err.expose = true;
+        throw err;
+      };
+      if (!controlUrl) fail('drive sync requires the driver to be started with --control-url');
+      const sub = words[0];
+      const name = words[1];
+      if (words.length > 2 || (sub !== 'signal' && sub !== 'wait') || !name) {
+        fail('sync requires "signal <name>" or "wait <name> [--timeout <ms>]"');
+      }
+      const unexpected = Object.keys(flags).filter((key) => !(sub === 'wait' && key === 'timeout'));
+      if (unexpected.length) fail(`sync ${sub} does not take --${unexpected[0]}`);
+      let timeoutMs = 0;
+      if (sub === 'wait') {
+        try {
+          timeoutMs = parseSyncTimeout(flags.timeout);
+        } catch (err) {
+          fail(err.message);
+        }
+      }
+      const base = String(controlUrl).replace(/\/+$/, '');
+      let response;
+      try {
+        response = await fetch(`${base}/_autoqa/sync/${sub}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sub === 'wait' ? { slot, name, timeoutMs } : { slot, name }),
+          signal: AbortSignal.timeout(sub === 'wait' ? timeoutMs + 5_000 : 5_000),
+        });
+      } catch (err) {
+        fail(`sync ${sub} failed: ${err?.cause?.code || err.message}`);
+      }
+      let payload = {};
+      try {
+        payload = await response.json();
+      } catch {
+        payload = {};
+      }
+      if (!response.ok || payload.ok === false) {
+        fail(payload.error || `sync ${sub} failed (${response.status})`);
+      }
+      if (sub === 'signal') {
+        return payload.already ? `${name} already signaled by ${payload.signaledBy}` : `signaled ${name}`;
+      }
+      return `${name} signaled by ${payload.signaledBy} (waited ${payload.waitedMs}ms)`;
     },
 
     async batch(cmd) {

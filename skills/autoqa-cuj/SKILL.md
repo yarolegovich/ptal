@@ -110,6 +110,11 @@ For **every** subagent brief:
      error previews and `[injected:<reason>]` tags from `X-AutoQA-Fault`).
    - Use `errors --all` at the end of the session (non-draining) to capture the
      complete console/page/network error ledger.
+   - At a sync point, the slot that acts runs `sync signal <name>` (an invite
+     signals `invited`). Each slot that observes runs `sync wait <name>` and
+     only then opens the screen that should show the other user's change.
+     The control server appends both to `<runDir>/scenario.log`. Do not ask
+     the orchestrator to relay the signal.
 4. Record each finding with `drive note --json '<object>'` using the
    [findings schema](../autoqa/references/findings-schema.md). Do not write
    free-prose notes. `drive note` appends one candidate to
