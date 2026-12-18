@@ -1,7 +1,7 @@
 /**
  * Structured findings schema for `<runDir>/findings.jsonl`.
  *
- * Testers append candidates with `drive note --json` or `ptal finding add`.
+ * Testers append candidates with `drive note --json` or `ptal findings add`.
  * Merge, ledger match, the advocate, and adjudication update these records
  * later. This module checks the line shape and rejects invalid candidates
  * before they are written. Clustering and the filter gate live in
@@ -66,7 +66,7 @@ const LIST_MAX = 20;
 const FINDING_HELP = `ptal finding — append a candidate to the run's findings.jsonl
 
 Usage:
-  ptal finding add [--run-dir <dir>] [--slot <id>] [--json <object>]
+  ptal findings add [--run-dir <dir>] [--slot <id>] [--json <object>]
 
 Appends one candidate finding. Pass --json '<object>' or pipe the object on
 stdin. The run directory is --run-dir, or <workDir>/current from ptal.config.mjs.
@@ -695,5 +695,5 @@ export async function cmdFinding(args = []) {
     await addFromCli(rest);
     return;
   }
-  throw new Error(`unknown finding command "${sub}". Try: ptal finding --help`);
+  throw new Error(`unknown findings command "${sub}". Expected: add`);
 }

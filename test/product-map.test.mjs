@@ -298,14 +298,8 @@ test('the example shop map lists planted features, loops, and linked decisions',
     const linked = await page.locator('#detail-decisions [data-decision]').evaluateAll((els) => els.map((el) => el.getAttribute('data-decision')));
     assert.ok(linked.includes('D-0001'), linked.join(','));
 
-    fs.writeFileSync(written.jsonPath, '{');
-    for (const question of seeded) {
-      const answered = runCli(['product-map', 'answer', '--dir', dir, '--question', question.question]);
-      assert.equal(answered.status, 0, answered.stderr);
-      assert.equal(answered.stdout.trim(), question.answer);
-    }
-
     const current = readDecisions(ledger).find((entry) => entry.id === 'D-0001');
+    const beforeAppend = fs.readFileSync(written.jsonPath, 'utf8');
     appendDecision(ledger, {
       ...current,
       verdict: 'defer-human',
@@ -315,6 +309,11 @@ test('the example shop map lists planted features, loops, and linked decisions',
       action: 'override',
       date: '2026-12-17',
     }, { writer: 'human' });
+    // Appending a decision must NOT auto-refresh the mind map.
+    assert.equal(fs.readFileSync(written.jsonPath, 'utf8'), beforeAppend);
+
+    const rebuilt = runCli(['mind-map', '--dir', dir]);
+    assert.equal(rebuilt.status, 0, rebuilt.stderr);
     const refreshed = JSON.parse(fs.readFileSync(written.jsonPath, 'utf8'));
     const again = refreshed.nodes.filter((node) => node.decisionId === 'D-0001');
     assert.equal(again.length, 1);
@@ -328,17 +327,17 @@ test('the example shop map lists planted features, loops, and linked decisions',
   }
 });
 
-test('product-map help is on the CLI and the summary command prints the prose', async () => {
-  const help = runCli(['product-map', '--help']);
+test('mind-map help is on the CLI and is on-demand only', async () => {
+  const help = runCli(['mind-map', '--help']);
   assert.equal(help.status, 0, help.stderr);
   assert.match(help.stdout, /product-summary.md/);
-  assert.match(help.stdout, /offline/);
-  assert.match(runCli(['help']).stdout, /product-map/);
+  assert.match(help.stdout, /on-demand/i);
+  assert.match(runCli(['help']).stdout, /mind-map/);
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(pkg.exports['./product-map'], './src/product-map.mjs');
   const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
   assert.match(skill, /product-summary\.md/);
-  assert.match(skill, /npx ptal product-map --run-dir <runDir>/);
+  assert.match(skill, /npx ptal mind-map/);
   const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
-  assert.match(cli, /ptal product-map/);
+  assert.match(cli, /ptal mind-map/);
 });

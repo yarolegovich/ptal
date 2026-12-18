@@ -19,7 +19,7 @@
         <a data-nav="advocate.html" href="advocate.html">Advocate</a>
         <a data-nav="decisions.html" href="decisions.html">Decisions</a>
         <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="cli.md">CLI</a>
+        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
       </nav>
     </div>
   </header>
@@ -36,11 +36,11 @@
     <div class="flow">
       <article class="flow-step"><div>
         <h3>Understand</h3>
-        <p><code>ptal discover</code> crawls read-only and writes <code>app-model.md</code>. GET only — never writes.</p>
+        <p>The agent reads the repo (README, router, API schema) and writes <code>app-model.md</code>.</p>
       </div></article>
       <article class="flow-step"><div>
         <h3>Plan</h3>
-        <p><code>ptal scenarios</code> ranks journeys and always includes one multi-actor interaction with sync points.</p>
+        <p>The agent ranks journeys in <code>scenarios.md</code>, including a multi-actor interaction with sync points.</p>
       </div></article>
       <article class="flow-step"><div>
         <h3>Execute</h3>
@@ -70,7 +70,7 @@
       </table>
     </div>
     <p>Full walkthrough (tree, design-review shots, sample images):
-      <a href="artifacts.md">artifacts.md</a>. The decisions ledger and product
+      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/artifacts.md">artifacts.md</a>. The decisions ledger and product
       mind map sit beside the run under <code>.ptal/</code>. Resume with
       <code>npx ptal workflow status --mode qa</code> and
       <code>npx ptal workflow next --mode qa</code>.</p>

@@ -2,7 +2,7 @@
   "name": "ptal",
   "displayName": "PTAL",
   "version": "0.1.0",
-  "description": "Claude Code plugin bundling the PTAL router skill plus the CUJ and design-review sub-skills for multi-user QA and principal design review.",
+  "description": "Skill-driven PTAL plugin bundling the /ptal router (qa, design, redesign, mind-map) plus dedicated role skills for CUJ testing, screenshot verification, design review, solution advocacy, adjudication, and on-demand mind-map generation.",
   "author": {
     "name": "ptal contributors",
     "url": "https://github.com/yarolegovich/ptal"

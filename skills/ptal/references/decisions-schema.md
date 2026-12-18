@@ -8,8 +8,8 @@ field. The file is left unchanged.
 Lines are append-only. Do not edit, delete, or reorder earlier lines. The same
 `id` may appear again. The last line for an id is current. `ptal decisions show <id>`
 prints the full history. A product map should link the id (`D-0042`), not a
-line number. `ptal product-map` writes that link into `.ptal/product-map.json`.
-See [product-map.md](./product-map.md).
+line number. `ptal mind-map` writes that link into `.ptal/product-map.json`.
+See [ptal-mind-map](../../ptal-mind-map/SKILL.md).
 
 `computeFingerprint` in `src/decisions.mjs` is the deterministic fingerprint.
 Pass a finding, a review item, or a fingerprint object. The same `kind`,
@@ -44,7 +44,7 @@ fingerprint. Later rounds use that to see an opposite proposal.
 `cheaper-alternative`, `concede`, or null.
 
 `decided_by` `judge` is the judge subagent. `filter` is a lightweight reject
-from `ptal findings merge`. Those lines use a filter `reason` (`by-design`,
+from triage filtering. Those lines use a filter `reason` (`by-design`,
 `graceful-fault`, `nitpick`, `edge-case`, `no-evidence`) and store that same
 code in `advocate_position`. The decisions CLI writes `human:<name>`. An agent
 write cannot set `human:` and cannot supersede a settled line. A current human line is final unless its `action` is `reopen`.
@@ -134,7 +134,7 @@ current human line final.
 
 ## Filter reject
 
-`ptal findings merge` appends this shape. `advocate_position` repeats `reason`.
+Triage filtering appends this shape. `advocate_position` repeats `reason`.
 The line is settled, and it is not a human final line.
 
 ```json

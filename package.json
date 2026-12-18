@@ -19,32 +19,23 @@
   "exports": {
     ".": "./src/harness.mjs",
     "./config": "./src/config.mjs",
+    "./constants": "./src/constants.mjs",
     "./proxy": "./src/proxy.mjs",
     "./driver": "./src/driver.mjs",
     "./dedup": "./src/dedup.mjs",
-    "./discover": "./src/discover.mjs",
     "./capture": "./src/capture.mjs",
-    "./scenarios": "./src/scenarios.mjs",
-    "./workflow": "./src/workflow.mjs",
     "./graph": "./src/graph.mjs",
     "./budget": "./src/budget.mjs",
     "./report": "./src/report.mjs",
     "./findings": "./src/findings.mjs",
-    "./findings-merge": "./src/findings-merge.mjs",
     "./decisions": "./src/decisions.mjs",
     "./product-map": "./src/product-map.mjs",
-    "./advocate": "./src/advocate.mjs",
-    "./adjudicate": "./src/adjudicate.mjs",
-    "./ledger-match": "./src/ledger-match.mjs",
-    "./pushback-eval": "./src/pushback-eval.mjs",
     "./findings-report": "./src/findings-report.mjs",
     "./design-review": "./src/design-review.mjs",
-    "./verify": "./src/verify.mjs",
     "./timeline": "./src/timeline.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
-    "pushback-eval": "node ./bin/ptal.mjs pushback-eval"
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "playwright": "^1.52.0"

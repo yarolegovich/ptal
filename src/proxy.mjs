@@ -601,11 +601,12 @@ export function buildInjectedHtml(rawHtml, { slot, origin, runId = '', bootstrap
     runId,
   };
   const storageEntries = resolveBootstrapStorage(bootstrapStorage, slot, origin, runId);
-  const snippet = `<script>(function(){try{var rk='ptal.runId',rid=${JSON.stringify(
+  const safeJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
+  const snippet = `<script>(function(){try{var rk='ptal.runId',rid=${safeJson(
     runId,
-  )};if(rid&&window.localStorage.getItem(rk)!==rid){window.localStorage.clear();window.localStorage.setItem(rk,rid);}var seed=${JSON.stringify(
+  )};if(rid&&window.localStorage.getItem(rk)!==rid){window.localStorage.clear();window.localStorage.setItem(rk,rid);}var seed=${safeJson(
     storageEntries,
-  )};Object.keys(seed).forEach(function(k){if(!window.localStorage.getItem(k)){window.localStorage.setItem(k,seed[k]);}});window.__PTAL_SLOT__=${JSON.stringify(
+  )};Object.keys(seed).forEach(function(k){if(!window.localStorage.getItem(k)){window.localStorage.setItem(k,seed[k]);}});window.__PTAL_SLOT__=${safeJson(
     meta,
   )};}catch(e){}})();</script>`;
 

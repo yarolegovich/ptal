@@ -104,6 +104,6 @@ The proxy sets `Host` to the API host and forwards the browser's `Origin` (the s
 
 `start` prints a run directory, `manifest.json`, the control URL `http://127.0.0.1:8100/_ptal/status`, and one `drive` script per slot at `<runDir>/slots/<slot>/drive`. The slot pages load Vite over HTTP through the proxy. The proxy does not upgrade WebSocket connections, so reload the slot page to see source edits.
 
-To attach to servers you already started, delete both `cmd` lines. Doctor then requires `http://127.0.0.1:5173/` and `http://127.0.0.1:8080/healthz` to be up. A runnable local sample in this repo is [examples/basic-web/ptal.config.mjs](../examples/basic-web/ptal.config.mjs). [examples/catalog](../examples/catalog/) is the app `ptal discover` crawls.
+To attach to servers you already started, delete both `cmd` lines. Doctor then requires `http://127.0.0.1:5173/` and `http://127.0.0.1:8080/healthz` to be up. A runnable local sample in this repo is [examples/basic-web/ptal.config.mjs](../examples/basic-web/ptal.config.mjs). [examples/catalog](../examples/catalog/) is a multi-page sample app.
 
 <a id="review-rounds"></a>

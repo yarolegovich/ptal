@@ -11,118 +11,35 @@ export const BRAND_EXPANSION = 'Please Take Agentic Look';
 export const CLI_NAME = 'ptal';
 
 export const DEFAULT_CONFIG_FILE = 'ptal.config.mjs';
-/** Pre-rename config filename. Still loaded with a deprecation warning. */
-export const LEGACY_CONFIG_FILE = 'autoqa.config.mjs';
-
 export const DOCS_DIR = '.ptal';
-/** Pre-rename docs/ledger directory. Still read with a deprecation warning. */
-export const LEGACY_DOCS_DIR = '.autoqa';
-
 export const CONTROL_API_PREFIX = '/_ptal';
-/** Pre-rename control API prefix. Proxy still accepts it. */
-export const LEGACY_CONTROL_API_PREFIX = '/_autoqa';
 
-const warnedLegacy = new Set();
-
-/** Emit each legacy-compat warning at most once per process. */
-export function warnLegacy(key, message) {
-  if (warnedLegacy.has(key)) return;
-  warnedLegacy.add(key);
-  console.warn(`[ptal] deprecation: ${message}`);
-}
-
-/** Test helper: clear the once-per-process deprecation gate. */
-export function resetLegacyWarnings() {
-  warnedLegacy.clear();
-}
-
-/**
- * Prefer PTAL_* env vars; fall back to AUTOQA_* with a warning.
- * Returns undefined when neither is set (or both are empty).
- */
-export function envWithLegacyFallback(primaryKey, legacyKey) {
-  const primary = process.env[primaryKey];
-  if (primary != null && String(primary) !== '') return primary;
-  const legacy = process.env[legacyKey];
-  if (legacy != null && String(legacy) !== '') {
-    warnLegacy(
-      `env:${legacyKey}`,
-      `${legacyKey} is deprecated; use ${primaryKey} instead.`,
-    );
-    return legacy;
-  }
-  return undefined;
-}
-
-/**
- * Resolve the project config path. When `configPath` is omitted (or points at
- * the default name and that file is missing), fall back to the legacy
- * `autoqa.config.mjs` name with a deprecation warning.
- */
+/** Resolve the project config path (defaults to `ptal.config.mjs` under `cwd`). */
 export function resolveConfigPath(configPath, cwd = process.cwd()) {
-  if (configPath) {
-    const resolved = path.resolve(cwd, configPath);
-    if (
-      fs.existsSync(resolved) ||
-      path.basename(resolved) !== DEFAULT_CONFIG_FILE
-    ) {
-      return resolved;
-    }
-    const legacy = path.join(path.dirname(resolved), LEGACY_CONFIG_FILE);
-    if (fs.existsSync(legacy)) {
-      warnLegacy(
-        'config-file',
-        `${LEGACY_CONFIG_FILE} is deprecated; rename it to ${DEFAULT_CONFIG_FILE}.`,
-      );
-      return legacy;
-    }
-    return resolved;
-  }
+  return configPath ? path.resolve(cwd, configPath) : path.resolve(cwd, DEFAULT_CONFIG_FILE);
+}
 
+/** Return the resolved config path when explicitly provided or present on disk, else `null`. */
+export function resolveOptionalConfigPath(configPath, cwd = process.cwd()) {
+  if (configPath) return path.resolve(cwd, configPath);
   const preferred = path.resolve(cwd, DEFAULT_CONFIG_FILE);
-  if (fs.existsSync(preferred)) return preferred;
-  const legacy = path.resolve(cwd, LEGACY_CONFIG_FILE);
-  if (fs.existsSync(legacy)) {
-    warnLegacy(
-      'config-file',
-      `${LEGACY_CONFIG_FILE} is deprecated; rename it to ${DEFAULT_CONFIG_FILE}.`,
-    );
-    return legacy;
-  }
-  return preferred;
+  return fs.existsSync(preferred) ? preferred : null;
 }
 
-/**
- * Prefer `.ptal/` when present (or when nothing exists yet for new writes).
- * Fall back to `.autoqa/` with a deprecation warning.
- */
+/** Return the `.ptal/` directory under `baseDir`. */
 export function resolveDocsDir(baseDir) {
-  const root = path.resolve(baseDir);
-  const preferred = path.join(root, DOCS_DIR);
-  if (fs.existsSync(preferred)) return preferred;
-  const legacy = path.join(root, LEGACY_DOCS_DIR);
-  if (fs.existsSync(legacy)) {
-    warnLegacy(
-      'docs-dir',
-      `${LEGACY_DOCS_DIR}/ is deprecated; migrate files to ${DOCS_DIR}/.`,
-    );
-    return legacy;
-  }
-  return preferred;
+  return path.join(path.resolve(baseDir), DOCS_DIR);
 }
 
-/** Join under the resolved docs directory (`.ptal` or legacy `.autoqa`). */
+/** Join under `.ptal/`. */
 export function docsPath(baseDir, ...parts) {
   return path.join(resolveDocsDir(baseDir), ...parts);
 }
 
-/** True when a path is under the PTAL or legacy control API prefix. */
+/** True when a path is under the PTAL control API prefix. */
 export function isControlApiPath(urlPath, suffix) {
   const clean = suffix.startsWith('/') ? suffix : `/${suffix}`;
-  return (
-    urlPath === `${CONTROL_API_PREFIX}${clean}` ||
-    urlPath === `${LEGACY_CONTROL_API_PREFIX}${clean}`
-  );
+  return urlPath === `${CONTROL_API_PREFIX}${clean}`;
 }
 
 export const DEFAULT_SLOTS = [
@@ -359,22 +276,13 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
   const slug = sanitizeName(name);
   const workDir = raw.workDir
     ? path.resolve(baseDir, raw.workDir)
-    : envWithLegacyFallback('PTAL_WORK_DIR', 'AUTOQA_WORK_DIR') ||
-      path.join(os.tmpdir(), `ptal-${slug}`);
+    : process.env.PTAL_WORK_DIR || path.join(os.tmpdir(), `ptal-${slug}`);
 
   const target = normalizeTarget(raw.target || {}, baseDir);
 
   const proxy = {
-    controlPort: Number(
-      raw.proxy?.controlPort ||
-        envWithLegacyFallback('PTAL_CONTROL_PORT', 'AUTOQA_CONTROL_PORT') ||
-        8100,
-    ),
-    driverBasePort: Number(
-      raw.proxy?.driverBasePort ||
-        envWithLegacyFallback('PTAL_DRIVER_BASE_PORT', 'AUTOQA_DRIVER_BASE_PORT') ||
-        9701,
-    ),
+    controlPort: Number(raw.proxy?.controlPort || process.env.PTAL_CONTROL_PORT || 8100),
+    driverBasePort: Number(raw.proxy?.driverBasePort || process.env.PTAL_DRIVER_BASE_PORT || 9701),
     apiPrefixes: Array.isArray(raw.proxy?.apiPrefixes)
       ? raw.proxy.apiPrefixes
       : DEFAULT_PROXY_CONFIG.apiPrefixes,

@@ -17,7 +17,7 @@ import { loadConfig } from './config.mjs';
 import { appendDecisions, normalizeDecision } from './decisions.mjs';
 import { reportMode, writeFindingsReport } from './findings-report.mjs';
 import { FINGERPRINT_FIELDS, fingerprintKey, normalizeFingerprint } from './findings.mjs';
-import { DECISION_FIELDS, DECISIONS_ARTIFACT } from './workflow.mjs';
+import { DECISION_FIELDS, DECISIONS_ARTIFACT } from './constants.mjs';
 
 export { fingerprintKey };
 export const FINGERPRINT_KEYS = FINGERPRINT_FIELDS;
@@ -689,6 +689,7 @@ export async function cmdReport(args = []) {
   --run-dir <path>      run directory (default: the current run)
   --ledger <path>       decisions.jsonl (default: <config>/${DECISIONS_ARTIFACT.file})
   --findings            write report.md and report.html from findings.jsonl
+  --design              write design-review.html from design-findings.json
   --review              judge the run against .ptal/review.json
   --expect-no-new       with --review, fail if this run decides anything new
 
@@ -698,6 +699,13 @@ contested badge and drill-down) plus report.md. It does not append ledger
 lines. --review, and --expect-no-new without --findings, keep the example judge.
 `);
     return { ok: true };
+  }
+
+  if (hasFlag(args, '--design')) {
+    const { cmdDesignReview } = await import('./harness.mjs');
+    const passthrough = args.filter((arg) => arg !== '--design');
+    const hasCheckOrCaptures = hasFlag(passthrough, '--check') || hasFlag(passthrough, '--captures');
+    return await cmdDesignReview(hasCheckOrCaptures ? passthrough : ['--html', ...passthrough]);
   }
 
   const config = await loadConfig(getArg(args, '--config', '') || undefined);

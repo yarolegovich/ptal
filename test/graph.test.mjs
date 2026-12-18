@@ -297,11 +297,11 @@ test('the example run produces a connected graph and flags dead ends', () => {
   }
 });
 
-test('ptal graph writes that connected example and lists its dead ends', () => {
+test('ptal capture --from-shots writes that connected example and lists its dead ends without creating product-map', () => {
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-graph-cli-'));
   try {
     writeExampleRun(runDir);
-    const result = spawnSync(process.execPath, [cli, 'graph', '--run-dir', runDir], {
+    const result = spawnSync(process.execPath, [cli, 'capture', '--from-shots', '--run-dir', runDir], {
       cwd: repoRoot,
       encoding: 'utf8',
     });
@@ -317,6 +317,7 @@ test('ptal graph writes that connected example and lists its dead ends', () => {
     assert.equal(graph.connected, true);
     assert.equal(graph.deadEnds.length, 3);
     assert.equal(graph.nodeCount, 5);
+    assert.equal(fs.existsSync(path.join(runDir, '.ptal', 'product-map.json')), false);
   } finally {
     fs.rmSync(runDir, { recursive: true, force: true });
   }
@@ -452,7 +453,7 @@ test('an empty run is not a connected graph', () => {
   }
 });
 
-test('help lists ptal graph', () => {
+test('help lists capture --from-shots for nav-graph.json', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
   assert.equal(pkg.exports['./graph'], './src/graph.mjs');
 
@@ -461,6 +462,6 @@ test('help lists ptal graph', () => {
     encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /graph \[--run-dir <path>\]/);
+  assert.match(result.stdout, /capture \[--from-shots\]/);
   assert.match(result.stdout, /nav-graph\.json/);
 });

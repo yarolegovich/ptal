@@ -22,9 +22,9 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { docsPath, envWithLegacyFallback } from './config.mjs';
+import { docsPath } from './config.mjs';
 import { FindingValidationError, fingerprintKey, normalizeFingerprint } from './findings.mjs';
-import { DECISION_FIELDS, FILTER_ACTOR, FILTER_REASONS, VERDICTS } from './workflow.mjs';
+import { DECISION_FIELDS, FILTER_ACTOR, FILTER_REASONS, VERDICTS } from './constants.mjs';
 
 export { fingerprintKey };
 
@@ -46,26 +46,6 @@ export const DECISION_ACTIONS = ['decide', 'override', 'reopen'];
 const POSITION_VALUES = [...ADVOCATE_POSITIONS, ...FILTER_REASONS];
 
 export const OPTIONAL_DECISION_FIELDS = ['finding_id', 'action'];
-
-const decisionAppendListeners = [];
-
-/**
- * Derived views (the product map) register here. Listeners run after a
- * successful append and must not append to the ledger themselves.
- */
-export function onDecisionsAppended(listener) {
-  if (typeof listener === 'function') decisionAppendListeners.push(listener);
-}
-
-function notifyDecisionsAppended(ledgerFile) {
-  for (const listener of decisionAppendListeners) {
-    try {
-      listener(ledgerFile);
-    } catch {
-      // A view of the ledger must not roll back a line that was already appended.
-    }
-  }
-}
 
 /** A rejection reason current on this many decisions is a by-design suggestion. */
 export const BY_DESIGN_REPEAT = 3;
@@ -341,7 +321,6 @@ export function normalizeDecision(input) {
 
 export function decisionsFile(root) {
   if (!root || typeof root !== 'string') throw new Error('project directory is required');
-  // Prefer `.ptal/`; fall back to legacy `.autoqa/` when that is all that exists.
   return docsPath(root, 'decisions.jsonl');
 }
 
@@ -576,7 +555,6 @@ export function appendDecisions(ledgerFile, inputs, { writer = 'agent' } = {}) {
     fs.appendFileSync(file, `${appended.map((entry) => JSON.stringify(entry)).join('\n')}\n`);
     return appended;
   });
-  notifyDecisionsAppended(file);
   return written;
 }
 
@@ -649,7 +627,7 @@ function resolveLedger(flags) {
 function humanActor(name) {
   const raw = String(
     name ||
-      envWithLegacyFallback('PTAL_ACTOR', 'AUTOQA_ACTOR') ||
+      process.env.PTAL_ACTOR ||
       process.env.USER ||
       process.env.LOGNAME ||
       'user',

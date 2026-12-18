@@ -27,9 +27,9 @@ import {
   DIRECT_MODE_PRODUCTION_WARNING,
   directModeAdvisory,
   docsPath,
-  envWithLegacyFallback,
   loadConfig,
   materializeStorageState,
+  resolveOptionalConfigPath,
   resolveSeedFn,
 } from './config.mjs';
 import { curateScreenshots } from './dedup.mjs';
@@ -40,12 +40,35 @@ import {
   assertDesignFindings,
   readDesignJson,
   readShotSidecars,
-  writeDesignReview,
 } from './design-review.mjs';
 import { scaffoldLedger } from './decisions.mjs';
-import { BRAND_RUBRIC_TEMPLATE } from './discover.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
 import { NAV_GRAPH_FILENAME, buildNavGraph } from './graph.mjs';
+
+const BRAND_RUBRIC_TEMPLATE = `# Brand rubric
+
+Scaffold for design and redesign reviews. Replace the placeholders with this product's voice, palette, and type.
+
+## Voice
+
+- Describe the product voice. Example: calm, specific, and short.
+
+## Palette
+
+- Name the background, text, and accent colors.
+
+## Typography
+
+- Name the typefaces and the sizes for title, body, and labels.
+
+## Do
+
+- Write the rules the product should keep.
+
+## Don't
+
+- Write the patterns the product should avoid.
+`;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DRIVER_PATH = path.join(__dirname, 'driver.mjs');
@@ -1335,13 +1358,13 @@ export async function cmdStatus(args = []) {
 }
 
 export async function cmdFaults(args = []) {
-  let controlUrl = envWithLegacyFallback('PTAL_CONTROL_URL', 'AUTOQA_CONTROL_URL') || '';
+  let controlUrl = process.env.PTAL_CONTROL_URL || '';
   let loaded = null;
   try {
     loaded = await resolveStateFile(args);
   } catch {
     if (!controlUrl) {
-      controlUrl = `http://127.0.0.1:${envWithLegacyFallback('PTAL_CONTROL_PORT', 'AUTOQA_CONTROL_PORT') || 8100}`;
+      controlUrl = `http://127.0.0.1:${process.env.PTAL_CONTROL_PORT || 8100}`;
     }
   }
   if (loaded) {
@@ -1366,7 +1389,7 @@ export async function cmdFaults(args = []) {
     }
   }
   if (!controlUrl) {
-    controlUrl = `http://127.0.0.1:${envWithLegacyFallback('PTAL_CONTROL_PORT', 'AUTOQA_CONTROL_PORT') || 8100}`;
+    controlUrl = `http://127.0.0.1:${process.env.PTAL_CONTROL_PORT || 8100}`;
   }
 
   // Filter out --config <val> from positional fault args.
@@ -1527,7 +1550,6 @@ export async function cmdGraph(args = []) {
   console.log(`  Entries:    ${graph.entryPoints.join(', ') || '(none)'}`);
   console.log(`  Dead ends:  ${graph.deadEnds.join(', ') || '(none)'}`);
   console.log(`  Graph:      ${graph.graphPath}`);
-  if (graph.productMapPath) console.log(`  Product map: ${graph.productMapPath}`);
 }
 
 async function resolveDesignLedger(args) {
@@ -1538,8 +1560,8 @@ async function resolveDesignLedger(args) {
     return file;
   }
   const configArg = getArg(args, '--config', '');
-  const configPath = configArg ? path.resolve(configArg) : path.resolve(DEFAULT_CONFIG_FILE);
-  if (!fs.existsSync(configPath)) return null;
+  const configPath = resolveOptionalConfigPath(configArg || undefined);
+  if (!configPath) return null;
   const config = await loadConfig(configArg || undefined);
   const candidate = docsPath(config.baseDir, 'decisions.jsonl');
   return fs.existsSync(candidate) ? candidate : null;
@@ -1573,21 +1595,24 @@ async function writeDesignReviewPage(args, runDir, outDir) {
 }
 
 export async function cmdDesignReview(args = []) {
-  const { runDir, threshold } = await resolveRunDir(args);
+  const { runDir } = await resolveRunDir(args);
   const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
   const wantHtml = hasFlag(args, '--html');
+  const wantCheck = hasFlag(args, '--check');
+  const wantCaptures = hasFlag(args, '--captures');
   const graphPath = path.join(outDir, NAV_GRAPH_FILENAME);
-  if (hasFlag(args, '--check') || hasFlag(args, '--captures')) {
+
+  if (wantCheck || wantCaptures) {
     const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
     if (!fs.existsSync(findingsPath)) throw new Error(`design findings not found: ${findingsPath}`);
     if (!fs.existsSync(graphPath)) {
-      throw new Error(`navigation graph not found: ${graphPath}. Run ptal graph first.`);
+      throw new Error(`navigation graph not found: ${graphPath}. Run ptal capture --from-shots first.`);
     }
     const doc = readDesignJson(findingsPath, 'design findings');
     const graph = readDesignJson(graphPath, 'navigation graph');
     graph.outputDir = outDir;
     assertDesignFindings(doc, graph);
-    if (hasFlag(args, '--captures')) {
+    if (wantCaptures) {
       const next = applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir });
       fs.writeFileSync(findingsPath, `${JSON.stringify(next, null, 2)}\n`);
       const tactical = next.findings.filter((finding) => finding.tier === 'tactical').length;
@@ -1607,18 +1632,7 @@ export async function cmdDesignReview(args = []) {
     return;
   }
 
-  const graph = fs.existsSync(graphPath)
-    ? readDesignJson(graphPath, 'navigation graph')
-    : buildNavGraph({ inputDir: runDir, outputDir: outDir, threshold });
-  graph.outputDir = outDir;
-  const written = writeDesignReview(graph, { outputDir: outDir });
-  const tactical = written.doc.findings.filter((finding) => finding.tier === 'tactical').length;
-  const radical = written.doc.findings.filter((finding) => finding.tier === 'radical').length;
-  console.log('[ptal] design review written');
-  console.log(`  Tactical:    ${tactical}`);
-  console.log(`  Radical:     ${radical}`);
-  console.log(`  Findings:    ${written.findingsPath}`);
-  console.log(`  Assessment:  ${written.assessmentPath}`);
+  throw new Error('ptal report --design requires --check, --captures, or renders HTML when neither is passed');
 }
 
 export async function cmdStop(args = []) {

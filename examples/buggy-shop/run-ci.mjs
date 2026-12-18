@@ -112,8 +112,8 @@ async function pipeline({ expectNoNew }) {
     console.log('\n=== drive iphone-se ===\n');
     for (const step of seSteps) await drive(slots.get('iphone-se').driveScript, step);
 
-    console.log('\n=== ptal dedup ===\n');
-    await ptal(['dedup', '--config', configPath]);
+    console.log('\n=== ptal capture --from-shots ===\n');
+    await ptal(['capture', '--from-shots', '--config', configPath]);
 
     console.log(`\n=== ptal report${expectNoNew ? ' --expect-no-new' : ''} ===\n`);
     const reportArgs = ['report', '--config', configPath, '--ledger', ledgerPath];

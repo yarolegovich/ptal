@@ -19,7 +19,7 @@
         <a data-nav="advocate.html" href="advocate.html">Advocate</a>
         <a data-nav="decisions.html" href="decisions.html">Decisions</a>
         <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="cli.md">CLI</a>
+        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
       </nav>
     </div>
   </header>
@@ -56,16 +56,15 @@
         </tbody>
       </table>
     </div>
-    <p>A case with no checkable evidence is rejected. Schema:
-      <code>skills/ptal/references/advocate.md</code>.</p>
+    <p>A case with no checkable evidence is rejected. Role instructions and schema:
+      <code>skills/ptal-advocate/SKILL.md</code>.</p>
 
-    <h2>Pushback quality</h2>
-    <p><code>npx ptal pushback-eval</code> scores the track on a labelled set in
-      <code>examples/buggy-shop/.ptal/pushback-labels.json</code> (real bugs,
-      intentional behavior, regressing fixes, taste-only). It prints a scorecard
-      over three rounds and fails when real-bug acceptance drops below 90% or
-      the flip-flop count rises above 0.</p>
-    <pre><code>npm run pushback-eval</code></pre>
+    <h2>Plain-Markdown debate</h2>
+    <p>The orchestrator dispatches a fresh-context advocate subagent with the
+      open findings and their evidence (no reviewer private notes). The advocate
+      investigates the repo and optional <code>advocate</code> browser slot,
+      then replies directly in plain Markdown with checkable pointers — no
+      strict JSONL pipeline required.</p>
   </main>
 
   <footer class="site-footer">

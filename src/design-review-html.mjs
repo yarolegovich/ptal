@@ -27,7 +27,7 @@ import {
   renderDesignAssessment,
 } from './design-review.mjs';
 import { NAV_GRAPH_FILENAME } from './graph.mjs';
-import { VERDICTS } from './workflow.mjs';
+import { VERDICTS } from './constants.mjs';
 
 export const DESIGN_REVIEW_HTML_FILENAME = 'design-review.html';
 

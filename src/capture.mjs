@@ -20,7 +20,7 @@ import {
   isWriteMethod,
   normalizeCrawlPath,
   startReadOnlyStaticServer,
-} from './discover.mjs';
+} from './crawl.mjs';
 import {
   applyBrowserFaultResult,
   browserActiveLayerText,
@@ -852,6 +852,7 @@ export function parseCaptureArgs(args = []) {
     scenarios: '',
     replay: false,
     crawl: false,
+    fromShots: false,
     viewports: undefined,
     themes: undefined,
     fontScales: undefined,
@@ -871,6 +872,7 @@ export function parseCaptureArgs(args = []) {
     else if (arg === '--scenarios') options.scenarios = takeValue(args, ++i, '--scenarios');
     else if (arg === '--replay') options.replay = true;
     else if (arg === '--crawl') options.crawl = true;
+    else if (arg === '--from-shots') options.fromShots = true;
     else if (arg === '--viewports') options.viewports = stringList(takeValue(args, ++i, '--viewports'), '--viewports');
     else if (arg === '--themes') options.themes = stringList(takeValue(args, ++i, '--themes'), '--themes');
     else if (arg === '--font-scales') {
@@ -892,6 +894,11 @@ export async function cmdCapture(args = []) {
   if (options.help) {
     console.log(CAPTURE_HELP);
     return null;
+  }
+  if (options.fromShots) {
+    const { cmdGraph } = await import('./harness.mjs');
+    const passthrough = args.filter((arg) => arg !== '--from-shots');
+    return await cmdGraph(passthrough);
   }
   const result = await capture(options);
   const states = result.matrix

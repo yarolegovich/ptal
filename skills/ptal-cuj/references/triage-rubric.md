@@ -1,6 +1,6 @@
 # Finding Triage, Deduplication & Report Template
 
-After all CUJ tester subagents finish and `ptal logs --errors` + `ptal dedup`
+After all CUJ tester subagents finish and `ptal logs --errors` + `ptal capture --from-shots`
 have run, synthesize raw session notes into one actionable report.
 
 ## 1. Deduplication & Root-Cause Grouping Rules
@@ -42,7 +42,7 @@ have run, synthesize raw session notes into one actionable report.
 
 ## 3. Filtering Gate (Must Pass Before Inclusion)
 
-Drop a raw observation if ANY of these apply. `ptal findings merge` records
+Drop a raw observation if ANY of these apply. During triage, the orchestrator records
 the drop in `filtered.jsonl` and as a ledger `reject` with `decided_by: filter`.
 The reason codes are `by-design`, `graceful-fault`, `nitpick`, `edge-case`, and
 `no-evidence`. Thresholds (`minEvidence`, `nitpickMaxSeverity`,

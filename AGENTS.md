@@ -29,9 +29,11 @@ below are taken from how its docs are actually written, not invented.
 ## Code and compat
 
 - Do not change runtime behavior in a docs-only change.
-- Keep the autoqa → PTAL compatibility shims (`autoqa.config.mjs`, `.autoqa/`,
-  `AUTOQA_*`, `/_autoqa/…`) until the changelog says they are gone.
-- Prefer the `ptal` names in new prose and new code paths.
+- PTAL is **skill-driven**: `skills/` teaches the LLM the workflow and role
+  rubrics; `bin/ptal.mjs` exposes internal utilities invoked by skills (not a
+  user-facing CLI).
+- The legacy `autoqa` → `ptal` compatibility shims (`autoqa.config.mjs`,
+  `.autoqa/`, `AUTOQA_*`, `/_autoqa/…`) have been removed. Use `ptal` names only.
 
 ## Tests
 

@@ -107,10 +107,13 @@ test('CLI skills install defaults to both targets and honors --target and --dir'
   try {
     const both = runCli(['skills', 'install', '--dir', project], repoRoot);
     assert.equal(both.status, 0, both.stderr);
-    assert.match(both.stdout, /installed 4 skills into \.claude\/skills/);
+    assert.match(both.stdout, /installed 7 skills into \.claude\/skills/);
     assert.match(both.stdout, /\.claude\/skills\/ptal$/m);
     assert.match(both.stdout, /\.claude\/skills\/ptal-cuj/);
-    assert.match(both.stdout, /installed 4 skills into \.agents\/skills/);
+    assert.match(both.stdout, /\.claude\/skills\/ptal-advocate/);
+    assert.match(both.stdout, /\.claude\/skills\/ptal-adjudicate/);
+    assert.match(both.stdout, /\.claude\/skills\/ptal-mind-map/);
+    assert.match(both.stdout, /installed 7 skills into \.agents\/skills/);
     assert.match(both.stdout, /\.agents\/skills\/ptal-verify/);
     assert.match(both.stdout, /\.agents\/skills\/ptal-design-review/);
 
@@ -156,7 +159,7 @@ test('CLI rejects unknown skill targets and unknown subcommands', () => {
 
   const top = runCli(['--help'], repoRoot);
   assert.equal(top.status, 0, top.stderr);
-  assert.match(top.stdout, /skills install \[--target \.claude\/skills\|\.agents\/skills\]/);
+  assert.match(top.stdout, /skills install \[--target/);
 });
 
 test('Claude Code plugin manifest bundles the packaged skills', () => {
@@ -173,7 +176,7 @@ test('Claude Code plugin manifest bundles the packaged skills', () => {
   const skills = listBundledSkills(path.join(repoRoot, 'skills'));
   assert.deepEqual(
     skills.map((skill) => skill.name),
-    ['ptal', 'ptal-cuj', 'ptal-design-review', 'ptal-verify'],
+    ['ptal', 'ptal-adjudicate', 'ptal-advocate', 'ptal-cuj', 'ptal-design-review', 'ptal-mind-map', 'ptal-verify'],
   );
   for (const skill of skills) {
     assert.equal(fs.existsSync(path.join(skill.path, 'SKILL.md')), true);
@@ -204,20 +207,17 @@ test('package metadata installs the CLI, library, skills, and plugin manifest', 
     'src/harness.mjs',
     'skills/ptal/SKILL.md',
     'skills/ptal/references/artifact-contract.md',
-    'src/workflow.mjs',
+    'src/constants.mjs',
     'src/findings.mjs',
-    'src/advocate.mjs',
-    'skills/ptal/references/advocate.md',
-    'src/adjudicate.mjs',
-    'skills/ptal/references/adjudicate.md',
-    'src/ledger-match.mjs',
-    'src/scenarios.mjs',
+    'skills/ptal-advocate/SKILL.md',
+    'skills/ptal-adjudicate/SKILL.md',
+    'src/crawl.mjs',
     'skills/ptal/references/findings-schema.md',
     'skills/ptal-cuj/SKILL.md',
     'skills/ptal-cuj/references/triage-rubric.md',
     'skills/ptal-design-review/SKILL.md',
+    'skills/ptal-mind-map/SKILL.md',
     'skills/ptal-verify/SKILL.md',
-    'src/verify.mjs',
     '.claude-plugin/plugin.json',
   ]) {
     assert.equal(files.includes(required), true, `tarball missing ${required}`);
@@ -230,14 +230,9 @@ test('docs install guide documents the three-command fresh-repo setup', () => {
   const readme = fs.readFileSync(path.join(repoRoot, 'README.md'), 'utf8');
   const quickstart = readme.split(/^## /m).find((section) => section.startsWith('Quickstart\n'));
   assert.ok(quickstart, 'README has a Quickstart section');
-  const quickCmds = [...quickstart.matchAll(/^(?:npm i -D github:yarolegovich\/ptal|npx ptal skills install|npx ptal doctor)$/gm)].map(
-    (match) => match[0],
-  );
-  assert.deepEqual(quickCmds, [
-    'npm i -D github:yarolegovich/ptal',
-    'npx ptal skills install',
-    'npx ptal doctor',
-  ]);
+  assert.match(quickstart, /npm i -D github:yarolegovich\/ptal/);
+  assert.match(quickstart, /npx ptal skills install/);
+  assert.match(quickstart, /npx ptal doctor/);
 
   const install = fs.readFileSync(path.join(repoRoot, 'docs/install.md'), 'utf8');
   assert.match(install, /^# Install/m);

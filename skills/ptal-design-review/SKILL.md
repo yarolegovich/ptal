@@ -1,19 +1,25 @@
 ---
 name: ptal-design-review
 description: >-
-  Capture-phase design review for /ptal design. Reviews each screen and each
-  navigation-graph edge for surprise, consistency, and ergonomics. Writes
-  design-findings.json (tier tactical or radical, each with direction) and a
-  one-page assessment. Not the router entry point.
+  Principal designer role for `/ptal design` (tactical) and `/ptal redesign`
+  (radical). Reviews each screen and navigation-graph edge for surprise,
+  consistency, and ergonomics. Writes design-findings.json and a one-page
+  design-assessment.md, and optionally pairs captures via `ptal report --design`.
 ---
 
 # PTAL Principal Design Reviewer
 
-This skill is the **capture** phase of the [ptal](../ptal/SKILL.md) router
-(`/ptal design`). It is not the entry point. Return `design-findings.json`
-and a one-page assessment as candidate findings. Do not update
-`.ptal/decisions.jsonl`. The solution advocate and the judge are separate subagents
-dispatched by the parent skill.
+This skill is the designer role for [ptal](../ptal/SKILL.md):
+- **`/ptal design`** — focus on `tier: "tactical"` (`changeKind: "local"`):
+  screen/control polish with live CSS/DOM before/after pairs.
+- **`/ptal redesign`** — focus on `tier: "radical"` (`changeKind: "flow"` or
+  `"ia"`): flow and information-architecture exploration with rendered HTML/CSS
+  mockups (`advocate: "required"`).
+
+Return `design-findings.json` and a one-page `design-assessment.md` as
+candidates. Do not update `.ptal/decisions.jsonl`. The advocate
+([ptal-advocate](../ptal-advocate/SKILL.md)) and judge
+([ptal-adjudicate](../ptal-adjudicate/SKILL.md)) run as separate subagents.
 
 Review **per screen and per flow**. A screen is a node in
 `nav-graph.json`. A flow is an edge: the transition action that links two
@@ -42,29 +48,20 @@ If those files are missing, run:
 npx ptal capture --run-dir <runDir>
 ```
 
-When screenshots already exist, rebuild the bundle and the graph, then the structural pass:
+When screenshots already exist, rebuild the deduped bundle and navigation graph:
 
 ```bash
-npx ptal dedup --run-dir <runDir>
-npx ptal graph --run-dir <runDir>
-npx ptal design-review --run-dir <runDir>
+npx ptal capture --from-shots --run-dir <runDir>
 ```
 
-`ptal design-review` writes a structural pass:
+Walk every unique screen (node) and transition (edge) yourself, inspect the
+PNGs and `.meta.json` `layoutAudit` warnings, and author:
 
 - `design-review-shots/design-findings.json`
-- `design-review-shots/design-assessment.md`
+- `design-review-shots/design-assessment.md` (500 words or fewer)
 
-Re-running `ptal graph` first keeps node ids aligned with the latest dedup.
-The structural pass is the start, not the whole review. Walk every node and
-every edge yourself and add findings in the same schema. Do not drop a
-structural finding unless `by-design.md` excludes it. When you drop one, say
-so in one line of the assessment.
-
-The structural pass records the proposed change in `proposal`. It leaves
-`before`, `after`, and `mockup` null. Capture those screenshots before you
-hand the findings back. This skill does not write `design-review.html`.
-The report phase writes that page with `npx ptal design-review --html`.
+Leave `before`, `after`, and `mockup` null until you capture them below. Do not
+write `design-review.html` here; the report phase runs `npx ptal report --design`.
 
 ## Lenses
 
@@ -167,14 +164,14 @@ restores the live page:
 Then check every tactical pair and every radical mockup:
 
 ```bash
-npx ptal design-review --captures --run-dir <runDir>
+npx ptal report --design --captures --run-dir <runDir>
 ```
 
 `--captures` writes `before`, `after`, `mockup`, and `regressions` onto
 `design-findings.json`. A tactical after shot counts only when its route and
 viewport match the before shot. A radical finding needs the rendered mockup.
 Do not write `design-review.html` in this skill. The report phase runs
-`npx ptal design-review --html` after verdicts exist.
+`npx ptal report --design` after verdicts exist.
 
 ## Output
 
@@ -232,15 +229,10 @@ Do not write `design-review.html` in this skill. The report phase runs
 }
 ```
 
-`npx ptal design-review --check --run-dir <runDir>` rejects a file that
-breaks these rules. Fix the file. Do not hand back invalid JSON.
+`npx ptal report --design --check --run-dir <runDir>` rejects a file that
+breaks these rules. Fix the file before handing it back.
 
-Hand both files to the `ptal` orchestrator. During the findings phase, record
-each item with `npx ptal finding add` as a `category` `design` candidate
-that matches the findings schema. Copy `direction` into `fingerprint.direction`
-and this lens into `fingerprint.lens`. Leave `status` `candidate` and
-`advocate` null. Keep `tier`, `nodes`, `edges`, and `defaultVerdict` on
-`design-findings.json`; they are not findings.jsonl fields. A radical item
-still goes through the solution advocate. The judge records `defer-human`
-when `defaultVerdict` says the dispute is only about taste. `report.md` and
-`report.html` come after that.
+Hand both files to the `ptal` orchestrator (or return concise Markdown findings
+if `design-review.html` is not needed). Every radical item goes through the
+advocate ([ptal-advocate](../ptal-advocate/SKILL.md)). Taste-only disputes
+default to `defer-human`.

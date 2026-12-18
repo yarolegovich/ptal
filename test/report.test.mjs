@@ -15,7 +15,7 @@ import {
   reviewRun,
   validateDecision,
 } from '../src/report.mjs';
-import { DECISION_FIELDS, VERDICTS } from '../src/workflow.mjs';
+import { DECISION_FIELDS, VERDICTS } from '../src/constants.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = path.join(repoRoot, 'examples/buggy-shop');

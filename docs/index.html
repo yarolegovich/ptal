@@ -19,7 +19,7 @@
         <a data-nav="advocate.html" href="advocate.html">Advocate</a>
         <a data-nav="decisions.html" href="decisions.html">Decisions</a>
         <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="cli.md">CLI</a>
+        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
       </nav>
     </div>
   </header>
@@ -44,15 +44,17 @@
       <section class="section">
         <h2>What a round does</h2>
         <p class="lede">
-          One install, then <code>/ptal qa</code> or <code>/ptal design</code>.
+          Paste the repo link to install, restart your agent, then run
+          <code>/ptal qa</code>, <code>/ptal design</code>,
+          <code>/ptal redesign</code>, or <code>/ptal mind-map</code>.
           Each slot is an isolated browser on its own localhost origin, sharing
           one backend.
         </p>
         <div class="flow">
           <article class="flow-step">
             <div>
-              <h3>Discover &amp; plan</h3>
-              <p><code>ptal discover</code> and <code>ptal scenarios</code> write the app model and ranked journeys, including a multi-actor case.</p>
+              <h3>Model &amp; plan</h3>
+              <p>The agent reads the repo to write <code>app-model.md</code> and ranked journeys, including a multi-actor case.</p>
             </div>
           </article>
           <article class="flow-step">
@@ -84,9 +86,10 @@
 
       <section class="section">
         <h2>Install</h2>
-        <p class="lede">Node.js ≥ 22. Three commands in the app repo.</p>
+        <p class="lede">Node.js ≥ 22. Paste the repo to your agent to install, then restart your harness.</p>
         <pre><code>npm i -D github:yarolegovich/ptal
 npx ptal skills install
+npx ptal init
 npx ptal doctor</code></pre>
       </section>
 
@@ -132,7 +135,7 @@ npx ptal doctor</code></pre>
   <footer class="site-footer">
     <div class="site-footer-inner">
       <span>PTAL — Please Take Agentic Look · MIT</span>
-      <span><a href="../README.md">README</a> · <a href="cli.md">CLI</a> · <a href="examples.html">Examples</a></span>
+      <span><a href="https://github.com/yarolegovich/ptal#readme">README</a> · <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a> · <a href="examples.html">Examples</a></span>
     </div>
   </footer>
   <script src="assets/site.js"></script>

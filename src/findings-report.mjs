@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { readFindings } from './findings.mjs';
-import { FILTER_ACTOR, FILTER_REASONS } from './workflow.mjs';
+import { FILTER_ACTOR, FILTER_REASONS } from './constants.mjs';
 
 export const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 export const MAX_EMBED_BYTES = 12 * 1024 * 1024;

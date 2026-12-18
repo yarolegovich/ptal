@@ -175,8 +175,7 @@ Deduplicate screenshots across all slots and build the route-grouped review
 bundle (`design-review-shots/INDEX.md`):
 
 ```bash
-npx ptal dedup
-npx ptal graph
+npx ptal capture --from-shots --run-dir <runDir>
 ```
 
 `nav-graph.json` sits next to that bundle: one node per unique screen, edges labelled with the transition action and its frequency, plus entry points and dead ends.
@@ -192,17 +191,14 @@ npx ptal stop
 
 ### 6. Hand findings back to the orchestrator
 
-Do not write the final report from this sub-skill. Testers append candidates
-with `drive note --json`. If the orchestrator still needs to record one, it
-uses `npx ptal finding add --run-dir <runDir> --json '<object>'` and the same
-schema. Free prose is rejected. Also return screenshot paths, sidecar audit
-warnings, `netlog` lines, `errors --all`, and backend log refs. The
-orchestrator then runs the screenshot verifier, which walks those screenshots
-in scenario order and appends more candidates. It does not adjudicate. The
-orchestrator runs `npx ptal timeline` and `npx ptal timeline analyze`
-to record `timeline.jsonl` and append candidate UX findings. Those candidates
-are not a verdict. It then runs merge-filter, ledger-match, the solution
-advocate, and the judge.
+Do not write the final report from this sub-skill. Testers can return
+candidate findings in plain Markdown (or append them with `drive note --json`).
+Always include screenshot paths, sidecar audit warnings, `netlog` lines,
+`errors --all`, and backend log refs. The orchestrator then runs the screenshot
+verifier ([ptal-verify](../ptal-verify/SKILL.md)), merges the timeline
+(`npx ptal timeline --run-dir <runDir>`), triages against `.ptal/decisions.jsonl`,
+and dispatches [ptal-advocate](../ptal-advocate/SKILL.md) and
+[ptal-adjudicate](../ptal-adjudicate/SKILL.md).
 
 Use [triage-rubric.md](./references/triage-rubric.md) and `.ptal/by-design.md`
 as the evidence checklist for what testers must attach. Filtering,

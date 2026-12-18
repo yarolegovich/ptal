@@ -19,7 +19,7 @@
         <a data-nav="advocate.html" href="advocate.html">Advocate</a>
         <a data-nav="decisions.html" href="decisions.html">Decisions</a>
         <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="cli.md">CLI</a>
+        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
       </nav>
     </div>
   </header>
@@ -54,8 +54,8 @@ npx ptal doctor</code></pre>
       processes. The slot proxy forwards <code>apiPrefixes</code> to the API and
       serves everything else from Vite. Call the API on the page origin with
       <code>fetch(path, …)</code> so faults and isolation apply.
-      Full steps: <a href="vite-api.md">vite-api.md</a>.
-      Install details: <a href="install.md">install.md</a>.</p>
+      Full steps: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/vite-api.md">vite-api.md</a>.
+      Install details: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/install.md">install.md</a>.</p>
     <pre><code>export default {
   name: 'my-app',
   target: {
@@ -71,7 +71,7 @@ npx ptal doctor</code></pre>
     <h2 id="direct">Deployed host (direct mode)</h2>
     <p>Set <code>target.url</code> alone. PTAL does not start a proxy or local
       servers. Each slot is a separate Playwright context; auth comes from
-      <code>storageState</code>. Full guide: <a href="direct-mode.md">direct-mode.md</a>.</p>
+      <code>storageState</code>. Full guide: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/direct-mode.md">direct-mode.md</a>.</p>
     <pre><code>export default {
   name: 'my-app',
   target: { url: 'https://staging.example.com' },
@@ -95,8 +95,8 @@ npx ptal doctor</code></pre>
       </table>
     </div>
     <pre><code>npx ptal start --quick</code></pre>
-    <p>Advocate caps and flags: <a href="budget.md">budget.md</a>. Layout map:
-      <a href="layout.md">layout.md</a>.</p>
+    <p>Advocate caps and flags: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/budget.md">budget.md</a>. Layout map:
+      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/layout.md">layout.md</a>.</p>
   </main>
 
   <footer class="site-footer">

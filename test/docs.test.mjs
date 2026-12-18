@@ -30,16 +30,20 @@ test('README is a short front door with quickstart and docs links', () => {
   assert.equal(firstH2, '## Quickstart');
 
   const lead = section(readme, 'Quickstart');
-  const installAt = lead.search(/npm i -D github:yarolegovich\/ptal/);
-  const doctorAt = lead.indexOf('npx ptal doctor');
+  const installAt = lead.indexOf('https://github.com/yarolegovich/ptal');
   const qaAt = lead.indexOf('/ptal qa');
-  assert.ok(installAt >= 0 && doctorAt > installAt && qaAt > doctorAt);
+  const doctorAt = lead.indexOf('npx ptal doctor');
+  assert.ok(installAt >= 0 && qaAt > installAt && doctorAt > qaAt);
+  assert.match(readme, /\/ptal design/);
+  assert.match(readme, /\/ptal redesign/);
+  assert.match(readme, /\/ptal mind-map/);
 
   assert.match(readme, /https:\/\/yarolegovich\.github\.io\/ptal\//);
   assert.match(readme, /docs\/cli\.md/);
   assert.match(readme, /docs\/history\/SURVEY-AND-ARCHITECTURE\.md/);
-  assert.match(readme, /Rename from autoqa/);
+  assert.match(readme, /docs\/rename\.md/);
   assert.equal(readme.includes('## CLI Reference'), false);
+  assert.equal(readme.includes('](docs/quickstart.html)'), false);
   assert.equal(fs.existsSync(path.join(repoRoot, 'docs/SURVEY-AND-ARCHITECTURE.md')), false);
 });
 
@@ -75,18 +79,18 @@ test('CLI reference and survey stay under docs/', () => {
   for (const command of [
     'ptal init',
     'ptal doctor',
+    'ptal skills install',
     'ptal start',
+    'ptal stop',
     'ptal faults',
     'fail-next',
     'ptal capture',
-    'ptal dedup',
-    'ptal graph',
+    '--from-shots',
     'nav-graph.json',
-    'ptal skills install',
-    'ptal scenarios',
-    'ptal workflow',
-    'ptal verify',
-    'ledger-match',
+    'ptal timeline',
+    'ptal decisions',
+    'ptal report',
+    'ptal mind-map',
     'drive',
   ]) {
     assert.ok(cli.includes(command), `docs/cli.md missing ${command}`);
@@ -182,12 +186,14 @@ test('docs site landing and topic pages exist for GitHub Pages', () => {
   assert.match(landing, /Please Take Agentic Look/);
   assert.match(landing, /Quickstart/);
   assert.doesNotMatch(landing, /Google/i);
+  assert.doesNotMatch(landing, /href="\.\.\/README\.md"/);
   const css = readRepo('docs/assets/site.css');
   assert.match(css, /prefers-color-scheme/);
   assert.match(css, /color-scheme/);
-  for (const page of ['qa.html', 'design.html', 'advocate.html', 'decisions.html', 'examples.html']) {
+  for (const page of ['index.html', 'quickstart.html', 'qa.html', 'design.html', 'advocate.html', 'decisions.html', 'examples.html']) {
     const html = readRepo(`docs/${page}`);
     assert.doesNotMatch(html, /Google/i);
+    assert.doesNotMatch(html, /href="(?!https?:)[^"]+\.md"/, `${page} should not link to raw relative .md files under .nojekyll`);
     assert.match(html, /PTAL/);
   }
 });

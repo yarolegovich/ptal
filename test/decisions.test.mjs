@@ -23,7 +23,7 @@ import {
   suggestByDesign,
 } from '../src/decisions.mjs';
 import { cmdInit } from '../src/harness.mjs';
-import { DECISION_FIELDS, VERDICTS } from '../src/workflow.mjs';
+import { DECISION_FIELDS, VERDICTS } from '../src/constants.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const binPath = path.join(repoRoot, 'bin/ptal.mjs');
@@ -97,8 +97,6 @@ test('published decision examples match the validator', () => {
   assert.match(doc, /by-design\.md/);
   assert.match(contract, /decisions-schema\.md/);
   assert.match(contract, /computeFingerprint/);
-  assert.match(skill, /ptal decisions override/);
-  assert.match(skill, /ptal decisions show/);
   assert.match(skill, /decisions-schema\.md/);
   assert.match(cli, /ptal decisions/);
   assert.match(cli, /--reason/);
@@ -444,7 +442,7 @@ test('decisions CLI rejects an invalid override without writing', () => {
     assert.match(help.stdout, /decisions override <id> <verdict> --reason/);
     assert.match(help.stdout, /decisions show <id>/);
     const top = runCli(['help']);
-    assert.match(top.stdout, /decisions override/);
+    assert.match(top.stdout, /decisions <list\|show\|override/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

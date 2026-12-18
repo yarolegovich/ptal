@@ -1,14 +1,14 @@
 # Findings schema
 
 `findings.jsonl` in the run directory is one JSON object per line. Testers append
-a candidate with `drive note --json` or `ptal finding add`. The screenshot
+a candidate with `drive note --json` (or when writing `findings.jsonl` for `ptal report`). The screenshot
 verifier appends candidates for screenshot mismatches the same way. Free prose is
 rejected and is not written. An invalid object is rejected with an error that
 names the bad field, and the file is left unchanged.
 
 Merge, ledger match, the advocate, and adjudication update these records later.
-They do not invent a second shape. `ptal findings merge` may add the optional
-fields below. Candidates from `drive note` and `ptal finding add` cannot set
+They do not invent a second shape. The orchestrator may add the optional
+fields below. Candidates from `drive note` cannot set
 them.
 
 ## Fields
@@ -38,7 +38,7 @@ log lines such as `server.log:40` or `faults.jsonl:3`.
 
 `advocate.evidence` is a list of checkable refs. An advocate case without
 evidence is invalid. The advocate writes one position from
-[advocate.md](./advocate.md): `intentional`, `fix-regresses`,
+[ptal-advocate](../../ptal-advocate/SKILL.md): `intentional`, `fix-regresses`,
 `not-reproducible`, `artifact`, `inconsistent`, `severity-overstated`,
 `cheaper-alternative`, or `concede`. A candidate becomes `contested` once that
 case is recorded. The judge has not verdicted it yet.
@@ -64,12 +64,12 @@ The same fingerprint fields produce the same identity. A later round uses
 - `contested` — the advocate has written a case and the judge has not verdicted.
 - `accepted`, `rejected`, `deferred` — adjudicated. `decision_ref` points at the ledger line.
 
-`drive note` and `ptal finding add` record candidates only. They reject any
+`drive note` records candidates only. It rejects any
 other status, a `decision_ref`, an `advocate` case, `slots`, or `merged_from`.
 
 ## After merge
 
-`ptal findings merge` rewrites candidates in this file.
+The orchestrator rewrites candidates in this file during triage/adjudication.
 
 | Field | Notes |
 |---|---|
@@ -83,7 +83,7 @@ column on the finding. It is recorded in `filtered.jsonl` and on the ledger
 
 ## After ledger-match
 
-`ptal ledger-match` rewrites open candidates that the ledger already covers.
+The orchestrator matches open candidates against `.ptal/decisions.jsonl`.
 
 | Outcome | Finding update |
 |---|---|

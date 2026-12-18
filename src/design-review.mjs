@@ -579,30 +579,6 @@ function assertGraph(graph) {
   }
 }
 
-/**
- * Structural pass over a navigation graph.
- * The result is a valid design-findings document tied to that graph's ids.
- */
-export function reviewDesignGraph(graph) {
-  assertGraph(graph);
-  const findings = finalizeFindings([
-    ...strandedScreens(graph),
-    ...auditFindings(graph),
-    ...sameRouteForks(graph),
-    ...unreturnedBranches(graph),
-    ...orphanComponents(graph),
-  ]);
-  const doc = {
-    version: DESIGN_FINDINGS_VERSION,
-    kind: DESIGN_FINDINGS_KIND,
-    graph: NAV_GRAPH_FILENAME,
-    nodeCount: graph.nodes.length,
-    edgeCount: graph.edges.length,
-    findings,
-  };
-  return assertDesignFindings(doc, graph);
-}
-
 function formatTactical(finding) {
   const where = finding.nodes.length ? showIds(finding.nodes) : showIds(finding.edges);
   return `- ${clipWords(finding.title, 16)} (${finding.direction}) — ${where}`;
@@ -747,23 +723,6 @@ export function readDesignJson(file, label) {
   } catch (err) {
     throw new Error(`invalid ${label} JSON in ${file}: ${err.message}`);
   }
-}
-
-/**
- * Review `graph` and write design-findings.json plus design-assessment.md.
- * `outputDir` defaults to `graph.outputDir` (the design-review-shots folder).
- */
-export function writeDesignReview(graph, { outputDir } = {}) {
-  const dir = outputDir || graph?.outputDir;
-  if (!dir) throw new Error('design review requires an output directory');
-  const doc = reviewDesignGraph({ ...graph, outputDir: dir });
-  const assessment = renderDesignAssessment(doc);
-  fs.mkdirSync(dir, { recursive: true });
-  const findingsPath = path.join(dir, DESIGN_FINDINGS_FILENAME);
-  const assessmentPath = path.join(dir, DESIGN_ASSESSMENT_FILENAME);
-  fs.writeFileSync(findingsPath, `${JSON.stringify(doc, null, 2)}\n`);
-  fs.writeFileSync(assessmentPath, assessment);
-  return { doc, assessment, findingsPath, assessmentPath };
 }
 
 function viewportName(meta) {

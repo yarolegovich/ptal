@@ -11,7 +11,7 @@ import { chromium } from 'playwright';
 
 import { DESIGN_REVIEW_HTML_FILENAME, buildDesignReviewModel, renderDesignReviewHtml, reviewImageHref, writeDesignReviewHtml } from '../src/design-review-html.mjs';
 import { DESIGN_FINDINGS_FILENAME, DESIGN_FINDINGS_KIND, prepareDesignFinding } from '../src/design-review.mjs';
-import { VERDICTS } from '../src/workflow.mjs';
+import { VERDICTS } from '../src/constants.mjs';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cli = path.join(repoRoot, 'bin/ptal.mjs');
@@ -374,7 +374,7 @@ test('ptal design-review --html writes an offline page and leaves findings uncha
     fs.writeFileSync(ledgerPath, `${JSON.stringify(ledgerLine('D-0001', 'reject'))}\n`);
 
     const result = spawnSync(process.execPath, [
-      cli, 'design-review', '--html', '--run-dir', runDir, '--ledger', ledgerPath,
+      cli, 'report', '--design', '--run-dir', runDir, '--ledger', ledgerPath,
     ], { cwd: repoRoot, encoding: 'utf8' });
     assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
     assert.match(result.stdout, /design review html written/);
@@ -386,14 +386,14 @@ test('ptal design-review --html writes an offline page and leaves findings uncha
     assert.doesNotMatch(html, /<(?:img|script|link|source)\b[^>]+(?:src|href)="https?:/i);
 
     const missing = spawnSync(process.execPath, [
-      cli, 'design-review', '--html', '--run-dir', path.join(runDir, 'empty'),
+      cli, 'report', '--design', '--run-dir', path.join(runDir, 'empty'),
     ], { cwd: repoRoot, encoding: 'utf8' });
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /design findings not found/);
 
     fs.writeFileSync(ledgerPath, '{not json}\n');
     const bad = spawnSync(process.execPath, [
-      cli, 'design-review', '--html', '--run-dir', runDir, '--ledger', ledgerPath,
+      cli, 'report', '--design', '--run-dir', runDir, '--ledger', ledgerPath,
     ], { cwd: repoRoot, encoding: 'utf8' });
     assert.equal(bad.status, 1);
     assert.match(bad.stderr, /not valid JSON/);

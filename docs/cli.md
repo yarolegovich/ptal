@@ -1,81 +1,29 @@
-# PTAL CLI
+# PTAL Internal Utility CLI
 
-Command reference for the `ptal` binary. The 10-minute workflow, the Vite + API setup, and review rounds are in the [README](../README.md).
+Reference for the internal `ptal` binary invoked by PTAL skills. End users do
+not need to run these commands directly — see the [README](../README.md) for the
+`/ptal qa | design | redesign | mind-map` workflow.
 
 Requires **Node.js >= 22**.
 
 ## Commands
 
 | Command | Description |
-|---|---|
-| `ptal init [--dir <path>] [--force]` | Scaffold `ptal.config.mjs` and `.ptal/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}`. Also creates an empty `.ptal/decisions.jsonl`. An existing ledger is never overwritten. |
-| `ptal discover [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>] [--depth N] [--max-pages N]` | Read the README, router definitions, and API schema, then breadth-first crawl from `/` using inspect. Writes `.ptal/app-model.md` (screens, entities, roles, permissions, key states) and `<runDir>/app-model.md` when `--run-dir` is set. Sends GET only. Scaffolds `.ptal/brand-rubric.md` when it is missing. |
-| `ptal capture [--config <path>] [--dir <path>] [--url <url>] [--run-dir <path>] [--scenarios <path>] [--viewports <list>] [--themes light,dark] [--font-scales 1,1.25] [--states ready,empty,loading,error] [--depth N] [--max-pages N]` | Design sweep without QA testers. Crawls from `/`, or replays `open` and GET `click` steps from a scenario file. Covers viewports, light/dark, and font scales. Empty, loading, and error states use the fault presets `offline`, `slow`, and `html-502`. Sends GET only. Writes `shots/`, a deduplicated `design-review-shots/` bundle, and `nav-graph.json`. |
-| `ptal scenarios [--config <path>] [--dir <path>] [--run-dir <path>] [--model <path>] [--force]` | Read the app model and write journeys, personas, and ranked scenarios. Includes at least one case where users interact: actors, ordered steps per actor, sync points, and the effect across users (A invites → B sees the invite). Ranked by risk, value, and coverage. Personas export `defaultSlots()` for `start`. Does not start a run. Edit the files before execution. Existing files stay unless they are the init scaffold or `--force` is set. |
-| `ptal doctor [--config <path>]` | Preflight Node.js, Playwright Chromium and system libraries, free control/slot/driver ports, config, backend/frontend reachability, and docs. Runs automatically at the start of `start`. On a machine missing Chromium or its libraries, the output names `npx playwright install --with-deps chromium`. In direct mode, checks the deployed URL, the fault-control port, and the driver ports. |
-| `ptal start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild] [--quick\|--deep]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, an optional seed hook, and per-slot browsers. With `target.url`, open that deployed URL in one isolated Playwright context per slot (no proxy; auth from `storageState`). Pass `--run-dir` from `ptal workflow open` so the run folder keeps the artifact contract. `--quick` uses the 3 minute (180000 ms) budget. **Do not run writes against production.** |
-| `ptal status [--config <path>]` | Inspect process health, active slots, and live `/_ptal/status` |
-| `ptal faults [status]` | Show the live fault preset and pending `fail-next` rules. In direct mode this reads the in-browser fault control server. |
-| `ptal faults <preset>` | Live-switch the fault preset on fault-injected slots: `off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`. Local mode updates the proxy. Direct mode updates the in-browser engine, including cross-origin APIs, and records `faults.jsonl` with `X-PTAL-Fault`. `custom` accepts `--rate`, `--status`, `--delay`, `--path`, `--methods`, `--drop`, `--hang`, and `--html`. |
-| `ptal faults fail-next <METHOD\|*> <PATH\|*> <STATUS\|drop\|hang\|html-502\|delay> [--count N] [--delay MS]` | Queue a deterministic one-shot fault rule. It takes priority even when the preset is `off`. |
-| `ptal faults clear-rules` | Clear all pending `fail-next` rules |
-| `ptal logs [--config <path>] [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger. In direct mode, tail `faults.jsonl` and per-slot driver logs (there is no backend log). |
-| `ptal dedup [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate screenshots (exact + perceptual hash) and emit `design-review-shots/` + `INDEX.md` |
-| `ptal graph [--run-dir <path>] [--out <dir>] [--threshold 0.98]` | Deduplicate, then write `design-review-shots/nav-graph.json`. Edges are labelled with the transition action and its frequency. Entry points and dead ends are flagged. |
-| `ptal design-review [--run-dir <path>] [--out <dir>] [--threshold 0.98] [--check] [--captures] [--html] [--file <path>] [--ledger <path>] [--findings <path>]` | Review each screen and each graph edge. Writes `design-findings.json` (`tier` `tactical` or `radical`, each with `direction`) and a one-page `design-assessment.md`. Radical items go through the solution advocate. A taste-only dispute defaults to `defer-human`. `--check` validates an existing file against `nav-graph.json`. `--captures` requires a before/after pair on each tactical finding and a rendered mockup on each radical finding, then writes those paths. `--html` writes `design-review.html` from the findings already on disk and does not rewrite them. The page opens offline: the assessment, a clickable navigation graph, a before/after slider or side-by-side for each tactical fix, the mockup for each radical redesign, the advocate's counter-case screenshots beside those views, and filters for tier, dimension, and verdict. |
-| `ptal finding add [--run-dir <dir>] [--slot <id>] [--json <object>]` | Append one candidate to `<runDir>/findings.jsonl`. Invalid findings are rejected and not written. Schema: `skills/ptal/references/findings-schema.md`. |
-| `ptal decisions list\|show\|override\|reopen\|export\|init` | Append-only `.ptal/decisions.jsonl`. `show <id>` prints history. `override <id> <verdict> --reason <text>` appends a final human line. `reopen <id>` appends a reopen. `export` writes Markdown. `init` creates an empty ledger and does not overwrite one. A rejection reason current on 3 or more decisions is suggested as a `by-design.md` line. |
-| `ptal product-map [build\|summary\|answer]` | Write `.ptal/product-map.json`, `product-map.md`, `product-map.html`, and `product-summary.md`. Nodes are features, screens, loops, mechanics, and decisions (ledger id `D-0001`). Edges are `depends-on`, `part-of`, `decided-by`, and `affects`. Seeded from `app-model.md` and `nav-graph.json`, then refreshed when a decision is appended. The HTML file opens offline. `summary` prints the get-up-to-speed text. `answer --question` reads only that summary. |
-| `ptal verify [--run-dir <dir>] [--scenarios <file>] [--json]` | Check each scenario's screenshots in order against the expected state (content, data from other users, error states). Append candidate findings with screenshot evidence. Does not write the decision ledger. |
-| `ptal timeline [--run-dir <path>] [--slot <id>] [--json]` | Merge driver actions, netlog, console errors, the server log, and faults into one time-ordered stream. Writes `<runDir>/timeline.jsonl`. `--slot` prints that slot; server lines that name no slot stay. |
-| `ptal timeline analyze [--run-dir <path>] [--slot <id>] [--json]` | Append candidate findings for slow actions (more than 1s with no feedback), silent failures, retry storms, real backend errors (not injected), and surprising redirects. Status stays `candidate`. |
-| `ptal findings merge [--run-dir <dir>] [--ledger <path>] [--by-design <path>] [--confirm <file>] [--dry-run] [--json]` | Cluster candidates by route, component, and error signature. Duplicates across slots collapse to one finding that lists every affected slot. The filter gate writes `filtered.jsonl` and appends lightweight `reject` lines (`decided_by: filter`) for `by-design`, `graceful-fault`, `nitpick`, `edge-case`, and `no-evidence`. Thresholds are `filter` in `ptal.config.mjs`. `--dry-run` prints the proposal. `--confirm` is the LLM pass. Ledger match runs after merge. |
-| `ptal ledger-match [--run-dir <dir>] [--app-dir <path>] [--ledger <path>] [--confirm <file>] [--json]` | Match open candidates against `.ptal/decisions.jsonl` before the advocate. Deterministic identity (kind, route, component, error signature, lens) first; remaining same-screen candidates use a semantic pass (`--confirm` is the LLM override). Suppresses previously decided items, evaluates `reopen_if`, auto-rejects opposite-direction flip-flops without new evidence, and raises regressions of accepted decisions. Human lines are never reopened. Writes `<runDir>/ledger-match.jsonl`. |
-| `ptal advocate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>] [--by-design <path>] [--json]` | Solution advocate. Exactly one evidence-backed position per open finding, and at most one rebuttal. Writes `advocate.jsonl`, copies the case onto the finding, and marks a candidate `contested`. Uses the read-only `advocate` slot and batches per screen. Does not append ledger lines. A case with no checkable evidence is rejected. |
-| `ptal adjudicate [--run-dir <dir>] [--app-dir <path>] [--ledger <path>] [--by-design <path>] [--json]` | Orchestrator adjudication. Judges each finding the advocate examined with the ordered rubric. Appends one ledger line per verdict (`decided_by` `judge`), updates finding `status` and `decision_ref`, and writes `adjudicate.jsonl`. At most one reviewer rebuttal and one `needs-evidence` retest. Human ledger lines are never overturned. |
-| `ptal pushback-eval [--app-dir <path>] [--labels <file>] [--runs N] [--json] [--keep]` | Pushback quality evals on the labelled buggy-shop set (`examples/buggy-shop/.ptal/pushback-labels.json`). Runs ledger-match → advocate → adjudicate for N rounds (default 3) and prints a scorecard: real-bug concede rate, real-bug acceptance, rejection precision, and flip-flop count. Exits 1 when real-bug acceptance is below 90% or flip-flops are above 0. Use on changes to the advocate/judge skills or prompts. |
-| `ptal report [--config <path>] [--run-dir <path>] [--ledger <path>] [--findings] [--review] [--expect-no-new]` | Write `report.md` and a self-contained `report.html` from `findings.jsonl`: a sortable, filterable table (severity, title, what happened, why it matters, fix, risks, decision), a contested badge, and drill-down to repro steps, screenshots, netlog, logs, the scenario, the advocate's case, and the judge's rationale. Rejected, deferred to human, and previously decided are separate sections. Filtered items stay in an appendix. This path does not append ledger lines. `--review` judges `.ptal/review.json` instead and appends new verdicts. `--expect-no-new` fails when that judge raises anything already decided. |
-| `ptal stop [--config <path>]` | Stop all spawned processes while keeping logs, screenshots, and `manifest.json` |
-| `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the `ptal`, `ptal-cuj`, `ptal-verify`, and `ptal-design-review` skills into `.claude/skills` and `.agents/skills` (both, unless `--target` is set). Re-running refreshes those skills and leaves any other skills in place. |
-| `ptal workflow` | Show the run-folder artifact contract (`app-model.md` through `report.md` / `report.html`) and the append-only `.ptal/decisions.jsonl` ledger. Subcommands below resume `/ptal qa` or `/ptal design`. The advocate and the judge are separate subagents. |
-| `ptal budget [show\|plan\|summary]` | Resolve the quick or deep run budget. Caps are max subagents, screenshots per slot, wall-clock time, an advocate severity threshold, and advocate calls per run. `summary` writes `durationMs`, `screenshotCount`, and `findingCount`. |
-| `ptal help`, `ptal --version` | Print help, or the package version. |
-
-### `ptal capture`
-
-```text
-ptal capture [--config <path>] [--run-dir <path>] [--url <url>]
-ptal capture --scenarios <file> [--run-dir <path>]
-```
-
-Default matrix: `iphone-15` and `desktop-1440`, `light` and `dark`, font scales `1` and `1.25` (16px and 20px). States: `ready` (`off`), `empty` (`offline`), `loading` (`slow`), `error` (`html-502`). Crawl edges are the GET link that first reached each page. `--scenarios` replays that file instead, and refuses `fill`, `submit`, and other writes.
-
-### `ptal timeline`
-
-```text
-ptal timeline [--run-dir <path>] [--slot <id>] [--json]
-ptal timeline analyze [--run-dir <path>] [--slot <id>] [--json]
-```
-
-The driver appends actions, responses, and console errors to `<runDir>/slots/<slot>/trace.jsonl`. `timeline` merges that trace with `server.log` and `faults.jsonl`, writes `<runDir>/timeline.jsonl`, and prints the stream. `analyze` appends candidate findings only. The checks are in `skills/ptal/references/timeline.md`. A planted slow endpoint (a request and its action each taking more than 1s, with no console error) becomes a `ux` candidate. It is not a verdict.
-
-### `ptal workflow`
-
-```text
-ptal workflow
-ptal workflow phases [--mode qa|design]
-ptal workflow open [--config <path>] [--dir <path>] [--run-dir <path>]
-ptal workflow status --mode qa|design [--config <path>] [--dir <path>] [--run-dir <path>] [--json]
-ptal workflow next --mode qa|design [--config <path>] [--dir <path>] [--run-dir <path>] [--json]
-ptal workflow mark <phase> <pending|in-progress|complete|skipped> --mode qa|design
-      [--config <path>] [--dir <path>] [--run-dir <path>] [--note <text>]
-```
-
-`qa` runs understand → scenarios → execute → verify → findings → timeline → merge-filter → ledger-match → advocate → adjudicate → report.
-
-`design` runs understand → capture → findings → merge-filter → ledger-match → advocate → adjudicate → report.
-
-Pass the printed run directory to `ptal start --run-dir`. A qa pass does not mark the design pass complete.
+| :--- | :--- |
+| `ptal init [--dir <path>] [--force]` | Scaffold `ptal.config.mjs`, `.ptal/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}`, and an empty `.ptal/decisions.jsonl`. |
+| `ptal doctor [--config <path>]` | Preflight Node.js, Playwright Chromium, free control/slot/driver ports, config, and backend/frontend reachability. |
+| `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the bundled skills (`ptal`, `ptal-cuj`, `ptal-verify`, `ptal-design-review`, `ptal-advocate`, `ptal-adjudicate`, `ptal-mind-map`) into `.claude/skills` and `.agents/skills`. |
+| `ptal start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild] [--quick\|--deep]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, optional seed hook, and per-slot browsers (or direct-mode Playwright contexts when `target.url` is set). **Do not run writes against production.** |
+| `ptal stop [--config <path>]` | Stop spawned processes while preserving logs, screenshots, and `manifest.json`. |
+| `ptal status [--config <path>]` | Inspect process health, active slots, and live `/_ptal/status`. |
+| `ptal logs [--config <path>] [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger. |
+| `ptal faults [status\|<preset>\|fail-next\|clear-rules]` | Inspect or live-switch fault presets (`off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`) or queue one-shot `fail-next` rules. |
+| `ptal capture [--from-shots] [options]` | GET-only sweep across viewports, themes, font scales, and fault states, emitting `design-review-shots/` and `nav-graph.json`. Pass `--from-shots` to deduplicate and build `nav-graph.json` from existing screenshots without crawling. |
+| `ptal timeline [analyze] [--run-dir <path>] [--slot <id>] [--json]` | Merge driver actions, netlog, console errors, server logs, and `faults.jsonl` into `<runDir>/timeline.jsonl`. `analyze` checks for slow actions, silent failures, and retry storms. |
+| `ptal decisions list\|show\|override\|reopen\|export\|init` | Inspect, override, reopen, or export the append-only `.ptal/decisions.jsonl` ledger. |
+| `ptal report [--design [--check\|--captures]] [--review] [--expect-no-new]` | Render offline `report.md` and `report.html` from `findings.jsonl`, or `design-review.html` with `--design` (`--check` / `--captures` validate and pair `design-findings.json`). `--review` runs the example CI spec. |
+| `ptal mind-map [build\|summary]` | On-demand build of `.ptal/product-map.{json,md,html}` and `.ptal/product-summary.md`. Never runs automatically. |
+| `ptal help`, `ptal --version` | Print help or the package version. |
 
 ### `ptal decisions`
 
@@ -92,15 +40,14 @@ The ledger is `.ptal/decisions.jsonl` in the target repo. Each command appends a
 
 `list` and `export` suggest a `by-design.md` line when the same rejection `reason` is the current verdict on 3 or more decisions. They do not write `by-design.md`. The fingerprint function is `computeFingerprint`. The same finding fields, including `direction`, produce the same fingerprint on a later run. Schema: `skills/ptal/references/decisions-schema.md`.
 
-### `ptal product-map`
+### `ptal mind-map`
 
 ```text
-ptal product-map [build] [--dir <path>] [--run-dir <path>] [--nav-graph <path>] [--ledger <path>]
-ptal product-map summary [--dir <path>]
-ptal product-map answer --question <text> [--dir <path>]
+ptal mind-map [build] [--dir <path>] [--run-dir <path>] [--nav-graph <path>] [--ledger <path>]
+ptal mind-map summary [--dir <path>] [--run-dir <path>]
 ```
 
-The map lives in the target repo. `product-map.json` is the model. `product-map.md` is the generated write-up. `product-summary.md` is the short text a newcomer, a reviewer, the solution advocate, or the judge can read. `product-map.html` is one offline file: zoom, pan, filter by node type, and select a node to see decisions, findings, and screenshots. A decision node uses the ledger id (`D-0001`), not a line number. `answer` reads only the summary file. Optional `.ptal/product-questions.json` seeds questions whose answers already appear in that summary. Schema: `skills/ptal/references/product-map.md`.
+The map lives in the target repo and is built **on demand only** (via `/ptal mind-map`). `product-map.json` is the model. `product-map.md` is the generated write-up. `product-summary.md` is the short text a newcomer, a reviewer, the solution advocate, or the judge can read. `product-map.html` is one offline file: zoom, pan, filter by node type, and select a node to see decisions, findings, and screenshots. A decision node uses the ledger id (`D-0001`), not a line number. See `skills/ptal-mind-map/SKILL.md`.
 
 ### Per-slot driver commands (`<runDir>/slots/<slot>/drive`)
 

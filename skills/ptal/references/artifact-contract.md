@@ -1,22 +1,20 @@
 # PTAL artifact contract
 
-The `ptal` skill (`/ptal qa`, `/ptal design`) produces these files in order.
-Phase commands may fill them in later. Paths and resume rules stay as written here.
+The `ptal` skill (`/ptal qa`, `/ptal design`, `/ptal redesign`, `/ptal mind-map`)
+produces these files in order. Paths and resume rules stay as written here.
 
 ## Run folder
 
-The run directory is temporary (`<workDir>/current`, created with
-`npx ptal workflow open`). Pass that same path to
-`npx ptal start --run-dir <runDir>`.
+The run directory is temporary (`<workDir>/current`, created by `npx ptal start`).
 
 | Order | File | Phase that creates it | Mode |
 |---|---|---|---|
-| 1 | `app-model.md` | understand | qa, design |
+| 1 | `app-model.md` | understand | qa, design, redesign |
 | 2 | `scenarios.md` | scenarios | qa |
-| 3 | `findings.jsonl` | findings (later phases update it) | qa, design |
+| 3 | `findings.jsonl` | findings (later phases update it) | qa, design, redesign |
 | 4 | `timeline.jsonl` | timeline | qa |
-| 5 | `report.md` | report | qa, design |
-| 6 | `report.html` | report | qa, design |
+| 5 | `report.md` | report | qa, design, redesign |
+| 6 | `report.html` | report | qa, design, redesign |
 
 `findings.jsonl` and `timeline.jsonl` are one JSON object per line. An empty
 file is a finished phase (no candidates, or no timeline events). `timeline.jsonl`
@@ -36,17 +34,10 @@ reasons), deferred to human, and previously decided are separate sections.
 Filtered-out rows stay in an appendix. That command does not append ledger
 lines. `--review` is the example-run judge, which still appends verdicts.
 
-`ptal discover` can write `app-model.md` for understand. It also writes
-`.ptal/app-model.md` and scaffolds `.ptal/brand-rubric.md` when that file
-is missing. The crawl is read-only: it never sends a write method.
-
-`ptal scenarios` writes `scenarios.md` from that model. It also writes
-`.ptal/journeys.md` and `.ptal/personas.mjs` when those files are missing
-or still the init scaffold. The command does not start a run. Edit the files
-before execution. A scenario names the actors, the ordered steps for each
-actor, sync points, and the effect one user should see after another acts.
-Each scenario includes an `ptal-scenario` block (content, what another
-actor should see, and error states) so `ptal verify` can check it.
+During `understand`, the orchestrator writes `app-model.md` (and `.ptal/app-model.md`)
+directly by reading the README, router definitions, and API schema. During
+`scenarios`, the orchestrator writes `scenarios.md` directly from `app-model.md`
+(including multi-user scenarios with sync points and expected cross-user effects).
 
 Resume markers live in `<runDir>/.ptal-phases/<mode>--<phase>.json`
 (`qa--advocate.json`, `design--advocate.json`). A qa pass does not mark the
@@ -103,8 +94,8 @@ One line:
 `needs-evidence`. `decided_by` is `judge` for an agent verdict, `filter` for a
 lightweight filter reject, or `human:<name>` for a person. Filter rejects use
 the same `reason` vocabulary: `by-design`, `graceful-fault`, `nitpick`,
-`edge-case`, and `no-evidence`. `ptal findings merge` appends those lines.
-Ledger match runs after the merge (`ptal ledger-match`) and does not edit
+`edge-case`, and `no-evidence`. The orchestrator may append those lines during triage.
+The orchestrator matches open candidates directly against `.ptal/decisions.jsonl`
 filter lines. It suppresses previously decided candidates, evaluates
 `reopen_if`, rejects opposite-direction flip-flops without new evidence, and
 raises regressions of accepted decisions. `fingerprint.direction` records which
@@ -134,7 +125,7 @@ the dispute is only about taste, `defaultVerdict` is `defer-human`. A tactical
 finding also has `before` and `after` screenshot paths for the same route and
 viewport, plus `regressions` when that patch was shot on another viewport or
 screen. A radical finding has `mockup`, the screenshot `drive mockup` rendered
-from the agent's HTML/CSS. `ptal design-review --captures` writes those
+from the agent's HTML/CSS. `ptal report --design --captures` writes those
 paths. Map each design finding onto a `findings.jsonl` candidate (`category`
 `design`, `fingerprint.direction` copied from `direction`). Do not paste the
 design object in unchanged: `tier`, `nodes`, `edges`, `defaultVerdict`,
@@ -143,7 +134,7 @@ and the candidate's `advocate` stays null until the advocate runs. The
 candidate's `evidence.screenshots` still lists the before, after, regression,
 and mockup paths.
 
-`ptal design-review --html` writes `design-review-shots/design-review.html`
+`ptal report --design` writes `design-review-shots/design-review.html`
 during the report phase. It is not one of the six chain files above, and the
 capture phase does not write it. The page opens offline. The assessment is at
 the top, the navigation graph is clickable, and each node shows that screen's
@@ -153,29 +144,19 @@ to those views. Filters cover tier, dimension, and verdict. The command reads
 `design-findings.json`, `findings.jsonl`, and `.ptal/decisions.jsonl`. It
 does not rewrite the findings.
 
-## Product mind map
+## Product mind map (on-demand only)
 
 `.ptal/product-map.json` is committed in the target repo, next to the ledger.
-`ptal product-map` also writes `product-map.md`, `product-map.html`, and
-`product-summary.md`. Nodes are features, screens, loops (`core`, `retention`,
-or `multi-user`), mechanics, and decisions. A decision node stores the ledger
-id (`D-0001`), not a line number. Edges are `depends-on`, `part-of`,
+Running `/ptal mind-map` (`npx ptal mind-map`) writes `product-map.md`,
+`product-map.html`, and `product-summary.md`. Nodes are features, screens,
+loops (`core`, `retention`, or `multi-user`), mechanics, and decisions (ledger
+id `D-0001`, not a line number). Edges are `depends-on`, `part-of`,
 `decided-by`, and `affects`.
 
-`ptal discover` seeds the map from `app-model.md`. `ptal graph` and
-`ptal capture` refresh it from `nav-graph.json`. Appending a line to
-`.ptal/decisions.jsonl` refreshes it again. Journeys, scenarios, and
-`by-design.md` add loops, planted features, and mechanics when those files
-exist. Findings and their screenshots attach to the screen or decision they
-cite.
-
-`product-map.html` opens offline. It has no remote scripts or stylesheets.
-Zoom, pan, and filter by node type. Selecting a node shows its decisions,
-related findings, and screenshots. `product-summary.md` is the get-up-to-speed
-text for a reviewer, the solution advocate, and the judge. Optional
-`.ptal/product-questions.json` seeds questions. An answer is included only
-when that summary already states it. `ptal product-map answer` reads only
-the summary file.
+The mind map is **never** built or refreshed automatically during `qa`,
+`design`, `redesign`, or when appending decisions. Those passes optionally read
+`.ptal/product-summary.md` if it already exists. See
+[ptal-mind-map](../../ptal-mind-map/SKILL.md).
 
 ## Roles
 
@@ -184,42 +165,22 @@ the summary file.
 | tester | one per slot, `ptal-cuj` | yes |
 | verifier | fresh subagent, `ptal-verify` | yes, candidates only |
 | design-reviewer | `ptal-design-review` | yes |
-| advocate | fresh subagent, one pass | no |
-| judge | fresh subagent | no |
+| advocate | fresh subagent, `ptal-advocate` | no |
+| judge | fresh subagent, `ptal-adjudicate` | no |
 
 The advocate and the judge must be separate subagents. The judge never wrote
 the finding and never wrote the advocate's case. The orchestrator dispatches
 them; it does not fill either role inside its own context.
 
-`ptal advocate` is that advocate pass. It reads open findings, the ledger,
-`by-design.md`, and `app-model.md`. It does not append a ledger line. It writes
-`<runDir>/advocate.jsonl` (one case: `finding_id`, `position`, `argument`,
-`evidence`, `counter_cases`, optional `proposed_modification`, `confidence`)
-and copies `position`, `argument`, and `evidence` onto the finding. A case
-with no checkable evidence is invalid and is not written. The advocate's
-driver slot is `slots/advocate`, and it does not write the repo. Findings are
-batched by screen or nav-graph node. A finding that already has a case is not
-argued again. A current ledger line that is not a reopen is not argued again.
-
-`ptal adjudicate` is the judge pass. It reads each finding the advocate
-examined, applies the ordered rubric in
-[adjudicate.md](./adjudicate.md), appends one ledger line per verdict with
-`decided_by` `judge`, and updates finding `status` / `decision_ref`. It writes
-`<runDir>/adjudicate.jsonl`. At most one reviewer rebuttal and one
-`needs-evidence` retest per finding. A current human ledger line is never
-overturned. After one `needs-evidence` line, the next judge write on that id
-must be a final verdict.
-
-`ptal pushback-eval` scores that track on the labelled buggy-shop set
-(`examples/buggy-shop/.ptal/pushback-labels.json`). It runs ledger-match →
-advocate → adjudicate for several rounds and prints a scorecard (real-bug
-concede rate, real-bug acceptance, rejection precision, flip-flop count). CI
-fails when real-bug acceptance drops below 90% or flip-flops rise above 0.
+The advocate subagent ([ptal-advocate](../../ptal-advocate/SKILL.md)) and the
+judge subagent ([ptal-adjudicate](../../ptal-adjudicate/SKILL.md)) reply directly
+in plain Markdown — no strict JSONL pipeline is required. The orchestrator
+appends new judge verdicts to `.ptal/decisions.jsonl` (`decided_by: "judge"`)
+without overwriting earlier lines or overturning `human:*` lines.
 
 ## Run controls
 
-`budget.json` in the run folder is written by `ptal start` and
-`ptal budget plan`. It is not one of the six artifact-chain files. It records
+`budget.json` in the run folder is written by `ptal start`. It is not one of the six artifact-chain files. It records
 the preset (`quick` or `deep`), `maxSubagents`, `screenshotsPerSlot`,
 `wallClockMs`, `advocateMinSeverity`, `maxAdvocateCalls`, `startedAt`, and
 `deadlineAt`.
@@ -234,8 +195,7 @@ findings qualify at any severity and still consume the advocate call cap.
 ## Findings line
 
 `findings.jsonl` is one finding object per line. The published schema is
-[findings-schema.md](./findings-schema.md). `ptal finding add` and
-`drive note --json` append a candidate and reject a line that does not match.
+[findings-schema.md](./findings-schema.md). `drive note --json` appends a candidate and reject a line that does not match.
 Free prose is rejected and is not written.
 
 A candidate leaves `status` as `candidate`, `decision_ref` as null, and
