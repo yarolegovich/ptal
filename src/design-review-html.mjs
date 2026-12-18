@@ -1,19 +1,17 @@
 /**
  * Interactive design review page.
  *
- * `ptal design-review --html` reads the findings already on disk and writes
- * `design-review-shots/design-review.html`. The structural pass and the
- * captures check do not write this file.
- *
- * The page opens offline from the run directory: CSS and script are inline,
- * and screenshots are relative files. The assessment sits at the top. The
- * navigation graph is clickable. A tactical finding shows a before/after
- * slider (or side by side). A radical finding shows the current screen beside
- * the rendered mockup. Advocate counter-case screenshots — regressions and
- * the advocate's or the ledger's image evidence — sit next to those views.
- * Filters cover tier, dimension, and verdict.
+ * `ptal report --design` reads design findings and renders an editorial
+ * side-by-side comparison page (inspired by a dark before/after showcase):
+ * - Sticky top bar with Side-by-side / Compare slider toggle and "Copy feedback"
+ * - Scrollable section pill nav jumping to assessment, graph, and each change
+ * - Side-by-side Current vs. Suggested preview (images and standalone HTML mockups)
+ * - Per-change decision selector (accept / file issue / reject) + optional comment
+ *   persisted in localStorage and associated with each change in "Copy feedback"
+ * - 100% offline-capable (inline CSS, single inline script, no remote assets)
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -31,9 +29,18 @@ import { VERDICTS } from './constants.mjs';
 
 export const DESIGN_REVIEW_HTML_FILENAME = 'design-review.html';
 
-const IMAGE_RE = /\.(png|jpe?g|webp|gif)$/i;
-const NODE_W = 168;
-const NODE_H = 64;
+const IMAGE_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
+const HTML_RE = /\.(html?|htm)$/i;
+const IMAGE_MIME = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+};
+const NODE_W = 176;
+const NODE_H = 66;
 const GAP_X = 88;
 const GAP_Y = 28;
 const PAD = 28;
@@ -53,6 +60,10 @@ function escapeHtml(value) {
   ));
 }
 
+function safeJson(value) {
+  return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
 function isInside(root, file) {
   const rel = path.relative(root, file);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
@@ -62,6 +73,64 @@ function encodeRelative(fromDir, abs) {
   const rel = path.relative(fromDir, abs).split(path.sep).join('/');
   if (!rel) return null;
   return rel.split('/').map((part) => encodeURIComponent(part)).join('/');
+}
+
+/**
+ * Resolve a safe local asset path inside `runDir` or `htmlDir`.
+ * Returns `{ abs, href, kind: 'image' | 'html', srcdoc }` or `null`.
+ */
+function resolveAsset(file, { runDir, htmlDir, served = false, inlineOutsideRun = false } = {}) {
+  if (!runDir || !htmlDir || file == null) return null;
+  const trimmed = String(file).trim();
+  if (!trimmed) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith('//')) return null;
+  if (trimmed.includes('\\') || trimmed.includes('\0')) return null;
+
+  const candidates = [path.resolve(runDir, trimmed)];
+  if (!path.isAbsolute(trimmed)) candidates.push(path.resolve(htmlDir, trimmed));
+  let chosen = null;
+  for (const abs of candidates) {
+    if (isInside(runDir, abs) || isInside(htmlDir, abs)) {
+      chosen = abs;
+      break;
+    }
+  }
+  if (!chosen) return null;
+
+  const ext = path.extname(trimmed.split('?')[0].split('#')[0]).toLowerCase();
+  const kind = HTML_RE.test(ext) ? 'html' : 'image';
+  const exists = fs.existsSync(chosen) && fs.statSync(chosen).isFile();
+
+  if (served && isInside(runDir, chosen)) {
+    const rel = path.relative(runDir, chosen).split(path.sep).join('/');
+    const href = `/files/${rel.split('/').map((p) => encodeURIComponent(p)).join('/')}`;
+    return { abs: chosen, href, kind, srcdoc: null, label: trimmed };
+  }
+
+  const outsideRun = !isInside(runDir, htmlDir);
+  if (inlineOutsideRun && outsideRun && exists) {
+    const size = fs.statSync(chosen).size;
+    if (kind === 'html' && size <= 1024 * 1024) {
+      return {
+        abs: chosen,
+        href: null,
+        kind,
+        srcdoc: fs.readFileSync(chosen, 'utf8'),
+        label: trimmed,
+      };
+    }
+    if (kind === 'image' && IMAGE_MIME[ext] && size <= 5 * 1024 * 1024) {
+      return {
+        abs: chosen,
+        href: `data:${IMAGE_MIME[ext]};base64,${fs.readFileSync(chosen).toString('base64')}`,
+        kind,
+        srcdoc: null,
+        label: trimmed,
+      };
+    }
+  }
+
+  return { abs: chosen, href: encodeRelative(htmlDir, chosen), kind, srcdoc: null, label: trimmed };
 }
 
 /**
@@ -464,27 +533,33 @@ function countBy(findings, valueOf) {
  * `defaultVerdict` is used only when the ledger has no current line.
  */
 export function buildDesignReviewModel({
-  graph,
+  graph = { nodes: [], edges: [] },
   doc,
   assessment = '',
   candidates = [],
   ledger = [],
   runDir,
   htmlDir,
+  title = '',
+  reportId = crypto.randomBytes(6).toString('hex'),
+  rejectionsPath = '.ptal/rejections.md',
+  served = false,
+  inlineOutsideRun = false,
 } = {}) {
   if (!runDir || !htmlDir) throw new Error('design review html requires a run directory');
   assertDesignFindings(doc, graph);
-  const scope = { runDir, htmlDir };
-  const findings = Array.isArray(doc.findings) ? doc.findings : [];
-  const assigned = assignCandidates(findings, Array.isArray(candidates) ? candidates : [], graph);
-  const nodes = Array.isArray(graph.nodes) ? graph.nodes : [];
+  const safeGraph = graph && typeof graph === 'object' ? graph : { nodes: [], edges: [] };
+  const scope = { runDir, htmlDir, served, inlineOutsideRun };
+  const findings = Array.isArray(doc) ? doc : (Array.isArray(doc?.findings) ? doc.findings : []);
+  const assigned = assignCandidates(findings, Array.isArray(candidates) ? candidates : [], safeGraph);
+  const nodes = Array.isArray(safeGraph.nodes) ? safeGraph.nodes : [];
   const labels = labelsFor(nodes);
-  const layout = layoutGraph(graph);
-  const byNode = nodeById(graph);
+  const layout = layoutGraph(safeGraph);
+  const byNode = nodeById(safeGraph);
 
   const items = findings.map((finding, index) => {
     const candidate = assigned.get(index) || null;
-    const ledgerEntry = latestLedger(finding, candidate, Array.isArray(ledger) ? ledger : [], graph);
+    const ledgerEntry = latestLedger(finding, candidate, Array.isArray(ledger) ? ledger : [], safeGraph);
     const advocate = advocateCase(candidate, ledgerEntry);
     const reopened = ledgerEntry?.action === 'reopen';
     let verdict = !reopened && ledgerEntry ? ledgerEntry.verdict : null;
@@ -495,28 +570,42 @@ export function buildDesignReviewModel({
     } else if (!verdict && VERDICTS.includes(finding.defaultVerdict)) {
       verdict = finding.defaultVerdict;
       verdictSource = 'default';
+    } else if (!verdict && finding.tasteOnly) {
+      verdict = 'defer-human';
+      verdictSource = 'default';
     }
     if (!verdict) {
       verdict = 'undecided';
       verdictSource = 'none';
     }
     const hrefs = counterFiles(finding, advocate)
-      .map((file) => ({ file, href: reviewImageHref(file, scope) }))
-      .filter((item) => item.href);
-    const linked = endpointIds(finding, graph);
+      .map((file) => {
+        const asset = resolveAsset(file, scope);
+        return asset?.href ? { file, href: asset.href } : null;
+      })
+      .filter(Boolean);
+    const linked = endpointIds(finding, safeGraph);
     const firstNode = [...(finding.nodes || []), ...linked][0];
-    const currentHref = nodeImage(byNode.get(firstNode), scope);
+    const currentAsset = nodeImage(byNode.get(firstNode), scope)
+      ? resolveAsset(byNode.get(firstNode)?.shot, { runDir, htmlDir: safeGraph.outputDir || htmlDir, served, inlineOutsideRun }) || { href: nodeImage(byNode.get(firstNode), scope), kind: 'image', srcdoc: null }
+      : null;
+    const beforeAsset = resolveAsset(finding.before, scope);
+    const afterAsset = resolveAsset(finding.after, scope);
+    const mockupAsset = resolveAsset(finding.mockup, scope);
     const showCounter = hrefs.length > 0 || Boolean(advocate.argument && advocate.position && advocate.position !== 'concede');
+    const id = textOrNull(finding.id) || `DF-${String(index + 1).padStart(4, '0')}`;
+    const tier = textOrNull(finding.tier) || (mockupAsset ? 'radical' : 'tactical');
     return {
-      id: finding.id,
-      tier: finding.tier,
-      dimension: finding.dimension || 'unset',
-      lens: finding.lens,
-      direction: finding.direction,
-      title: finding.title,
-      proposal: finding.proposal,
-      rationale: textOrNull(finding.rationale),
-      risk: textOrNull(finding.risk),
+      index,
+      id,
+      tier,
+      dimension: textOrNull(finding.dimension) || 'unset',
+      lens: textOrNull(finding.lens) || 'ergonomics',
+      direction: textOrNull(finding.direction) || '',
+      title: textOrNull(finding.title) || textOrNull(finding.summary) || `Change ${index + 1}`,
+      proposal: textOrNull(finding.proposal) || textOrNull(finding.fix) || textOrNull(finding.recommendation) || '',
+      rationale: textOrNull(finding.rationale) || textOrNull(finding.why) || textOrNull(finding.what),
+      risk: textOrNull(finding.risk) || textOrNull(finding.risks),
       verdict,
       verdictSource,
       decisionId: textOrNull(ledgerEntry?.id),
@@ -524,10 +613,14 @@ export function buildDesignReviewModel({
       reopened,
       nodes: [...linked],
       edges: Array.isArray(finding.edges) ? [...finding.edges] : [],
-      beforeHref: reviewImageHref(finding.before, scope),
-      afterHref: reviewImageHref(finding.after, scope),
-      mockupHref: reviewImageHref(finding.mockup, scope),
-      currentHref,
+      beforeHref: beforeAsset?.href || null,
+      afterHref: afterAsset?.href || null,
+      mockupHref: mockupAsset?.href || null,
+      currentHref: currentAsset?.href || null,
+      beforeAsset,
+      afterAsset,
+      mockupAsset,
+      currentAsset,
       counter: hrefs,
       advocatePosition: advocate.position,
       advocateArgument: advocate.argument,
@@ -544,7 +637,7 @@ export function buildDesignReviewModel({
 
   const edgeGroups = new Map();
   const renderedEdges = [];
-  for (const edge of Array.isArray(graph.edges) ? graph.edges : []) {
+  for (const edge of Array.isArray(safeGraph.edges) ? safeGraph.edges : []) {
     const id = edgeKey(edge);
     const from = layout.positions.get(String(edge.from));
     const to = layout.positions.get(String(edge.to));
@@ -563,12 +656,16 @@ export function buildDesignReviewModel({
   }
 
   return {
+    title: textOrNull(title) || textOrNull(doc?.title) || 'Design review',
+    reportId,
+    rejectionsPath,
+    served,
     assessmentHtml: assessment && String(assessment).trim()
       ? renderMarkdown(assessment)
       : '<p>No assessment.</p>',
     counts: {
       screens: nodes.length,
-      flows: Array.isArray(graph.edges) ? graph.edges.length : 0,
+      flows: Array.isArray(safeGraph.edges) ? safeGraph.edges.length : 0,
       findings: items.length,
       tactical: tierCounts.get('tactical') || 0,
       radical: tierCounts.get('radical') || 0,
@@ -639,34 +736,89 @@ function pill(className, text) {
   return `<span class="pill ${className}">${escapeHtml(text)}</span>`;
 }
 
-function shotFigure(className, caption, href, alt) {
-  if (!href) {
-    return `<figure class="pane ${className}"><figcaption>${escapeHtml(caption)}</figcaption><p class="missing">No ${escapeHtml(caption.toLowerCase())} screenshot yet.</p></figure>`;
+function paneMarkup(className, label, asset, alt, emptyText, { isAfter = false } = {}) {
+  const openLink = asset && asset.kind === 'html' && asset.href
+    ? `<a class="open-link" href="${escapeHtml(asset.href)}" target="_blank" rel="noopener">Open ↗</a>`
+    : '';
+  const head = `<div class="col-head"><span class="col-label${isAfter ? ' after' : ''}"><span class="dot"></span>${escapeHtml(label)}</span>${openLink}</div>`;
+  if (!asset || (!asset.href && !asset.srcdoc)) {
+    return `<figure class="pane ${className}">${head}<div class="frame-shell${isAfter ? ' after-shell' : ''} is-empty"><p class="missing">${escapeHtml(emptyText)}</p></div></figure>`;
   }
-  return `<figure class="pane ${className}"><figcaption>${escapeHtml(caption)}</figcaption><img class="shot ${className}" alt="${escapeHtml(alt)}" src="${escapeHtml(href)}"></figure>`;
+  if (asset.kind === 'html') {
+    const srcAttr = asset.srcdoc != null
+      ? `srcdoc="${escapeHtml(asset.srcdoc)}"`
+      : `src="${escapeHtml(asset.href)}"`;
+    return `<figure class="pane ${className}">${head}<div class="frame-shell${isAfter ? ' after-shell' : ''} is-mockup"><iframe class="mockup-frame" sandbox="allow-scripts" loading="lazy" title="${escapeHtml(alt)}" ${srcAttr}></iframe></div></figure>`;
+  }
+  return `<figure class="pane ${className}">${head}<div class="frame-shell${isAfter ? ' after-shell' : ''}"><img class="shot ${className}" alt="${escapeHtml(alt)}" src="${escapeHtml(asset.href)}" loading="lazy"></div></figure>`;
+}
+
+function shotFigure(className, caption, href, alt) {
+  const asset = href ? { href, kind: HTML_RE.test(href) ? 'html' : 'image', srcdoc: null } : null;
+  const isAfter = className === 'after' || className === 'mockup';
+  return paneMarkup(className, caption, asset, alt, `No ${caption.toLowerCase()} preview yet.`, { isAfter });
 }
 
 function tacticalCompare(item) {
-  const ready = item.beforeHref && item.afterHref;
-  if (!ready) {
-    return `<div class="compare" data-mode="slider">${shotFigure('before', 'Before', item.beforeHref, `Before: ${item.title}`)}${shotFigure('after', 'After', item.afterHref, `After: ${item.title}`)}</div>`;
+  const bothImages = Boolean(
+    item.beforeAsset?.kind === 'image' && item.beforeAsset?.href
+    && item.afterAsset?.kind === 'image' && item.afterAsset?.href,
+  );
+  if (!bothImages) {
+    const left = paneMarkup(
+      'before',
+      'Current · Before',
+      item.beforeAsset || item.currentAsset,
+      `Current: ${item.title}`,
+      'No current screenshot captured yet.',
+    );
+    const right = paneMarkup(
+      'after',
+      'Suggested · After',
+      item.afterAsset || item.mockupAsset,
+      `Suggested: ${item.title}`,
+      'No suggested preview yet — see proposed change below.',
+      { isAfter: true },
+    );
+    return `<div class="compare" data-mode="side">${left}${right}</div>`;
   }
-  return `<div class="compare" data-mode="slider" style="--pos: 50%">
-    <img class="shot after" alt="${escapeHtml(`After: ${item.title}`)}" src="${escapeHtml(item.afterHref)}">
-    <div class="before-clip"><img class="shot before" alt="${escapeHtml(`Before: ${item.title}`)}" src="${escapeHtml(item.beforeHref)}"></div>
-    <div class="handles" aria-hidden="true"><span>Before</span><span>After</span></div>
+  return `<div class="compare has-slider" data-mode="side" style="--pos: 50%">
+    <div class="before-clip">
+      <div class="col-head side-only"><span class="col-label"><span class="dot"></span>Current · Before</span></div>
+      <div class="frame-shell"><img class="shot before" alt="${escapeHtml(`Before: ${item.title}`)}" src="${escapeHtml(item.beforeAsset.href)}"></div>
+    </div>
+    <div class="after-wrap">
+      <div class="col-head side-only"><span class="col-label after"><span class="dot"></span>Suggested · After</span></div>
+      <div class="frame-shell after-shell"><img class="shot after" alt="${escapeHtml(`After: ${item.title}`)}" src="${escapeHtml(item.afterAsset.href)}"></div>
+    </div>
+    <div class="handles" aria-hidden="true"><span>Current</span><span>Suggested</span></div>
     <input class="slider" type="range" min="0" max="100" value="50" aria-label="${escapeHtml(`Before and after slider for ${item.title}`)}">
   </div>`;
 }
 
 function radicalCompare(item) {
-  return `<div class="compare radical" data-mode="side">${shotFigure('current', 'Current', item.currentHref, `Current screen: ${item.title}`)}${shotFigure('mockup', 'Mockup', item.mockupHref, `Radical mockup: ${item.title}`)}</div>`;
+  const left = paneMarkup(
+    'current',
+    'Current · Screen',
+    item.currentAsset || item.beforeAsset,
+    `Current screen: ${item.title}`,
+    'No current screenshot captured yet.',
+  );
+  const right = paneMarkup(
+    'mockup',
+    'Suggested · Mockup',
+    item.mockupAsset || item.afterAsset,
+    `Suggested mockup: ${item.title}`,
+    'No mockup preview attached yet — see proposed change below.',
+    { isAfter: true },
+  );
+  return `<div class="compare radical" data-mode="side">${left}${right}</div>`;
 }
 
 function counterColumn(item) {
   if (!item.showCounter) return '';
   const shots = item.counter.map((shot) => (
-    `<figure class="pane counter-shot"><figcaption>Counter-case</figcaption><img class="shot counter-shot" alt="${escapeHtml(`Counter-case: ${item.title}`)}" src="${escapeHtml(shot.href)}"></figure>`
+    `<figure class="pane counter-shot"><figcaption>Counter-case</figcaption><img class="shot counter-shot" alt="${escapeHtml(`Counter-case: ${item.title}`)}" src="${escapeHtml(shot.href)}" loading="lazy"></figure>`
   )).join('');
   const position = item.advocatePosition ? `<p class="position">${escapeHtml(item.advocatePosition)}</p>` : '';
   const argument = item.advocateArgument ? `<p class="argument">${escapeHtml(item.advocateArgument)}</p>` : '';
@@ -689,23 +841,55 @@ function verdictNote(item) {
   return '<p class="verdict-note">No verdict yet.</p>';
 }
 
-function findingArticle(item) {
+function findingArticle(item, index = 0) {
+  const num = String(index + 1).padStart(2, '0');
   const compare = item.tier === 'radical' ? radicalCompare(item) : tacticalCompare(item);
-  const rationale = item.rationale ? `<p class="rationale">${escapeHtml(item.rationale)}</p>` : '';
-  const risk = item.risk ? `<p class="risk">Risk: ${escapeHtml(item.risk)}</p>` : '';
-  const conceded = item.conceded ? '<p class="advocate-note">Advocate conceded.</p>' : '';
   const dimension = item.dimension === 'unset' ? '' : pill('dimension', item.dimension);
-  return `<article class="finding" id="${escapeHtml(item.id)}" data-tier="${escapeHtml(item.tier)}" data-dimension="${escapeHtml(item.dimension)}" data-verdict="${escapeHtml(item.verdict)}" data-verdict-source="${escapeHtml(item.verdictSource)}" data-nodes="${escapeHtml(JSON.stringify(item.nodes))}" data-edges="${escapeHtml(JSON.stringify(item.edges))}">
-    <header class="finding-head">
-      <p class="pills">${pill(item.tier, item.tier)}${dimension}${pill('lens', item.lens)}${pill('direction', item.direction)}${pill(`verdict ${item.verdict}`, item.verdict)}</p>
-      <h3>${escapeHtml(item.title)}</h3>
+  const direction = item.direction ? pill('direction', item.direction) : '';
+  const screenMeta = item.nodes.length ? ` · ${item.nodes.join(', ')}` : '';
+  const callouts = [];
+  if (item.proposal) {
+    callouts.push(`<div class="callout"><span class="callout-num">1</span><div><b>Proposed change</b><p class="proposal">${inlineMarkdown(item.proposal)}</p></div></div>`);
+  }
+  if (item.rationale) {
+    callouts.push(`<div class="callout"><span class="callout-num">2</span><div><b>Why it matters</b><p class="rationale">${inlineMarkdown(item.rationale)}</p></div></div>`);
+  }
+  if (item.risk) {
+    callouts.push(`<div class="callout"><span class="callout-num">3</span><div><b>Risks &amp; trade-offs</b><p class="risk">Risk: ${inlineMarkdown(item.risk)}</p></div></div>`);
+  }
+  const conceded = item.conceded ? '<p class="advocate-note">Advocate conceded.</p>' : '';
+  const initialDecision = item.verdict === 'accept' || item.verdict === 'accept-modified'
+    ? 'accept'
+    : item.verdict === 'reject'
+      ? 'reject'
+      : '';
+  return `<article class="finding compare-card" id="${escapeHtml(item.id)}" data-index="${index}" data-tier="${escapeHtml(item.tier)}" data-dimension="${escapeHtml(item.dimension)}" data-verdict="${escapeHtml(item.verdict)}" data-verdict-source="${escapeHtml(item.verdictSource)}" data-decision="${escapeHtml(initialDecision)}" data-nodes="${escapeHtml(JSON.stringify(item.nodes))}" data-edges="${escapeHtml(JSON.stringify(item.edges))}">
+    <header class="finding-head compare-top">
+      <div class="compare-title-block">
+        <span class="compare-num">Change ${num} · ${escapeHtml(item.id)}${escapeHtml(screenMeta)}</span>
+        <h3>${escapeHtml(item.title)}</h3>
+        ${verdictNote(item)}
+        ${conceded}
+      </div>
+      <p class="pills">${pill(item.tier, item.tier)}${dimension}${pill('lens', item.lens)}${direction}${pill(`verdict ${item.verdict}`, item.verdict)}</p>
     </header>
-    <p class="proposal">${escapeHtml(item.proposal)}</p>
-    ${rationale}
-    ${risk}
-    ${verdictNote(item)}
-    ${conceded}
-    <div class="views">${compare}${counterColumn(item)}</div>
+    <div class="views${item.showCounter ? ' has-counter' : ''}">${compare}${counterColumn(item)}</div>
+    ${callouts.length ? `<div class="callouts">${callouts.join('')}</div>` : ''}
+    <div class="feedback-bar">
+      <label class="feedback-dec">
+        <span>Decision</span>
+        <select class="decision-select" data-finding-id="${escapeHtml(item.id)}" aria-label="Decision for ${escapeHtml(item.title)}">
+          <option value=""${initialDecision === '' ? ' selected' : ''}>Undecided</option>
+          <option value="accept"${initialDecision === 'accept' ? ' selected' : ''}>Accept / apply</option>
+          <option value="file issue"${initialDecision === 'file issue' ? ' selected' : ''}>File issue</option>
+          <option value="reject"${initialDecision === 'reject' ? ' selected' : ''}>Reject</option>
+        </select>
+      </label>
+      <label class="feedback-note">
+        <span>Comment <small>(optional)</small></span>
+        <textarea class="change-comment" rows="2" data-finding-id="${escapeHtml(item.id)}" placeholder="Add a comment or tweak for this change…" aria-label="Comment for ${escapeHtml(item.title)}"></textarea>
+      </label>
+    </div>
   </article>`;
 }
 
@@ -733,15 +917,32 @@ function graphSvg(graph) {
   </svg>`;
 }
 
-const CLIENT_SCRIPT = `
+function buildClientScript(clientData) {
+  return `
 (function () {
-  var state = { tier: 'all', dimension: 'all', verdict: 'all', node: null, edge: null, compare: 'slider' };
+  var DATA = ${safeJson(clientData)};
+  var storageKey = 'ptal.designFeedback.' + DATA.reportId;
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (e) { saved = {}; }
+
+  var state = { tier: 'all', dimension: 'all', verdict: 'all', node: null, edge: null, compare: 'side' };
   var findings = Array.prototype.slice.call(document.querySelectorAll('.finding'));
   var nodes = Array.prototype.slice.call(document.querySelectorAll('.node'));
   var edges = Array.prototype.slice.call(document.querySelectorAll('.edge'));
   var title = document.getElementById('screen-title');
   var empty = document.getElementById('empty');
   var showAll = document.getElementById('show-all');
+  var feedbackCount = document.getElementById('feedback-count');
+  var toast = document.getElementById('toast');
+  var toastTimer = null;
+
+  function showToast(msg) {
+    if (!toast) return;
+    toast.textContent = msg;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { toast.hidden = true; }, 2400);
+  }
 
   function idList(el, name) {
     var raw = el.getAttribute(name);
@@ -752,6 +953,141 @@ const CLIENT_SCRIPT = `
     } catch (err) {
       return [];
     }
+  }
+
+  function persistFeedback() {
+    var out = {};
+    DATA.items.forEach(function (item) {
+      if (item.decision || item.comment) {
+        out[item.id] = { decision: item.decision, comment: item.comment };
+      }
+    });
+    try { localStorage.setItem(storageKey, JSON.stringify(out)); } catch (e) {}
+  }
+
+  function updateFeedbackCount() {
+    if (!feedbackCount) return;
+    var count = 0;
+    DATA.items.forEach(function (item) {
+      if (item.decision || (item.comment && item.comment.trim())) count += 1;
+    });
+    feedbackCount.textContent = String(count);
+  }
+
+  function logRejection(item) {
+    if (!DATA.served || typeof fetch !== 'function') return;
+    fetch('/api/reject', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: item.title,
+        severity: item.tier || 'design',
+        reason: item.comment || '',
+      }),
+    }).then(function (res) {
+      if (res && res.ok) showToast('Saved rejection to ' + DATA.rejectionsPath);
+    }).catch(function () {});
+  }
+
+  var itemById = {};
+  DATA.items.forEach(function (item) {
+    itemById[item.id] = item;
+    if (saved[item.id]) {
+      if (typeof saved[item.id].decision === 'string') item.decision = saved[item.id].decision;
+      if (typeof saved[item.id].comment === 'string') item.comment = saved[item.id].comment;
+    }
+  });
+
+  findings.forEach(function (card) {
+    var id = card.id;
+    var item = itemById[id];
+    if (!item) return;
+    var sel = card.querySelector('.decision-select');
+    var note = card.querySelector('.change-comment');
+    if (sel) {
+      sel.value = item.decision || '';
+      card.setAttribute('data-decision', item.decision || '');
+      sel.addEventListener('change', function () {
+        item.decision = sel.value;
+        card.setAttribute('data-decision', item.decision);
+        if (note) {
+          note.placeholder = item.decision === 'reject'
+            ? 'Why reject this change? (optional, saved to rejections log)…'
+            : 'Add a comment or tweak for this change…';
+        }
+        persistFeedback();
+        updateFeedbackCount();
+        if (item.decision === 'reject') logRejection(item);
+      });
+    }
+    if (note) {
+      note.value = item.comment || '';
+      note.addEventListener('input', function () {
+        item.comment = note.value.trim();
+        persistFeedback();
+        updateFeedbackCount();
+      });
+      note.addEventListener('blur', function () {
+        item.comment = note.value.trim();
+        persistFeedback();
+        updateFeedbackCount();
+        if (item.decision === 'reject' && item.comment) logRejection(item);
+      });
+    }
+  });
+  updateFeedbackCount();
+
+  function formatFeedbackMarkdown() {
+    var groups = { accept: [], 'file issue': [], reject: [], commented: [] };
+    DATA.items.forEach(function (item) {
+      var hasComment = Boolean(item.comment && item.comment.trim());
+      if (groups[item.decision]) groups[item.decision].push(item);
+      else if (hasComment) groups.commented.push(item);
+    });
+    var lines = ['# Design review feedback — ' + DATA.title, ''];
+    function appendGroup(heading, list, commentLabel) {
+      if (!list.length) return;
+      lines.push('## ' + heading + ' (' + list.length + ')');
+      list.forEach(function (item) {
+        var meta = [item.id, item.tier, item.dimension && item.dimension !== 'unset' ? item.dimension : '']
+          .filter(Boolean).join(' · ');
+        lines.push('- [' + meta + '] ' + item.title);
+        if (item.comment && item.comment.trim()) {
+          lines.push('  - ' + commentLabel + ': ' + item.comment.trim().replace(/\\s*\\n\\s*/g, ' '));
+        }
+      });
+      lines.push('');
+    }
+    appendGroup('Accept / apply', groups.accept, 'Comment');
+    appendGroup('File issue', groups['file issue'], 'Comment');
+    appendGroup('Reject — record in ' + DATA.rejectionsPath, groups.reject, 'Reason');
+    appendGroup('Comments (no decision yet)', groups.commented, 'Comment');
+    if (lines.length === 2) lines.push('No decisions or comments entered yet.');
+    return lines.join('\\n').trim() + '\\n';
+  }
+
+  var copyBtn = document.getElementById('copy-feedback');
+  var copyModal = document.getElementById('copy-modal');
+  var copyText = document.getElementById('copy-text');
+  if (copyBtn) {
+    copyBtn.addEventListener('click', function () {
+      var text = formatFeedbackMarkdown();
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          showToast('Copied feedback to clipboard');
+        }).catch(function () {
+          if (copyText && copyModal) {
+            copyText.value = text;
+            copyModal.hidden = false;
+            copyText.select();
+          }
+        });
+      } else if (copyText && copyModal) {
+        copyText.value = text;
+        copyModal.hidden = false;
+        copyText.select();
+      }
+    });
   }
 
   function matches(card) {
@@ -790,10 +1126,12 @@ const CLIENT_SCRIPT = `
       button.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     Array.prototype.forEach.call(document.querySelectorAll('[data-compare]'), function (button) {
-      button.setAttribute('aria-pressed', state.compare === button.getAttribute('data-compare') ? 'true' : 'false');
+      var on = state.compare === button.getAttribute('data-compare');
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+      button.classList.toggle('active', on);
     });
-    Array.prototype.forEach.call(document.querySelectorAll('.compare:not(.radical)'), function (box) {
-      if (box.querySelector('.slider')) box.setAttribute('data-mode', state.compare);
+    Array.prototype.forEach.call(document.querySelectorAll('.compare.has-slider'), function (box) {
+      box.setAttribute('data-mode', state.compare);
     });
     if (title) {
       if (state.node) {
@@ -814,6 +1152,10 @@ const CLIENT_SCRIPT = `
     if (showAll) showAll.hidden = !state.node && !state.edge;
   }
 
+  var lightbox = document.getElementById('lightbox');
+  var lbImg = document.getElementById('lb-img');
+  var lbLabel = document.getElementById('lb-label');
+
   document.addEventListener('click', function (event) {
     var filter = event.target.closest && event.target.closest('[data-filter]');
     if (filter) {
@@ -831,6 +1173,24 @@ const CLIENT_SCRIPT = `
       state.node = null;
       state.edge = null;
       apply();
+      return;
+    }
+    var closeBtn = event.target.closest && event.target.closest('[data-close]');
+    if (closeBtn) {
+      var target = document.getElementById(closeBtn.getAttribute('data-close'));
+      if (target) target.hidden = true;
+      return;
+    }
+    if (event.target.classList && event.target.classList.contains('modal-bg')) {
+      event.target.hidden = true;
+      return;
+    }
+    var shot = event.target.closest && event.target.closest('img.shot');
+    if (shot && lightbox && lbImg) {
+      lbImg.src = shot.src;
+      lbImg.alt = shot.alt || '';
+      if (lbLabel) lbLabel.textContent = shot.alt || '';
+      lightbox.hidden = false;
       return;
     }
     var node = event.target.closest && event.target.closest('.node');
@@ -851,6 +1211,11 @@ const CLIENT_SCRIPT = `
   });
 
   document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+      if (copyModal) copyModal.hidden = true;
+      if (lightbox) lightbox.hidden = true;
+      return;
+    }
     if (event.key !== 'Enter' && event.key !== ' ') return;
     var target = event.target.closest && event.target.closest('.node, .edge');
     if (!target) return;
@@ -867,158 +1232,748 @@ const CLIENT_SCRIPT = `
     sync();
   });
 
+  // Scroll-spy for section pills
+  if (typeof IntersectionObserver !== 'undefined') {
+    var secPills = Array.prototype.slice.call(document.querySelectorAll('.sec-pill'));
+    var targets = secPills.map(function (p) { return document.getElementById((p.getAttribute('href') || '').slice(1)); }).filter(Boolean);
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        var href = '#' + entry.target.id;
+        secPills.forEach(function (p) { p.classList.toggle('active', p.getAttribute('href') === href); });
+      });
+    }, { rootMargin: '-18% 0px -70% 0px' });
+    targets.forEach(function (t) { io.observe(t); });
+  }
+
   apply();
 })();
 `;
+}
 
 const PAGE_STYLE = `
 :root {
-  color-scheme: light;
-  --paper: #f3efe6;
-  --ink: #1c1915;
-  --muted: #5c564c;
-  --line: #e2d9cc;
-  --card: #fffdf8;
-  --accept: #1f6b4a;
-  --accept-bg: #e5f4ec;
-  --reject: #9a3412;
-  --reject-bg: #fde8df;
-  --defer: #854d0e;
-  --defer-bg: #fbf3d5;
-  --prior: #44403c;
-  --prior-bg: #ece7df;
-  --radical: #5b3d8a;
-  --radical-bg: #efe7f7;
+  color-scheme: dark;
+  --bg: #050505;
+  --surface-1: #0e0e0e;
+  --surface-2: #171717;
+  --surface-3: #222222;
+  --ink: #f5f5f0;
+  --muted: #a3a3a3;
+  --stone: #8a8a8a;
+  --hairline: rgba(255, 255, 255, 0.09);
+  --hairline-inner: rgba(255, 255, 255, 0.06);
+  --hairline-strong: rgba(255, 255, 255, 0.18);
+  --gold: #d4c3a3;
+  --gold-bg: rgba(212, 195, 163, 0.08);
+  --gold-border: rgba(212, 195, 163, 0.36);
+  --sage: #34d399;
+  --sage-bg: rgba(52, 211, 153, 0.10);
+  --sage-border: rgba(52, 211, 153, 0.30);
+  --amber: #fbbf24;
+  --amber-bg: rgba(251, 191, 36, 0.10);
+  --amber-border: rgba(251, 191, 36, 0.30);
+  --clay: #f87171;
+  --clay-bg: rgba(248, 113, 113, 0.10);
+  --clay-border: rgba(248, 113, 113, 0.30);
+  --blue: #93b4d4;
+  --blue-bg: rgba(147, 180, 212, 0.12);
+  --blue-border: rgba(147, 180, 212, 0.32);
+  --serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; background: var(--paper); color: var(--ink); }
-body { font: 15px/1.45 "Segoe UI", Helvetica, Arial, sans-serif; padding: 28px 32px 48px; }
-header.page { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
-.eyebrow { margin: 0 0 4px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-h1 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
-h2 { margin: 28px 0 12px; font-size: 18px; }
-h3 { margin: 8px 0; font-size: 18px; }
-h4 { margin: 0 0 8px; font-size: 14px; }
-.offline { border: 1px solid #c4b8a4; background: #fff; border-radius: 999px; padding: 6px 12px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.counts { display: flex; gap: 8px; margin: 16px 0; flex-wrap: wrap; }
-.count { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; min-width: 108px; }
-.count b { display: block; font-size: 20px; letter-spacing: -0.03em; }
-.count span { color: var(--muted); font-size: 12px; }
-#assessment { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 8px 18px 4px; }
-#assessment h1 { font-size: 22px; margin: 12px 0; }
-#assessment h2 { margin: 16px 0 8px; font-size: 16px; }
-#assessment p, #assessment li { color: var(--ink); }
-#assessment code, .proposal code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-.filters { display: flex; flex-direction: column; gap: 10px; margin: 18px 0; }
-.filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.filter-label { width: 92px; color: var(--muted); font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; }
-button { font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; cursor: pointer; }
-button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-button:focus-visible, .node:focus-visible, .edge:focus-visible { outline: 2px solid var(--accept); outline-offset: 2px; }
-.n { color: inherit; opacity: 0.7; font-size: 12px; }
-.graph-wrap { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
-#graph { display: block; font-family: "Segoe UI", Helvetica, Arial, sans-serif; }
-.node, .edge { cursor: pointer; }
-.node rect { fill: var(--card); stroke: #c4b8a4; stroke-width: 1.5; }
-.node.is-selected rect { stroke: var(--accept); stroke-width: 2.5; }
-.node.is-dimmed { opacity: 0.38; }
-.route { fill: var(--ink); font-size: 13px; }
-.meta, .edge-label, .empty-graph { fill: var(--muted); font-size: 11px; }
-.edge .line { fill: none; stroke: #8a8175; stroke-width: 1.5; marker-end: url(#arrow); }
-.edge .hit { fill: none; stroke: transparent; stroke-width: 16; }
-.edge.is-selected .line { stroke: var(--accept); stroke-width: 2.2; }
-#arrow path { fill: #8a8175; }
-.screen-bar { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
-#show-all[hidden], #empty[hidden], .finding[hidden] { display: none !important; }
-#empty { color: var(--muted); }
-.finding { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px 18px; margin: 0 0 14px; }
-.pills { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
-.pill { display: inline-block; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 650; background: var(--prior-bg); color: var(--prior); }
-.pill.tactical, .pill.verdict.accept, .pill.verdict.accept-modified { background: var(--accept-bg); color: var(--accept); }
-.pill.radical { background: var(--radical-bg); color: var(--radical); }
-.pill.verdict.reject { background: var(--reject-bg); color: var(--reject); }
-.pill.verdict.defer-human, .pill.verdict.needs-evidence { background: var(--defer-bg); color: var(--defer); }
-.proposal, .rationale, .risk, .verdict-note, .advocate-note, .argument, .position { margin: 8px 0 0; }
-.verdict-note, .risk, .position { color: var(--muted); font-size: 13px; }
-.views { display: grid; grid-template-columns: minmax(240px, 380px) minmax(180px, 280px); gap: 16px; align-items: start; margin-top: 14px; }
-.views:not(:has(.counter)) { grid-template-columns: minmax(240px, 420px); }
-.compare { position: relative; width: 100%; background: #16130f; border-radius: 12px; overflow: hidden; container-type: size; }
-.compare:not(.radical) { aspect-ratio: 390 / 700; }
-.compare.radical, .compare:not(.radical)[data-mode="side"] {
-  display: grid; grid-template-columns: 1fr 1fr; gap: 8px; background: transparent; overflow: visible; aspect-ratio: auto; container-type: normal;
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 15px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+  padding-bottom: 96px;
 }
-.compare .shot { width: 100%; height: 100%; object-fit: contain; background: #16130f; }
-.compare:not(.radical) .before, .compare:not(.radical) .after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.compare:not(.radical) .before-clip { position: absolute; top: 0; left: 0; bottom: 0; width: var(--pos, 50%); overflow: hidden; border-right: 2px solid #fffdf8; z-index: 1; }
-.compare:not(.radical) .before-clip .before { width: 100cqi; height: 100cqb; max-width: none; }
-.compare:not(.radical)[data-mode="side"] .before,
-.compare:not(.radical)[data-mode="side"] .after,
-.compare:not(.radical)[data-mode="side"] .before-clip { position: static; width: auto; height: auto; overflow: visible; border-right: 0; z-index: auto; }
-.compare:not(.radical)[data-mode="side"] .before-clip { order: 1; }
-.compare:not(.radical)[data-mode="side"] .after { order: 2; }
-.compare:not(.radical)[data-mode="side"] .shot { position: static; aspect-ratio: 390 / 700; border-radius: 12px; }
-.compare:not(.radical)[data-mode="side"] .slider, .compare:not(.radical)[data-mode="side"] .handles { display: none; }
-.handles { position: absolute; left: 10px; right: 10px; top: 8px; display: flex; justify-content: space-between; z-index: 2; color: #fffdf8; font-size: 11px; text-shadow: 0 1px 2px #16130f; }
-.slider { position: absolute; left: 12px; right: 12px; bottom: 12px; width: calc(100% - 24px); z-index: 2; margin: 0; }
-.pane figcaption, .counter figcaption { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.missing { margin: 0; color: var(--muted); font-size: 13px; background: var(--prior-bg); border-radius: 12px; padding: 18px 12px; }
-.counter { background: var(--reject-bg); border-radius: 12px; padding: 12px; }
-.counter .shot { width: 100%; border-radius: 8px; background: #16130f; }
-.counter figure { margin: 0 0 8px; }
-footer { margin-top: 18px; color: var(--muted); font-size: 12px; }
-@media (max-width: 720px) {
-  body { padding: 18px 14px 32px; }
-  .views { grid-template-columns: 1fr; }
+a { color: inherit; }
+button, select, textarea { font-family: inherit; }
+img { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
+
+.wrap { max-width: 1260px; margin: 0 auto; padding: 0 24px; }
+
+/* Sticky top bar */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: rgba(5, 5, 5, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--hairline);
+}
+.topbar-inner {
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 10px 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+}
+.brand-wordmark {
+  font: 500 16px/1 var(--serif);
+  letter-spacing: 0.22em;
+  color: var(--ink);
+}
+.brand-tag {
+  font: 600 11px/1 var(--sans);
+  letter-spacing: 0.06em;
+  color: var(--gold);
+  background: var(--gold-bg);
+  border: 1px solid var(--gold-border);
+  border-radius: 999px;
+  padding: 4px 9px;
+}
+.topbar-controls {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ctrl-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+.ctrl-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: 500 12px/1 var(--sans);
+  padding: 6px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 140ms, color 140ms;
+}
+.ctrl-btn:hover { color: var(--ink); }
+.ctrl-btn.active, .ctrl-btn[aria-pressed="true"] {
+  background: var(--ink);
+  color: #050505;
+  font-weight: 600;
+}
+.copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--gold-border);
+  background: var(--gold);
+  color: #050505;
+  font: 600 12.5px/1 var(--sans);
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: opacity 140ms;
+}
+.copy-btn:hover { opacity: 0.9; }
+.copy-btn .badge {
+  background: rgba(5, 5, 5, 0.16);
+  color: #050505;
+  font: 700 11px/1 var(--sans);
+  padding: 2px 6px;
+  border-radius: 999px;
+}
+
+/* Section pill nav */
+.section-nav {
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  background: rgba(5, 5, 5, 0.72);
+}
+.section-nav-inner {
+  max-width: 1260px;
+  margin: 0 auto;
+  padding: 7px 24px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.section-nav-inner::-webkit-scrollbar { display: none; }
+.sec-pill {
+  flex: 0 0 auto;
+  text-decoration: none;
+  font: 500 12px/1 var(--sans);
+  color: var(--muted);
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sec-pill:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
+.sec-pill.active { color: var(--ink); background: var(--surface-3); border-color: var(--hairline-strong); }
+
+/* Hero */
+.hero { padding: 48px 0 32px; }
+.eyebrow {
+  margin: 0 0 8px;
+  font: 600 11px/1.2 var(--sans);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--stone);
+}
+.hero h1 {
+  font: 400 clamp(2rem, 4.4vw, 3.2rem)/1.08 var(--serif);
+  letter-spacing: -0.015em;
+  margin: 0 0 12px;
+}
+.hero-sub {
+  margin: 0 0 22px;
+  color: var(--muted);
+  font-size: 14.5px;
+  max-width: 68ch;
+}
+.counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 1px;
+  background: var(--hairline);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  overflow: hidden;
+}
+.count { background: var(--surface-1); padding: 16px 18px; }
+.count b { display: block; font: 400 28px/1.1 var(--serif); color: var(--gold); }
+.count span { color: var(--muted); font-size: 12.5px; }
+
+/* Sections */
+.section {
+  padding-top: 40px;
+  margin-top: 32px;
+  border-top: 1px solid var(--hairline);
+  scroll-margin-top: 108px;
+}
+h2.sec-title {
+  font: 400 clamp(1.35rem, 2.4vw, 1.8rem)/1.15 var(--serif);
+  margin: 4px 0 14px;
+}
+#assessment {
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  padding: 20px 24px;
+  scroll-margin-top: 108px;
+}
+#assessment h2 { font: 400 1.4rem/1.2 var(--serif); margin: 0 0 10px; }
+#assessment h3 { font: 600 14.5px/1.3 var(--sans); margin: 16px 0 6px; color: var(--gold); }
+#assessment p, #assessment li { color: var(--muted); font-size: 14px; }
+#assessment p strong, #assessment li strong { color: var(--ink); }
+#assessment code, .callout code {
+  font-family: var(--mono);
+  font-size: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline-inner);
+  border-radius: 5px;
+  padding: 1px 5px;
+  color: var(--ink);
+}
+
+/* Filters */
+.filters {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 22px 0 18px;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  padding: 14px 16px;
+}
+.filter { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.filter-label {
+  width: 88px;
+  color: var(--stone);
+  font: 600 11px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.filter button, #show-all {
+  font: 500 12px/1 var(--sans);
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 6px 11px;
+  cursor: pointer;
+}
+.filter button:hover, #show-all:hover { color: var(--ink); border-color: var(--hairline-strong); }
+.filter button[aria-pressed="true"] { background: var(--ink); color: #050505; border-color: var(--ink); font-weight: 600; }
+button:focus-visible, .node:focus-visible, .edge:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+.n { opacity: 0.7; font-size: 11px; margin-left: 2px; }
+
+/* Navigation graph */
+.graph-wrap {
+  overflow-x: auto;
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  padding: 8px;
+}
+#graph { display: block; font-family: var(--sans); }
+.node, .edge { cursor: pointer; }
+.node rect { fill: var(--surface-2); stroke: var(--hairline-strong); stroke-width: 1.2; }
+.node:hover rect { stroke: var(--gold); }
+.node.is-selected rect { stroke: var(--gold); stroke-width: 2; fill: #1d1a14; }
+.node.is-dimmed { opacity: 0.32; }
+.route { fill: var(--ink); font-size: 12.5px; font-weight: 500; }
+.meta, .edge-label, .empty-graph { fill: var(--muted); font-size: 10.5px; }
+.edge .line { fill: none; stroke: #5a574e; stroke-width: 1.4; marker-end: url(#arrow); }
+.edge .hit { fill: none; stroke: transparent; stroke-width: 16; }
+.edge.is-selected .line { stroke: var(--gold); stroke-width: 2.2; }
+#arrow path { fill: #7a766c; }
+
+.screen-bar { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 28px 0 14px; }
+#screen-title { margin: 0; font: 400 1.4rem/1.2 var(--serif); }
+#empty { color: var(--muted); padding: 24px 0; }
+
+/* Comparison cards */
+#findings { display: grid; gap: 28px; }
+.compare-card {
+  background: var(--surface-1);
+  border: 1px solid var(--hairline);
+  border-radius: 22px;
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  scroll-margin-top: 112px;
+  transition: border-color 160ms;
+}
+.compare-card[data-decision="accept"] { border-color: var(--sage-border); }
+.compare-card[data-decision="file issue"] { border-color: var(--blue-border); }
+.compare-card[data-decision="reject"] { border-color: var(--clay-border); }
+.compare-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.compare-title-block { display: grid; gap: 5px; max-width: 72ch; }
+.compare-num {
+  font: 600 11px/1 var(--sans);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--stone);
+}
+.compare-title-block h3 {
+  font: 400 clamp(1.3rem, 2.3vw, 1.75rem)/1.18 var(--serif);
+  margin: 0;
+  color: var(--ink);
+}
+.verdict-note, .advocate-note { margin: 2px 0 0; color: var(--stone); font-size: 12.5px; }
+.pills { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 9px;
+  font: 600 10.5px/1 var(--sans);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.pill.tactical { color: var(--sage); border-color: var(--sage-border); background: var(--sage-bg); }
+.pill.radical { color: var(--gold); border-color: var(--gold-border); background: var(--gold-bg); }
+.pill.verdict.accept, .pill.verdict.accept-modified { color: var(--sage); border-color: var(--sage-border); background: var(--sage-bg); }
+.pill.verdict.reject { color: var(--clay); border-color: var(--clay-border); background: var(--clay-bg); }
+.pill.verdict.defer-human, .pill.verdict.needs-evidence { color: var(--amber); border-color: var(--amber-border); background: var(--amber-bg); }
+
+/* Side-by-side & slider stage */
+.views { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+.views.has-counter { grid-template-columns: minmax(0, 1fr) minmax(220px, 290px); }
+.compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.pane { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.col-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 20px; }
+.col-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 11px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--stone);
+}
+.col-label .dot { width: 7px; height: 7px; border-radius: 50%; background: #666; }
+.col-label.after { color: var(--gold); }
+.col-label.after .dot { background: var(--gold); }
+.open-link {
+  font: 500 11.5px/1 var(--sans);
+  color: var(--gold);
+  text-decoration: none;
+  border: 1px solid var(--gold-border);
+  border-radius: 999px;
+  padding: 4px 9px;
+}
+.open-link:hover { background: var(--gold-bg); }
+
+.frame-shell {
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--hairline-strong);
+  background: #000;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.52);
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.frame-shell.after-shell { border-color: var(--gold-border); }
+.frame-shell.is-empty {
+  background: var(--surface-2);
+  border-style: dashed;
+  box-shadow: none;
+  padding: 28px 20px;
+  text-align: center;
+}
+.frame-shell.is-mockup { background: #0a0a0a; height: 640px; display: block; }
+.mockup-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.shot { width: 100%; max-height: 680px; object-fit: contain; object-position: top center; cursor: zoom-in; }
+.missing { margin: 0; color: var(--stone); font-size: 13px; max-width: 34ch; }
+
+/* Slider mode for tactical before/after pairs */
+.compare.has-slider[data-mode="side"] .before-clip,
+.compare.has-slider[data-mode="side"] .after-wrap { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.compare.has-slider[data-mode="side"] .slider,
+.compare.has-slider[data-mode="side"] .handles { display: none; }
+
+.compare.has-slider[data-mode="slider"] {
+  display: block;
+  position: relative;
+  max-width: 440px;
+  margin: 0 auto;
+  width: 100%;
+  aspect-ratio: 390 / 700;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--gold-border);
+  background: #000;
+  container-type: size;
+}
+.compare.has-slider[data-mode="slider"] .side-only { display: none; }
+.compare.has-slider[data-mode="slider"] .frame-shell { border: 0; border-radius: 0; box-shadow: none; height: 100%; min-height: 0; }
+.compare.has-slider[data-mode="slider"] .after-wrap { position: absolute; inset: 0; }
+.compare.has-slider[data-mode="slider"] .before-clip {
+  position: absolute; top: 0; left: 0; bottom: 0;
+  width: var(--pos, 50%);
+  overflow: hidden;
+  border-right: 2px solid var(--gold);
+  z-index: 2;
+}
+.compare.has-slider[data-mode="slider"] .before-clip .shot { width: 100cqi; height: 100cqb; max-width: none; max-height: none; object-fit: contain; }
+.compare.has-slider[data-mode="slider"] .after-wrap .shot { width: 100%; height: 100%; max-height: none; object-fit: contain; }
+.handles {
+  position: absolute; left: 12px; right: 12px; top: 10px;
+  display: flex; justify-content: space-between;
+  z-index: 3; font: 600 10.5px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink); text-shadow: 0 1px 4px rgba(0,0,0,0.9);
+  pointer-events: none;
+}
+.handles span:last-child { color: var(--gold); }
+.slider {
+  position: absolute; left: 14px; right: 14px; bottom: 14px;
+  width: calc(100% - 28px); z-index: 4; margin: 0;
+  accent-color: var(--gold); cursor: ew-resize;
+}
+
+/* Counter-case aside */
+.counter {
+  background: var(--clay-bg);
+  border: 1px solid var(--clay-border);
+  border-radius: 16px;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+}
+.counter h4 { margin: 0; font: 600 12px/1 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--clay); }
+.counter .position { margin: 0; font: 600 12px/1 var(--sans); color: var(--ink); text-transform: capitalize; }
+.counter .argument { margin: 0; font-size: 13px; color: var(--muted); }
+.counter figcaption { font-size: 11px; color: var(--stone); margin-bottom: 4px; }
+.counter .shot { border-radius: 10px; border: 1px solid var(--hairline); }
+
+/* Callouts */
+.callouts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+.callout {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  padding: 13px 15px;
+}
+.callout-num {
+  flex: 0 0 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--gold-bg);
+  border: 1px solid var(--gold-border);
+  color: var(--gold);
+  font: 700 11px/1 var(--sans);
+  display: grid;
+  place-items: center;
+  margin-top: 2px;
+}
+.callout b { display: block; font: 600 12.5px/1.3 var(--sans); color: var(--ink); margin-bottom: 4px; }
+.callout p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+
+/* Per-change decision & comment bar */
+.feedback-bar {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+  padding-top: 16px;
+  border-top: 1px solid var(--hairline-inner);
+}
+.feedback-dec, .feedback-note { display: flex; flex-direction: column; gap: 6px; }
+.feedback-dec > span, .feedback-note > span {
+  font: 600 11px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--stone);
+}
+.feedback-note small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.decision-select {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 600 13px/1.2 var(--sans);
+  cursor: pointer;
+}
+.compare-card[data-decision="accept"] .decision-select { border-color: var(--sage-border); background: var(--sage-bg); color: var(--sage); }
+.compare-card[data-decision="file issue"] .decision-select { border-color: var(--blue-border); background: var(--blue-bg); color: var(--blue); }
+.compare-card[data-decision="reject"] .decision-select { border-color: var(--clay-border); background: var(--clay-bg); color: var(--clay); }
+.change-comment {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 400 13.5px/1.45 var(--sans);
+  resize: vertical;
+}
+.change-comment::placeholder { color: #6e6e6e; }
+
+footer {
+  margin-top: 48px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hairline);
+  color: var(--stone);
+  font-size: 12.5px;
+}
+
+/* Toast & modals */
+.toast {
+  position: fixed; bottom: 24px; right: 24px; z-index: 90;
+  background: var(--gold); color: #050505;
+  font: 600 13px/1 var(--sans);
+  padding: 11px 16px; border-radius: 999px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+.modal-bg {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(0, 0, 0, 0.8);
+  display: grid; place-items: center; padding: 24px;
+}
+.modal-card {
+  background: var(--surface-1);
+  border: 1px solid var(--hairline-strong);
+  border-radius: 18px;
+  padding: 18px;
+  width: min(680px, 94vw);
+  max-height: 90vh;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.modal-card.wide { width: min(1080px, 94vw); }
+.modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; font: 600 13px/1 var(--sans); }
+.modal-head button {
+  background: var(--surface-2); color: var(--ink); border: 1px solid var(--hairline-strong);
+  border-radius: 999px; padding: 6px 12px; cursor: pointer; font-size: 12px;
+}
+#copy-text {
+  width: 100%; height: 320px; background: var(--bg); color: var(--ink);
+  border: 1px solid var(--hairline); border-radius: 10px; padding: 12px;
+  font: 12.5px/1.5 var(--mono); resize: vertical;
+}
+#lb-img { max-height: 78vh; max-width: 100%; object-fit: contain; margin: 0 auto; border-radius: 12px; }
+
+@media (max-width: 920px) {
+  .views.has-counter { grid-template-columns: 1fr; }
+  .compare { grid-template-columns: 1fr; }
+}
+@media (max-width: 680px) {
+  .wrap, .topbar-inner, .section-nav-inner { padding-left: 14px; padding-right: 14px; }
+  .compare-card { padding: 18px 14px; border-radius: 16px; }
+  .feedback-bar { grid-template-columns: 1fr; }
   .filter-label { width: 100%; }
 }
 `;
 
-/** One self-contained HTML document. Screenshot URLs are relative. */
+/** One self-contained HTML document. */
 export function renderDesignReviewHtml(model) {
   if (!model?.graph || !model?.filters || !Array.isArray(model.findings)) {
     throw new Error('design review html requires a review model');
   }
   const counts = model.counts || {};
+  const pageTitle = model.title || 'Design review';
+  const hasAnySlider = model.findings.some((item) => item.beforeAsset?.kind === 'image' && item.beforeAsset?.href && item.afterAsset?.kind === 'image' && item.afterAsset?.href);
+  const clientData = {
+    title: pageTitle,
+    reportId: model.reportId || 'design-review',
+    rejectionsPath: model.rejectionsPath || '.ptal/rejections.md',
+    served: Boolean(model.served),
+    items: model.findings.map((item) => ({
+      id: item.id,
+      title: item.title,
+      tier: item.tier,
+      dimension: item.dimension,
+      decision: item.verdict === 'accept' || item.verdict === 'accept-modified'
+        ? 'accept'
+        : item.verdict === 'reject'
+          ? 'reject'
+          : '',
+      comment: '',
+    })),
+  };
+  const navPills = [
+    '<a class="sec-pill active" href="#assessment">Assessment</a>',
+    ...(model.graph.empty ? [] : ['<a class="sec-pill" href="#graph-section">Navigation graph</a>']),
+    ...model.findings.map((item, idx) => (
+      `<a class="sec-pill" href="#${escapeHtml(item.id)}">${idx + 1} · ${escapeHtml(shortLabel(item.title, 34))}</a>`
+    )),
+  ].join('\n      ');
+
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Design review</title>
+  <title>${escapeHtml(pageTitle)}</title>
   <style>${PAGE_STYLE}</style>
 </head>
 <body>
-  <header class="page">
-    <div>
-      <p class="eyebrow">PTAL · design review</p>
-      <h1>design-review.html</h1>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand-lockup" href="#top">
+        <span class="brand-wordmark">PTAL</span>
+        <span class="brand-tag">Design Review</span>
+      </a>
+      <div class="topbar-controls">
+        <div class="ctrl-group" role="group" aria-label="View mode">
+          <button type="button" class="ctrl-btn active" data-compare="side" aria-pressed="true">Side-by-side</button>
+          <button type="button" class="ctrl-btn" data-compare="slider" aria-pressed="false"${hasAnySlider ? '' : ' title="Available for before/after image pairs"'}>Compare slider</button>
+        </div>
+        <button type="button" id="copy-feedback" class="copy-btn">
+          <span>Copy feedback</span>
+          <span id="feedback-count" class="badge">0</span>
+        </button>
+      </div>
     </div>
-    <div class="offline">Opens offline · screenshots beside this file</div>
+    <nav class="section-nav" aria-label="Design review sections">
+      <div class="section-nav-inner">
+        ${navPills}
+      </div>
+    </nav>
   </header>
-  <div class="counts">
-    <div class="count"><b>${counts.screens || 0}</b><span>Screens</span></div>
-    <div class="count"><b>${counts.flows || 0}</b><span>Flows</span></div>
-    <div class="count"><b>${counts.tactical || 0}</b><span>Tactical</span></div>
-    <div class="count"><b>${counts.radical || 0}</b><span>Radical</span></div>
-    <div class="count"><b>${counts.counterCases || 0}</b><span>Counter-cases</span></div>
+
+  <main class="wrap" id="top">
+    <section class="hero">
+      <p class="eyebrow">PTAL · Design Review · Before &amp; After Preview</p>
+      <h1>${escapeHtml(pageTitle)}</h1>
+      <p class="hero-sub">Compare each current screen beside the suggested change. Pick a decision, add an optional comment, and click <strong>Copy feedback</strong> to paste your response back to the model.</p>
+      <div class="counts">
+        <div class="count"><b>${counts.findings || 0}</b><span>Changes</span></div>
+        <div class="count"><b>${counts.tactical || 0}</b><span>Tactical</span></div>
+        <div class="count"><b>${counts.radical || 0}</b><span>Radical</span></div>
+        <div class="count"><b>${counts.screens || 0}</b><span>Screens</span></div>
+        <div class="count"><b>${counts.flows || 0}</b><span>Flows</span></div>
+        <div class="count"><b>${counts.counterCases || 0}</b><span>Counter-cases</span></div>
+      </div>
+    </section>
+
+    <section id="assessment">${model.assessmentHtml || ''}</section>
+
+    <section class="section" id="graph-section"${model.graph.empty ? ' hidden' : ''}>
+      <p class="eyebrow">Navigation</p>
+      <h2 class="sec-title">Navigation graph</h2>
+      <div class="graph-wrap">${graphSvg(model.graph)}</div>
+    </section>
+
+    <div class="filters" role="toolbar" aria-label="Filters">
+      <div class="filter" data-filter-group="tier"><span class="filter-label">Tier</span>${filterButtons('tier', model.filters.tiers)}</div>
+      <div class="filter" data-filter-group="dimension"><span class="filter-label">Dimension</span>${filterButtons('dimension', model.filters.dimensions)}</div>
+      <div class="filter" data-filter-group="verdict"><span class="filter-label">Verdict</span>${filterButtons('verdict', model.filters.verdicts)}</div>
+    </div>
+
+    <div class="screen-bar">
+      <h2 id="screen-title">All screens</h2>
+      <button type="button" id="show-all" hidden>Show all screens</button>
+    </div>
+    <p id="empty" hidden>No findings match these filters.</p>
+    <div id="findings">${model.findings.map((item, idx) => findingArticle(item, idx)).join('\n')}</div>
+
+    <footer>Self-contained PTAL design review. Click any screenshot to zoom. Decisions and comments are saved locally in this browser; selecting Reject also records to <code>${escapeHtml(model.rejectionsPath || '.ptal/rejections.md')}</code> when served locally.</footer>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <div id="copy-modal" class="modal-bg" role="dialog" aria-modal="true" hidden>
+    <div class="modal-card">
+      <div class="modal-head"><span>Copy feedback for your model</span><button type="button" data-close="copy-modal">Close</button></div>
+      <textarea id="copy-text" readonly></textarea>
+    </div>
   </div>
-  <section id="assessment">${model.assessmentHtml || ''}</section>
-  <div class="filters" role="toolbar" aria-label="Filters">
-    <div class="filter" data-filter-group="tier"><span class="filter-label">Tier</span>${filterButtons('tier', model.filters.tiers)}</div>
-    <div class="filter" data-filter-group="dimension"><span class="filter-label">Dimension</span>${filterButtons('dimension', model.filters.dimensions)}</div>
-    <div class="filter" data-filter-group="verdict"><span class="filter-label">Verdict</span>${filterButtons('verdict', model.filters.verdicts)}</div>
-    <div class="filter" data-filter-group="compare"><span class="filter-label">Compare</span><button type="button" data-compare="slider" aria-pressed="true">Slider</button><button type="button" data-compare="side" aria-pressed="false">Side by side</button></div>
+
+  <div id="lightbox" class="modal-bg" role="dialog" aria-modal="true" hidden>
+    <div class="modal-card wide">
+      <div class="modal-head"><span id="lb-label"></span><button type="button" data-close="lightbox">Close</button></div>
+      <img id="lb-img" alt="">
+    </div>
   </div>
-  <h2>Navigation graph</h2>
-  <div class="graph-wrap">${graphSvg(model.graph)}</div>
-  <div class="screen-bar">
-    <h2 id="screen-title">All screens</h2>
-    <button type="button" id="show-all" hidden>Show all screens</button>
-  </div>
-  <p id="empty" hidden>No findings match these filters.</p>
-  <div id="findings">${model.findings.map(findingArticle).join('\n')}</div>
-  <footer>Open this file from the run directory. Tactical fixes compare before and after. Radical redesigns compare the current screen with the mockup. Counter-case screenshots are the advocate's evidence, including a fix shot on another viewport or screen. The ledger file is <code>.ptal/decisions.jsonl</code>.</footer>
-  <script>${CLIENT_SCRIPT}</script>
+
+  <script>${buildClientScript(clientData)}</script>
 </body>
 </html>
 `;
@@ -1056,31 +2011,42 @@ function readJsonl(file) {
 export function writeDesignReviewHtml({
   runDir,
   outputDir,
+  outPath = '',
   findingsPath,
   ledgerPath = null,
   candidatesPath = null,
+  title = '',
+  rejectionsPath = '.ptal/rejections.md',
+  served = false,
+  inlineOutsideRun = false,
 } = {}) {
   if (!runDir) throw new Error('design review html requires a run directory');
-  if (!outputDir) throw new Error('design review html requires an output directory');
-  const findingsFile = findingsPath || path.join(outputDir, DESIGN_FINDINGS_FILENAME);
-  const graphFile = path.join(outputDir, NAV_GRAPH_FILENAME);
+  const resolvedOutDir = outputDir || path.join(runDir, 'design-review-shots');
+  const findingsFile = findingsPath || path.join(resolvedOutDir, DESIGN_FINDINGS_FILENAME);
+  const graphFile = path.join(resolvedOutDir, NAV_GRAPH_FILENAME);
   if (!fs.existsSync(findingsFile)) throw new Error(`design findings not found: ${findingsFile}`);
-  if (!fs.existsSync(graphFile)) {
-    throw new Error(`navigation graph not found: ${graphFile}. Run ptal graph first.`);
-  }
   const doc = readDesignJson(findingsFile, 'design findings');
-  const graph = readDesignJson(graphFile, 'navigation graph');
-  graph.outputDir = outputDir;
-  const assessmentFile = path.join(outputDir, DESIGN_ASSESSMENT_FILENAME);
+  const graph = fs.existsSync(graphFile)
+    ? readDesignJson(graphFile, 'navigation graph')
+    : { nodes: [], edges: [] };
+  graph.outputDir = resolvedOutDir;
   let assessment = '';
-  if (fs.existsSync(assessmentFile)) {
-    try {
-      assessment = fs.readFileSync(assessmentFile, 'utf8');
-    } catch {
-      assessment = '';
+  for (const assessmentFile of [
+    path.join(resolvedOutDir, DESIGN_ASSESSMENT_FILENAME),
+    path.join(runDir, DESIGN_ASSESSMENT_FILENAME),
+  ]) {
+    if (fs.existsSync(assessmentFile)) {
+      try {
+        assessment = fs.readFileSync(assessmentFile, 'utf8');
+        if (assessment.trim()) break;
+      } catch {
+        assessment = '';
+      }
     }
   }
-  if (!assessment.trim()) assessment = renderDesignAssessment(doc);
+  if (!assessment.trim() && !Array.isArray(doc)) assessment = renderDesignAssessment(doc);
+  const htmlPath = outPath ? path.resolve(outPath) : path.join(resolvedOutDir, DESIGN_REVIEW_HTML_FILENAME);
+  const htmlDir = path.dirname(htmlPath);
   const model = buildDesignReviewModel({
     graph,
     doc,
@@ -1088,11 +2054,14 @@ export function writeDesignReviewHtml({
     candidates: candidatesPath ? readJsonl(candidatesPath) : [],
     ledger: ledgerPath ? readJsonl(ledgerPath) : [],
     runDir,
-    htmlDir: outputDir,
+    htmlDir,
+    title,
+    rejectionsPath,
+    served,
+    inlineOutsideRun,
   });
   const html = renderDesignReviewHtml(model);
-  fs.mkdirSync(outputDir, { recursive: true });
-  const htmlPath = path.join(outputDir, DESIGN_REVIEW_HTML_FILENAME);
+  fs.mkdirSync(htmlDir, { recursive: true });
   fs.writeFileSync(htmlPath, html);
   return { htmlPath, html, model };
 }

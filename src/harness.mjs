@@ -34,6 +34,7 @@ import {
 } from './config.mjs';
 import { curateScreenshots } from './dedup.mjs';
 import { writeDesignReviewHtml } from './design-review-html.mjs';
+import { serveReport, uniqueReportPath } from './findings-report.mjs';
 import {
   DESIGN_FINDINGS_FILENAME,
   applyDesignCaptures,
@@ -1579,24 +1580,65 @@ function resolveDesignCandidates(args, runDir) {
 }
 
 async function writeDesignReviewPage(args, runDir, outDir) {
+  const explicitOut = getArg(args, '--out', '');
+  const noServe = hasFlag(args, '--no-serve');
+  const title = getArg(args, '--title', '') || `${path.basename(runDir) || 'PTAL'} — Design Review`;
+  const rejectionsPath = getArg(args, '--rejections', path.join(process.cwd(), '.ptal', 'rejections.md'));
+  const findingsPath = getArg(args, '--file', '') || getArg(args, '--input', '') || path.join(outDir, DESIGN_FINDINGS_FILENAME);
+
+  let outPath = '';
+  let resolvedOutDir = outDir;
+  if (explicitOut && /\.html?$/i.test(explicitOut)) {
+    outPath = uniqueReportPath({ title, out: explicitOut });
+  } else if (explicitOut) {
+    resolvedOutDir = path.resolve(explicitOut);
+  } else {
+    outPath = uniqueReportPath({ title });
+  }
+
+  const served = !noServe;
   const written = writeDesignReviewHtml({
     runDir,
-    outputDir: outDir,
-    findingsPath: getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME)),
+    outputDir: resolvedOutDir,
+    outPath,
+    findingsPath,
     ledgerPath: await resolveDesignLedger(args),
     candidatesPath: resolveDesignCandidates(args, runDir),
+    title,
+    rejectionsPath,
+    served,
+    inlineOutsideRun: !served,
   });
   console.log('[ptal] design review html written');
   console.log(`  Page:          ${written.htmlPath}`);
   console.log(`  Screens:       ${written.model.counts.screens}`);
   console.log(`  Findings:      ${written.model.counts.findings}`);
   console.log(`  Counter-cases: ${written.model.counts.counterCases}`);
-  return written;
+  if (noServe) return written;
+  const { url } = await serveReport({
+    htmlPath: written.htmlPath,
+    runDir: path.resolve(runDir),
+    rejectionsPath,
+  });
+  console.log(`[ptal] open in browser: ${url}`);
+  console.log(`[ptal] rejections log:  ${path.resolve(rejectionsPath)}`);
+  return { ...written, url };
 }
 
 export async function cmdDesignReview(args = []) {
-  const { runDir } = await resolveRunDir(args);
-  const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
+  const inputFlag = getArg(args, '--file', '') || getArg(args, '--input', '');
+  let runDir;
+  if (!getArg(args, '--run-dir', '') && inputFlag) {
+    const absInput = path.resolve(inputFlag);
+    const parent = path.dirname(absInput);
+    runDir = path.basename(parent) === 'design-review-shots' ? path.dirname(parent) : parent;
+  } else {
+    ({ runDir } = await resolveRunDir(args));
+  }
+  const explicitOut = getArg(args, '--out', '');
+  const outDir = explicitOut && !/\.html?$/i.test(explicitOut)
+    ? path.resolve(explicitOut)
+    : path.join(runDir, 'design-review-shots');
   const wantHtml = hasFlag(args, '--html');
   const wantCheck = hasFlag(args, '--check');
   const wantCaptures = hasFlag(args, '--captures');
