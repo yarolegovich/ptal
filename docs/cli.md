@@ -2,7 +2,7 @@
 
 Reference for the internal `ptal` binary invoked by PTAL skills. End users do
 not need to run these commands directly — see the [README](../README.md) for the
-`/ptal qa | design | redesign | mind-map` workflow.
+`/ptal`, `/ptal-design`, `/ptal-redesign`, and `/ptal-mind-map` workflows.
 
 Requires **Node.js >= 22**.
 
@@ -10,9 +10,9 @@ Requires **Node.js >= 22**.
 
 | Command | Description |
 | :--- | :--- |
-| `ptal init [--dir <path>] [--force]` | Scaffold `ptal.config.mjs`, `.ptal/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}`, and an empty `.ptal/decisions.jsonl`. |
+| `ptal init [--dir <path>] [--force]` | Scaffold `ptal.config.mjs`, `.ptal/{personas.mjs,by-design.md,journeys.md,brand-rubric.md}`, and `.ptal/rejections.md`. |
 | `ptal doctor [--config <path>]` | Preflight Node.js, Playwright Chromium, free control/slot/driver ports, config, and backend/frontend reachability. |
-| `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the bundled skills (`ptal`, `ptal-cuj`, `ptal-verify`, `ptal-design-review`, `ptal-advocate`, `ptal-adjudicate`, `ptal-mind-map`) into `.claude/skills` and `.agents/skills`. |
+| `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the bundled skills (`ptal`, `ptal-design`, `ptal-redesign`, `ptal-mind-map`, `ptal-cuj`, `ptal-verify`, `ptal-advocate`, `ptal-adjudicate`) into `.claude/skills` and `.agents/skills`. |
 | `ptal start [--config <path>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild] [--quick\|--deep]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, optional seed hook, and per-slot browsers (or direct-mode Playwright contexts when `target.url` is set). **Do not run writes against production.** |
 | `ptal stop [--config <path>]` | Stop spawned processes while preserving logs, screenshots, and `manifest.json`. |
 | `ptal status [--config <path>]` | Inspect process health, active slots, and live `/_ptal/status`. |
@@ -20,8 +20,7 @@ Requires **Node.js >= 22**.
 | `ptal faults [status\|<preset>\|fail-next\|clear-rules]` | Inspect or live-switch fault presets (`off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`) or queue one-shot `fail-next` rules. |
 | `ptal capture [--from-shots] [options]` | GET-only sweep across viewports, themes, font scales, and fault states, emitting `design-review-shots/` and `nav-graph.json`. Pass `--from-shots` to deduplicate and build `nav-graph.json` from existing screenshots without crawling. |
 | `ptal timeline [analyze] [--run-dir <path>] [--slot <id>] [--json]` | Merge driver actions, netlog, console errors, server logs, and `faults.jsonl` into `<runDir>/timeline.jsonl`. `analyze` checks for slow actions, silent failures, and retry storms. |
-| `ptal decisions list\|show\|override\|reopen\|export\|init` | Inspect, override, reopen, or export the append-only `.ptal/decisions.jsonl` ledger. |
-| `ptal report [--design [--check\|--captures]] [--review] [--expect-no-new]` | Render offline `report.md` and `report.html` from `findings.jsonl`, or `design-review.html` with `--design` (`--check` / `--captures` validate and pair `design-findings.json`). `--review` runs the example CI spec. |
+| `ptal report [--input <file>] [--run-dir <dir>] [--title <text>] [--out <file>] [--rejections <path>] [--no-serve]` | Render a compact interactive HTML report to a unique file under `/tmp/ptal-reports/` (never overwrites) and serve it on a random `127.0.0.1` port. Includes user-changeable decisions (`fix`, `file issue`, `reject`), **Copy decisions**, and auto-appending rejections to `.ptal/rejections.md`. Pass `--design` for `design-review.html`, or `--review` for example CI. |
 | `ptal mind-map [build\|summary]` | On-demand build of `.ptal/product-map.{json,md,html}` and `.ptal/product-summary.md`. Never runs automatically. |
 | `ptal help`, `ptal --version` | Print help or the package version. |
 

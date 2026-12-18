@@ -3,20 +3,20 @@
 PTAL (Please Take Agentic Look) is a skill-driven QA, design review, redesign,
 and product mind-map toolkit for real web apps. Skills teach your coding agent
 the workflow and role rubrics; isolated localhost browser slots, a live
-fault-injection proxy, and offline HTML renderers run underneath.
+fault-injection proxy, and an interactive HTML report server run underneath.
 
 ## Quickstart
 
 Paste this repository (`https://github.com/yarolegovich/ptal`) into your coding
-agent and ask it to install PTAL. Then restart your agent session so the new
-skills reload, and run:
+agent and ask it to install PTAL. Then restart your agent session so the skills
+reload, and run:
 
 ```text
-/ptal qa
+/ptal
 ```
 
-Other modes: `/ptal design`, `/ptal redesign`, and `/ptal mind-map` (on-demand).
-You do not need to invoke `ptal` CLI commands yourself.
+Workflows: `/ptal` (QA, default), `/ptal-design`, `/ptal-redesign`, and
+`/ptal-mind-map` (on-demand). You do not need to invoke `ptal` CLI commands.
 
 **Agent install steps** (Node.js ≥ 22):
 
@@ -29,18 +29,18 @@ npx ptal doctor        # run `npx playwright install chromium` if missing
 
 ## Overview
 
-- **`/ptal qa`** — model the app, plan multi-user journeys, drive isolated
-  slots, inject live faults, verify screenshots, and write offline `report.html`.
-- **`/ptal design`** — tactical screen and flow review with live CSS/DOM
-  before/after pairs and `design-review.html`.
-- **`/ptal redesign`** — radical flow and IA exploration with rendered HTML/CSS
-  mockups; every item goes through the advocate; taste-only defaults to
-  `defer-human`.
-- **`/ptal mind-map`** — explicit, on-demand build/update of
+- **`/ptal` (QA)** — model the app, plan multi-user journeys, drive isolated
+  slots, inject live faults, verify screenshots, and serve an interactive report.
+- **`/ptal-design`** — tactical screen and flow polish with live CSS/DOM
+  before/after pairs.
+- **`/ptal-redesign`** — radical flow and IA exploration with standalone
+  HTML/CSS mockups; every proposal is debated by the advocate and judge.
+- **`/ptal-mind-map`** — explicit, on-demand build/update of
   `.ptal/product-map.{json,md,html}` and `product-summary.md` (never auto-run).
-- **Advocate, judge & ledger** — fresh-context `ptal-advocate` and
-  `ptal-adjudicate` subagents debate open findings before appending verdicts to
-  `.ptal/decisions.jsonl`.
+- **Interactive HTML report & rejection log** — each run writes a new report
+  under `/tmp/ptal-reports/` and serves it on a random port. Flip decisions
+  (`fix`, `file issue`, `reject`), click **Copy decisions** to paste back to
+  your LLM, and rejected items append to `.ptal/rejections.md` as a baseline.
 
 ## Docs
 
@@ -52,7 +52,7 @@ Site: [https://yarolegovich.github.io/ptal/](https://yarolegovich.github.io/ptal
 | [QA flow](https://yarolegovich.github.io/ptal/qa.html) / [artifacts.md](docs/artifacts.md) | QA flow and run artifacts |
 | [Design](https://yarolegovich.github.io/ptal/design.html) | Tactical design review & radical redesign |
 | [Advocate](https://yarolegovich.github.io/ptal/advocate.html) | Pushback / solution advocate |
-| [Decisions](https://yarolegovich.github.io/ptal/decisions.html) / [review-rounds.md](docs/review-rounds.md) | Ledger, on-demand mind map, adjudication |
+| [Decisions](https://yarolegovich.github.io/ptal/decisions.html) / [review-rounds.md](docs/review-rounds.md) | Rejection log, mind map, adjudication |
 | [cli.md](docs/cli.md) | Internal utility CLI (invoked by skills) |
 | [vite-api.md](docs/vite-api.md) / [direct-mode.md](docs/direct-mode.md) | Vite + API and deployed targets |
 | [layout.md](docs/layout.md) / [budget.md](docs/budget.md) | Repository layout and run budgets |

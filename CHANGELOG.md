@@ -11,7 +11,9 @@
 
 ### Changed
 
-- **Skill-driven architecture & slimmed internal CLI:** Reduced `bin/ptal.mjs` from 27 commands to 13 pure infrastructure utilities (`init`, `doctor`, `skills`, `start`, `stop`, `status`, `logs`, `faults`, `capture`, `timeline`, `decisions`, `report`, `mind-map`). End users paste the repo link to have their agent install PTAL, restart the harness, and run `/ptal <mode>`.
+- **Workflow-level routing:** Replaced the single `/ptal` skill router with direct workflow skills: `/ptal` (defaults to QA), `/ptal-design` (tactical), `/ptal-redesign` (radical), and `/ptal-mind-map` (on-demand), alongside role skills (`ptal-cuj`, `ptal-verify`, `ptal-advocate`, `ptal-adjudicate`).
+- **Dropped programmatic ID/schema enforcement:** Simplified `findings.mjs`, `decisions.mjs`, `design-review.mjs`, and `drive note` to be permissive (accepting any ID, extra fields, or prose) and dropped `ptal decisions` from `bin/ptal.mjs` (now 12 pure action/capture/render utilities).
+- **Compact interactive HTML report & rejection log:** `ptal report` writes a unique, non-overwriting HTML file under `/tmp/ptal-reports/` (never clobbering `report.md`) and serves it on a random `127.0.0.1` port (`--no-serve` to skip). Compact columns: Severity, Title, What & Why (2 paragraphs), Fix & Risks, and user-changeable Decision (`fix`, `file issue`, `reject`), with a **Copy decisions** button in the top bar for LLM pasting and automatic logging of rejected items to `.ptal/rejections.md` as a baseline of non-issues.
 - Pushed triage, deduplication, ledger matching, advocacy, and adjudication completely into role skills (`ptal`, `ptal-verify`, `ptal-design-review`, `ptal-advocate`, `ptal-adjudicate`) — subagents reply in plain Markdown with checkable pointers instead of strict JSONL pipelines.
 - Made the product mind map strictly **on-demand** via `/ptal mind-map` (`ptal mind-map`); removed automatic rebuilds from `graph.mjs`, `discover.mjs`, and the `onDecisionsAppended` module-load listener.
 - Fixed `<` escaping in `proxy.mjs` HTML injection and broken raw-HTML / `.md` links between `README.md` and GitHub Pages.
