@@ -270,17 +270,61 @@ export function loadReportInput({ inputFile = '', runDir = '' } = {}) {
   const text = fs.readFileSync(file, 'utf8');
   let metaTitle = '';
   let metaNote = '';
+  let rawCujs = [];
   if (text.trim().startsWith('{')) {
     try {
       const parsed = JSON.parse(text);
       if (typeof parsed.title === 'string') metaTitle = parsed.title.trim();
       if (typeof parsed.note === 'string') metaNote = parsed.note.trim();
+      const cujList = parsed.cujs ?? parsed.journeys ?? parsed.scenarios;
+      if (Array.isArray(cujList)) rawCujs = cujList;
     } catch {
       // JSONL
     }
   }
   const rawItems = parseFindingsText(text);
-  return { file, rawItems, metaTitle, metaNote };
+  return { file, rawItems, metaTitle, metaNote, rawCujs };
+}
+
+function normalizeCujs(rawCujs = [], runDir = '') {
+  if (!Array.isArray(rawCujs)) return [];
+  return rawCujs.map((entry, index) => {
+    if (typeof entry === 'string') {
+      return { index, id: `cuj-${index + 1}`, title: entry.trim(), slot: '', status: 'tested', checked: true, notes: '', steps: [], shots: [] };
+    }
+    if (!entry || typeof entry !== 'object') return null;
+    const title = firstText(entry.title, entry.name, entry.journey, entry.scenario, entry.id, `CUJ ${index + 1}`);
+    const status = firstText(entry.status, entry.result, entry.checked === false ? 'untested' : 'tested').toLowerCase();
+    const defaultChecked = entry.checked !== undefined
+      ? Boolean(entry.checked)
+      : !['untested', 'skipped', 'pending', 'not-run', 'todo'].includes(status);
+    const steps = Array.isArray(entry.steps) ? entry.steps.map((s) => String(s ?? '').trim()).filter(Boolean) : [];
+    const shotRefs = [
+      ...(Array.isArray(entry.shots) ? entry.shots : []),
+      ...(Array.isArray(entry.screenshots) ? entry.screenshots : []),
+    ];
+    const shots = [];
+    for (const ref of shotRefs) {
+      if (typeof ref !== 'string' || !ref.trim()) continue;
+      const ext = path.extname(ref.split('?')[0].split('#')[0]).toLowerCase();
+      if (!IMAGE_MIME[ext] || !runDir) continue;
+      const candidate = path.isAbsolute(ref) ? ref : path.resolve(runDir, ref);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile() && fs.statSync(candidate).size <= 5 * 1024 * 1024) {
+        shots.push({ label: ref, src: `data:${IMAGE_MIME[ext]};base64,${fs.readFileSync(candidate).toString('base64')}` });
+      }
+    }
+    return {
+      index,
+      id: firstText(entry.id) || `cuj-${index + 1}`,
+      title,
+      slot: firstText(entry.slot, entry.persona),
+      status,
+      checked: defaultChecked,
+      notes: firstText(entry.notes, entry.summary, entry.description),
+      steps,
+      shots,
+    };
+  }).filter(Boolean);
 }
 
 function severityClass(sev) {
@@ -306,6 +350,7 @@ export function renderReportHtml({
   title = 'PTAL Report',
   note = '',
   items = [],
+  cujs = [],
   reportId = crypto.randomBytes(6).toString('hex'),
   generatedAt = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
   rejectionsPath = '.ptal/rejections.md',
@@ -399,11 +444,55 @@ export function renderReportHtml({
         ${hasDetails ? `<tr class="detail-row hidden" data-detail-for="${item.index}"><td colspan="5"><div class="detail-box">${detailBlocks.join('')}</div></td></tr>` : ''}`;
       }).join('\n');
 
+  const cujList = Array.isArray(cujs) ? cujs : [];
+  const cujPanelHtml = cujList.length === 0 ? '' : `
+    <section class="cuj-panel" id="cuj-panel" aria-label="CUJs tested">
+      <div class="cuj-head">
+        <div class="cuj-head-left">
+          <h2>CUJs tested</h2>
+          <span class="cuj-counts" id="cuj-counts"></span>
+          <div class="cuj-bar" aria-hidden="true"><i id="cuj-bar-fill"></i></div>
+        </div>
+        <button type="button" class="ghost-btn" id="cuj-toggle" aria-expanded="true">Collapse</button>
+      </div>
+      <div class="cuj-grid" id="cuj-grid">
+        ${cujList.map((cuj, idx) => {
+          const st = String(cuj.status || 'tested').toLowerCase();
+          const stCls = st === 'passed' || st === 'ok' || st === 'done' ? 'ok'
+            : st === 'failed' || st === 'issue' || st === 'blocked' ? 'bad'
+              : st === 'skipped' || st === 'untested' || st === 'pending' ? 'muted'
+                : 'info';
+          const more = [];
+          if (cuj.steps?.length) more.push(`<ol class="cuj-steps">${cuj.steps.map((s) => `<li>${inlineCode(s)}</li>`).join('')}</ol>`);
+          if (cuj.shots?.length) {
+            more.push(`<div class="shots">${cuj.shots.map((s) => `<button type="button" class="shot-btn" data-shot-src="${escapeHtml(s.src)}" data-shot-label="${escapeHtml(s.label)}"><img src="${escapeHtml(s.src)}" alt="${escapeHtml(s.label)}" /><span>${escapeHtml(path.basename(s.label))}</span></button>`).join('')}</div>`);
+          }
+          return `<div class="cuj-card${cuj.checked ? ' is-checked' : ''}" data-cuj-idx="${idx}">
+            <label class="cuj-row">
+              <input type="checkbox" class="cuj-check" data-cuj-idx="${idx}"${cuj.checked ? ' checked' : ''} />
+              <span class="cuj-body">
+                <span class="cuj-top">
+                  <span class="cuj-title">${escapeHtml(cuj.title)}</span>
+                  <span class="cuj-pills">
+                    ${cuj.slot ? `<span class="cuj-pill slot">${escapeHtml(cuj.slot)}</span>` : ''}
+                    <span class="cuj-pill ${stCls}">${escapeHtml(st)}</span>
+                  </span>
+                </span>
+                ${cuj.notes ? `<span class="cuj-notes">${inlineCode(cuj.notes)}</span>` : ''}
+              </span>
+            </label>
+            ${more.length ? `<details class="cuj-more"><summary>Details</summary><div class="cuj-more-body">${more.join('')}</div></details>` : ''}
+          </div>`;
+        }).join('\n        ')}
+      </div>
+    </section>`;
+
   const clientData = {
     reportId,
     title,
     rejectionsPath,
     served,
+    cujs: cujList.map((c, idx) => ({ index: idx, id: c.id || `cuj-${idx + 1}`, title: c.title, checked: Boolean(c.checked) })),
     items: items.map(({ index, id, severity, title: t, fix, decision, comment, reason }) => ({
       index,
       id,
@@ -440,8 +529,26 @@ export function renderReportHtml({
     --rej-bg: #f3f4f6; --rej-ink: #4b5563; --rej-bd: #d1d5db;
     --note-bg: #fef3c7; --note-ink: #78350f; --note-bd: #fcd34d;
   }
+  :root[data-theme="dark"] {
+      --bg: #111317;
+      --surface: #181b21;
+      --surface-alt: #21252d;
+      --border: #2c313c;
+      --ink: #eef0f4;
+      --muted: #9aa1b0;
+      --accent: #2dd4bf;
+      --accent-ink: #08201e;
+      --p0-bg: #450a0a; --p0-ink: #fca5a5;
+      --p1-bg: #431407; --p1-ink: #fdba74;
+      --p2-bg: #422006; --p2-ink: #fde047;
+      --low-bg: #1f242d; --low-ink: #d1d5db;
+      --fix-bg: #052e16; --fix-ink: #86efac; --fix-bd: #166534;
+      --issue-bg: #172554; --issue-ink: #93c5fd; --issue-bd: #1d4ed8;
+      --rej-bg: #1f242d; --rej-ink: #9ca3af; --rej-bd: #374151;
+      --note-bg: #3b2606; --note-ink: #fde68a; --note-bd: #92400e;
+  }
   @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
       --bg: #111317;
       --surface: #181b21;
       --surface-alt: #21252d;
@@ -705,6 +812,46 @@ export function renderReportHtml({
   .modal-card img { max-width: 100%; max-height: 78vh; object-fit: contain; border-radius: 6px; }
   .modal-head { display: flex; justify-content: space-between; align-items: center; font-weight: 600; font-size: 13px; }
   .modal-close { background: none; border: 1px solid var(--border); color: var(--ink); border-radius: 6px; padding: 3px 9px; cursor: pointer; font-size: 12px; }
+  .ghost-btn {
+    background: var(--surface); border: 1px solid var(--border); color: var(--ink);
+    border-radius: 6px; padding: 5px 10px; font: 500 12px/1 inherit; cursor: pointer;
+  }
+  .ghost-btn:hover { background: var(--surface-alt); }
+  .cuj-panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 14px;
+  }
+  .cuj-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .cuj-head-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .cuj-head h2 { margin: 0; font-size: 13.5px; font-weight: 700; }
+  .cuj-counts { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .cuj-bar { width: 96px; height: 6px; border-radius: 999px; background: var(--surface-alt); overflow: hidden; border: 1px solid var(--border); }
+  .cuj-bar > i { display: block; height: 100%; background: var(--accent); width: 0%; transition: width 160ms; }
+  .cuj-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; margin-top: 10px; }
+  .cuj-card {
+    background: var(--surface-alt); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; transition: border-color 140ms;
+  }
+  .cuj-card.is-checked { border-color: var(--accent); }
+  .cuj-row { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; }
+  .cuj-check { margin-top: 2px; accent-color: var(--accent); cursor: pointer; flex: none; }
+  .cuj-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+  .cuj-top { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+  .cuj-title { font-weight: 600; font-size: 12.5px; color: var(--ink); }
+  .cuj-pills { display: inline-flex; gap: 4px; flex: none; }
+  .cuj-pill {
+    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border);
+  }
+  .cuj-pill.ok { background: var(--fix-bg); color: var(--fix-ink); border-color: var(--fix-bd); }
+  .cuj-pill.bad { background: var(--p0-bg); color: var(--p0-ink); border-color: transparent; }
+  .cuj-pill.info { background: var(--issue-bg); color: var(--issue-ink); border-color: var(--issue-bd); }
+  .cuj-pill.muted, .cuj-pill.slot { background: var(--surface); color: var(--muted); }
+  .cuj-notes { font-size: 11.5px; color: var(--muted); line-height: 1.35; }
+  .cuj-more { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .cuj-more summary { cursor: pointer; font-size: 11px; font-weight: 600; color: var(--accent); }
+  .cuj-more-body { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+  .cuj-steps { margin: 0; padding-left: 16px; font-size: 11.5px; color: var(--muted); display: grid; gap: 2px; }
 </style>
 </head>
 <body>
@@ -727,6 +874,7 @@ export function renderReportHtml({
         <option value="reject">reject</option>
       </select>
       <input type="search" id="search" placeholder="Search…" aria-label="Search findings" />
+      <button type="button" class="ghost-btn" id="theme-toggle" aria-pressed="false">Dark mode</button>
       <button type="button" class="copy-btn" id="copy-decisions">Copy decisions</button>
     </div>
   </header>
@@ -734,6 +882,7 @@ export function renderReportHtml({
   ${note ? `<div class="note-banner">${escapeHtml(note)}</div>` : ''}
 
   <main>
+    ${cujPanelHtml}
     <div class="table-wrap">
       <table>
         <thead>
@@ -773,6 +922,76 @@ export function renderReportHtml({
 (() => {
   const data = JSON.parse(document.getElementById('ptal-report-data').textContent);
   const storageKey = 'ptal.decisions.' + data.reportId;
+  const cujStorageKey = 'ptal.cujs.' + data.reportId;
+  const themeKey = 'ptal.theme';
+  const rootEl = document.documentElement;
+  const themeBtn = document.getElementById('theme-toggle');
+  const preferredTheme = () => {
+    try {
+      const s = localStorage.getItem(themeKey);
+      if (s === 'light' || s === 'dark') return s;
+    } catch {}
+    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  };
+  const applyTheme = (t) => {
+    rootEl.setAttribute('data-theme', t);
+    if (themeBtn) {
+      themeBtn.setAttribute('aria-pressed', String(t === 'dark'));
+      themeBtn.textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
+    }
+  };
+  applyTheme(preferredTheme());
+  if (themeBtn) {
+    themeBtn.addEventListener('click', () => {
+      const next = rootEl.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      applyTheme(next);
+      try { localStorage.setItem(themeKey, next); } catch {}
+    });
+  }
+
+  // CUJ coverage clicker UI
+  const savedCujs = (() => {
+    try { return JSON.parse(localStorage.getItem(cujStorageKey) || '{}'); } catch { return {}; }
+  })();
+  const cujCountsEl = document.getElementById('cuj-counts');
+  const cujBarFill = document.getElementById('cuj-bar-fill');
+  const updateCujCounts = () => {
+    if (!cujCountsEl || !Array.isArray(data.cujs)) return;
+    const total = data.cujs.length;
+    const done = data.cujs.filter((c) => c.checked).length;
+    cujCountsEl.textContent = done + ' / ' + total + ' tested';
+    if (cujBarFill) cujBarFill.style.width = (total ? Math.round((done / total) * 100) : 0) + '%';
+  };
+  const persistCujs = () => {
+    const out = {};
+    for (const c of (data.cujs || [])) out[c.id] = Boolean(c.checked);
+    try { localStorage.setItem(cujStorageKey, JSON.stringify(out)); } catch {}
+  };
+  for (const chk of document.querySelectorAll('.cuj-check')) {
+    const idx = Number(chk.dataset.cujIdx);
+    const cuj = (data.cujs || [])[idx];
+    if (!cuj) continue;
+    if (typeof savedCujs[cuj.id] === 'boolean') cuj.checked = savedCujs[cuj.id];
+    chk.checked = cuj.checked;
+    const card = chk.closest('.cuj-card');
+    if (card) card.classList.toggle('is-checked', cuj.checked);
+    chk.addEventListener('change', () => {
+      cuj.checked = chk.checked;
+      if (card) card.classList.toggle('is-checked', cuj.checked);
+      persistCujs();
+      updateCujCounts();
+    });
+  }
+  const cujToggle = document.getElementById('cuj-toggle');
+  const cujGrid = document.getElementById('cuj-grid');
+  if (cujToggle && cujGrid) {
+    cujToggle.addEventListener('click', () => {
+      const hidden = cujGrid.classList.toggle('hidden');
+      cujToggle.setAttribute('aria-expanded', String(!hidden));
+      cujToggle.textContent = hidden ? 'Expand' : 'Collapse';
+    });
+  }
+  updateCujCounts();
   const saved = (() => {
     try { return JSON.parse(localStorage.getItem(storageKey) || '{}'); } catch { return {}; }
   })();
@@ -1029,11 +1248,13 @@ export function writeFindingsReport({
   const resolvedTitle = title || loaded.metaTitle || path.basename(effectiveRunDir) || 'PTAL Report';
   const resolvedNote = note || loaded.metaNote || '';
   const items = loaded.rawItems.map((raw, idx) => normalizeItem(raw, idx, effectiveRunDir));
+  const cujs = normalizeCujs(loaded.rawCujs, effectiveRunDir);
   const htmlPath = uniqueReportPath({ title: resolvedTitle, out });
   const html = renderReportHtml({
     title: resolvedTitle,
     note: resolvedNote,
     items,
+    cujs,
     rejectionsPath,
     hasRunDir: Boolean(effectiveRunDir && fs.existsSync(effectiveRunDir)),
     served,
