@@ -22,6 +22,7 @@ import {
   docsPath,
   resolveDocsDir,
 } from './config.mjs';
+import { escapeHtml } from './utils.mjs';
 import {
   actionOf,
   currentDecisions,
@@ -1052,12 +1053,6 @@ export function renderProductMapMarkdown(map) {
   }
   lines.push('');
   return `${lines.join('\n').trim()}\n`;
-}
-
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-  ));
 }
 
 function collectShots(map) {

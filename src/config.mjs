@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { normalizeBudget } from './budget.mjs';
+import { getArg } from './utils.mjs';
 
 /** Product name. Expands to "Please Take Agentic Look". */
 export const BRAND_NAME = 'PTAL';
@@ -80,52 +81,6 @@ export const DEFAULT_DRIVER_CONFIG = {
   autoAuditOnShot: true,
   dedupThreshold: 0.98,
 };
-
-/** Ceilings for `ptal findings merge`. P0 is the most severe, P2 the mildest. */
-export const DEFAULT_FILTER_CONFIG = Object.freeze({
-  minEvidence: 1,
-  nitpickMaxSeverity: 'P2',
-  edgeCaseMaxSeverity: 'P2',
-  checkEvidenceFiles: true,
-});
-
-const FILTER_FIELDS = ['minEvidence', 'nitpickMaxSeverity', 'edgeCaseMaxSeverity', 'checkEvidenceFiles'];
-
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function normalizeSeverityCeiling(value, label) {
-  if (value === undefined) return undefined;
-  if (value === null) return null;
-  if (value === 'P0' || value === 'P1' || value === 'P2') return value;
-  throw new Error(`filter.${label} must be P0, P1, P2, or null`);
-}
-
-export function normalizeFilter(raw) {
-  const source = raw === undefined || raw === null ? {} : raw;
-  if (!isPlainObject(source)) throw new Error('filter must be an object');
-  for (const key of Object.keys(source)) {
-    if (!FILTER_FIELDS.includes(key)) throw new Error(`unknown filter field "${key}"`);
-  }
-  const minEvidence = source.minEvidence === undefined ? DEFAULT_FILTER_CONFIG.minEvidence : source.minEvidence;
-  if (!Number.isInteger(minEvidence) || minEvidence < 0 || minEvidence > 20) {
-    throw new Error('filter.minEvidence must be an integer from 0 to 20');
-  }
-  const nitpick = normalizeSeverityCeiling(source.nitpickMaxSeverity, 'nitpickMaxSeverity');
-  const edge = normalizeSeverityCeiling(source.edgeCaseMaxSeverity, 'edgeCaseMaxSeverity');
-  if (source.checkEvidenceFiles !== undefined && typeof source.checkEvidenceFiles !== 'boolean') {
-    throw new Error('filter.checkEvidenceFiles must be a boolean');
-  }
-  return {
-    minEvidence,
-    nitpickMaxSeverity: nitpick === undefined ? DEFAULT_FILTER_CONFIG.nitpickMaxSeverity : nitpick,
-    edgeCaseMaxSeverity: edge === undefined ? DEFAULT_FILTER_CONFIG.edgeCaseMaxSeverity : edge,
-    checkEvidenceFiles: source.checkEvidenceFiles === undefined
-      ? DEFAULT_FILTER_CONFIG.checkEvidenceFiles
-      : source.checkEvidenceFiles,
-  };
-}
 
 /** Shown at start and in the docs. Direct mode mutates whatever host `target.url` names. */
 export const DIRECT_MODE_PRODUCTION_WARNING = 'Do not run writes against production.';
@@ -328,7 +283,6 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     proxy,
     driver,
     budget: normalizeBudget(raw.budget),
-    filter: normalizeFilter(raw.filter),
     slots: raw.slots ?? null,
     seed: raw.seed ?? null,
     docs,
@@ -384,4 +338,60 @@ export async function resolveSeedFn(config) {
     return fn;
   }
   throw new Error('config.seed must be a function or module path');
+}
+
+/** Build an ephemeral direct-mode config when invoked with `--url <url>`. */
+export function inlineDirectConfig(url) {
+  let host = 'target';
+  try {
+    host = new URL(url).host.replace(/[^a-z0-9._-]+/gi, '-');
+  } catch {
+    // Keep fallback slug for unparseable URLs; normalizeConfig will validate.
+  }
+  const slots = [
+    {
+      id: 'user',
+      port: 0,
+      email: '',
+      role: 'user',
+      seeded: false,
+      faultInjected: false,
+      journey: 'Interactive QA and exploration against running server',
+    },
+  ];
+  const config = normalizeConfig({
+    name: `url-${host}`,
+    target: { url },
+    slots,
+  }, process.cwd());
+  return { config, slots };
+}
+
+export async function resolveStateFile(args = []) {
+  const urlArg = getArg(args, '--url', '');
+  if (urlArg) {
+    const { config } = inlineDirectConfig(urlArg);
+    return { config, stateFile: path.join(config.workDir, 'state.json') };
+  }
+  const configPathArg = getArg(args, '--config', '');
+  const config = await loadConfig(configPathArg || undefined);
+  return { config, stateFile: path.join(config.workDir, 'state.json') };
+}
+
+export async function resolveRunDir(args = []) {
+  let runDir = getArg(args, '--run-dir', '');
+  let threshold = Number(getArg(args, '--threshold', '0.98'));
+  if (!runDir) {
+    const { config, stateFile } = await resolveStateFile(args);
+    threshold = Number(getArg(args, '--threshold', String(config.driver.dedupThreshold)));
+    runDir = fs.existsSync(stateFile)
+      ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).runDir
+      : fs.existsSync(path.join(config.workDir, 'current'))
+        ? fs.realpathSync(path.join(config.workDir, 'current'))
+        : '';
+  }
+  if (!runDir) {
+    throw new Error('No run directory found. Pass --run-dir <path>.');
+  }
+  return { runDir, threshold };
 }

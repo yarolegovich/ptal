@@ -54,9 +54,9 @@ test('artifact walkthrough and sample report live under docs/', () => {
     'app-model.md',
     'scenarios.md',
     'findings.jsonl',
-    'timeline.jsonl',
     'report.md',
     'report.html',
+    '.ptal/rejections.md',
     '.ptal/decisions.jsonl',
   ]) {
     assert.ok(artifacts.includes(file), `artifacts.md missing ${file}`);

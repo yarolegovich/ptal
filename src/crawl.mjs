@@ -13,6 +13,17 @@ export const DEFAULT_DISCOVER_DEPTH = 4;
 export const DEFAULT_DISCOVER_MAX_PAGES = 50;
 export const DEFAULT_WRITE_METHODS = DEFAULT_PROXY_CONFIG.writeMethods;
 
+const VOID_TAGS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+  'link', 'meta', 'param', 'source', 'track', 'wbr',
+]);
+
+const INTERACTIVE_TAGS = new Set(['a', 'button', 'input', 'textarea', 'select']);
+
+const INTERACTIVE_ROLES = new Set([
+  'button', 'link', 'tab', 'menuitem', 'checkbox', 'radio', 'switch', 'option', 'textbox', 'combobox',
+]);
+
 function collapseSpace(value) {
   return String(value ?? '').replace(/\s+/g, ' ').trim();
 }

@@ -239,48 +239,43 @@ test('config overrides sit on the selected preset and a saved budget file sticks
   );
 });
 
-test('budget CLI plans the example under the stated limit and summarizes a run folder', async () => {
+test('budget API plans the example under the stated limit and summarizes a run folder', async () => {
   const runDir = tempDir();
-  const findingsFile = path.join(tempDir(), 'findings.jsonl');
-  fs.writeFileSync(
-    findingsFile,
-    [
-      JSON.stringify({ id: 'p0', severity: 'P0' }),
-      JSON.stringify({ id: 'p2', severity: 'P2' }),
-      JSON.stringify({ id: 'p3', severity: 'P3' }),
-      JSON.stringify({ id: 'rad', severity: 'P3', radical: true }),
-      '',
-    ].join('\n'),
-  );
+  const findings = [
+    { id: 'p0', severity: 'P0' },
+    { id: 'p2', severity: 'P2' },
+    { id: 'p3', severity: 'P3' },
+    { id: 'rad', severity: 'P3', radical: true },
+  ];
 
+  const config = await loadConfig(path.join(exampleDir, 'ptal.config.mjs'));
+  const slots = await resolveSlots(config);
   const started = performance.now();
-  const planned = runCli([
-    'budget',
-    'plan',
-    '--dir',
-    exampleDir,
-    '--quick',
-    '--run-dir',
-    runDir,
-    '--findings',
-    findingsFile,
-    '--json',
-  ]);
+  const applied = applyRunBudget(config, ['--quick'], slots, { runDir });
+  const pass = runAllowedPass({
+    budget: applied.budget,
+    slots,
+    findings,
+    startedAt: applied.startedAt,
+    now: () => Date.now(),
+    tickMs: 0,
+  });
   const elapsed = performance.now() - started;
-  assert.equal(planned.status, 0, planned.stderr);
   assert.ok(elapsed < QUICK_WALL_CLOCK_MS, `quick plan took ${elapsed}ms`);
-  const body = JSON.parse(planned.stdout);
-  assert.equal(body.budget.wallClockMs, QUICK_WALL_CLOCK_MS);
-  assert.equal(body.budget.statedWallClockMs, QUICK_WALL_CLOCK_MS);
-  assert.deepEqual(body.droppedSlots, ['chaos-network']);
-  assert.deepEqual(body.advocate.calls.map((finding) => finding.id), ['p0', 'rad']);
-  assert.equal(body.summary.screenshotCount, 8);
-  assert.equal(body.summary.findingCount, 4);
-  assert.equal(body.summary.durationMs < QUICK_WALL_CLOCK_MS, true);
-  assert.equal(body.summary.withinWallClock, true);
-  assert.equal(body.summary.capsRespected, true);
-  assert.equal(fs.existsSync(path.join(runDir, ADVOCATE_QUEUE_FILE)), true);
+  assert.equal(applied.record.wallClockMs, QUICK_WALL_CLOCK_MS);
+  assert.equal(applied.record.statedWallClockMs, QUICK_WALL_CLOCK_MS);
+  assert.deepEqual(pass.selected.dropped.map((s) => s.id), ['chaos-network']);
+  assert.deepEqual(pass.advocate.calls.map((finding) => finding.id), ['p0', 'rad']);
+  assert.equal(pass.summary.screenshotCount, 8);
+  assert.equal(pass.summary.findingCount, 4);
+  assert.equal(pass.summary.durationMs < QUICK_WALL_CLOCK_MS, true);
+  assert.equal(pass.summary.withinWallClock, true);
+  assert.equal(pass.summary.capsRespected, true);
 
+  fs.writeFileSync(
+    path.join(runDir, ADVOCATE_QUEUE_FILE),
+    JSON.stringify({ calls: pass.advocate.calls, skipped: pass.advocate.skipped, advocateCalls: pass.advocate.advocateCalls }) + '\n',
+  );
   fs.mkdirSync(path.join(runDir, 'shots', 'user-primary'), { recursive: true });
   fs.writeFileSync(path.join(runDir, 'shots', 'user-primary', '01.png'), 'a');
   fs.writeFileSync(path.join(runDir, 'shots', 'user-primary', '02.png'), 'b');
@@ -292,9 +287,7 @@ test('budget CLI plans the example under the stated limit and summarizes a run f
   recorded.startedAt = new Date(Date.now() - 2000).toISOString();
   fs.writeFileSync(path.join(runDir, BUDGET_FILE), `${JSON.stringify(recorded)}\n`);
 
-  const summaryCli = runCli(['budget', 'summary', '--run-dir', runDir, '--json']);
-  assert.equal(summaryCli.status, 0, summaryCli.stderr);
-  const summary = JSON.parse(summaryCli.stdout);
+  const summary = summarizeRunFolder(runDir);
   assert.equal(summary.screenshotCount, 3);
   assert.equal(summary.findingCount, 2);
   assert.equal(summary.advocateCalls, 2);
@@ -303,23 +296,17 @@ test('budget CLI plans the example under the stated limit and summarizes a run f
   assert.equal(summary.withinWallClock, true);
   assert.equal(summary.capsRespected, true);
   assert.equal(summary.source, 'run-folder');
-  assert.equal(fs.existsSync(path.join(runDir, SUMMARY_FILE)), true);
+  assert.equal(SUMMARY_FILE, 'summary.json');
 
   const over = summarizeRunFolder(runDir, { now: new Date(Date.parse(recorded.startedAt) + QUICK_WALL_CLOCK_MS + 5) });
   assert.equal(over.withinWallClock, false);
   assert.equal(over.capsRespected, false);
 
-  const conflict = runCli(['budget', 'show', '--quick', '--deep']);
-  assert.equal(conflict.status, 1);
-  assert.match(conflict.stderr, /cannot be combined/);
-
-  const help = runCli(['budget', '--help']);
-  assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /180000/);
-  assert.match(help.stdout, /advocate >= P2/);
+  assert.throws(() => budgetFlagsFromArgs(['--quick', '--deep']), /cannot be combined/);
   const top = runCli(['--help']);
-  assert.match(top.stdout, /budget \[show\|plan\|summary\]/);
-  assert.match(top.stdout, /--quick\|--deep/);
+  assert.equal(top.status, 0);
+  assert.doesNotMatch(top.stdout, /\bbudget \[show\|plan\|summary\]/);
+  assert.match(top.stdout, /--wall-clock/);
 });
 
 test('the driver refuses a screenshot past the slot cap and past the deadline', async () => {
@@ -447,17 +434,14 @@ test('start --quick keeps only the subagent cap and the deep default keeps every
 });
 
 test('docs and the init scaffold describe the quick limit and the advocate caps', async () => {
-  const skill = fs.readFileSync(path.join(repoRoot, 'skills/ptal/SKILL.md'), 'utf8');
-  const contract = fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8');
+  const cliDocs = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
   const budgetDocs = fs.readFileSync(path.join(repoRoot, 'docs/budget.md'), 'utf8');
-  const cuj = fs.readFileSync(path.join(repoRoot, 'skills/ptal-cuj/SKILL.md'), 'utf8');
-  for (const text of [skill, contract, budgetDocs]) {
+  for (const text of [cliDocs, budgetDocs]) {
     assert.match(text, /180000/);
-    assert.match(text, /maxAdvocateCalls|advocate calls/);
+    assert.match(text, /maxAdvocateCalls|advocate calls|2 calls/);
     assert.match(text, /P2/);
+    assert.match(text, /radical/);
   }
-  assert.match(cuj, /screenshot cap/);
-  assert.match(skill, /radical/);
 
   const dir = tempDir();
   try {

@@ -20,6 +20,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { curateScreenshots } from './dedup.mjs';
+import { resolveRunDir } from './config.mjs';
+import { getArg } from './utils.mjs';
 
 export const NAV_GRAPH_VERSION = 1;
 export const NAV_GRAPH_KIND = 'ptal.nav-graph';
@@ -346,4 +348,17 @@ export function buildNavGraph({ inputDir, outputDir, threshold = 0.98 } = {}) {
   const graphPath = path.join(manifest.outputDir, NAV_GRAPH_FILENAME);
   fs.writeFileSync(graphPath, `${JSON.stringify(graph, null, 2)}\n`, 'utf8');
   return { ...graph, graphPath };
+}
+
+export async function cmdGraph(args = []) {
+  const { runDir, threshold } = await resolveRunDir(args);
+  const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
+  const graph = buildNavGraph({ inputDir: runDir, outputDir: outDir, threshold });
+  console.log('[ptal] navigation graph written');
+  console.log(`  Nodes:      ${graph.nodeCount}`);
+  console.log(`  Edges:      ${graph.edgeCount}`);
+  console.log(`  Connected:  ${graph.connected ? 'yes' : 'no'}`);
+  console.log(`  Entries:    ${graph.entryPoints.join(', ') || '(none)'}`);
+  console.log(`  Dead ends:  ${graph.deadEnds.join(', ') || '(none)'}`);
+  console.log(`  Graph:      ${graph.graphPath}`);
 }

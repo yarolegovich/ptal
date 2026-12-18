@@ -271,10 +271,14 @@ test('direct mode starts fault control without a proxy', async () => {
     const armed = await (await fetch(`${state.controlUrl}/_ptal/faults`)).json();
     assert.equal(armed.config.preset, 'write-500');
 
-    const switched = await captureLogs(() => cmdFaults(['--config', configPath, 'off']));
+    const queued = await captureLogs(() => cmdFaults(['--config', configPath, 'fail-next', 'POST', '/api/orders', '--count', '2']));
+    assert.match(queued.join('\n'), /pending=1/);
+
+    const switched = await captureLogs(() => cmdFaults(['--config', configPath, 'off', '--json']));
     const switchedBody = JSON.parse(switched.join('\n'));
     assert.equal(switchedBody.ok, true);
     assert.equal(switchedBody.config.preset, 'off');
+    assert.equal(switchedBody.faults.pendingRules[0].outcome, '503');
 
     const logLines = await captureLogs(() => cmdLogs(['--config', configPath]));
     assert.match(logLines.join('\n'), /no backend log and no fault proxy log/);

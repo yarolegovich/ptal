@@ -38,15 +38,16 @@
       error states with fault presets, then writes shots plus a deduplicated
       <code>design-review-shots/</code> bundle.</p>
     <pre><code>npx ptal capture
-npx ptal dedup
-npx ptal graph</code></pre>
-    <p><code>ptal graph</code> writes <code>nav-graph.json</code>: one node per
-      unique screen, edges labelled with the transition action and frequency,
-      plus entry points and dead ends.</p>
+npx ptal capture --from-shots --run-dir &lt;runDir&gt;</code></pre>
+    <p><code>ptal capture</code> (and <code>--from-shots</code> on existing QA shots)
+      writes <code>nav-graph.json</code>: one node per unique screen, edges
+      labelled with the transition action and frequency, plus entry points and
+      dead ends.</p>
 
     <h2>Findings</h2>
-    <p><code>ptal design-review</code> reads the graph and writes
-      <code>design-findings.json</code> plus <code>design-assessment.md</code>.</p>
+    <p>Write <code>design-findings.json</code> and an optional
+      <code>design-assessment.md</code>, then validate them with
+      <code>ptal report --design --check</code>.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Tier</th><th>Meaning</th><th>Evidence</th></tr></thead>
@@ -66,13 +67,12 @@ npx ptal graph</code></pre>
     </div>
     <p>Each finding also carries <code>direction</code>. Taste-only disputes
       default to <code>defer-human</code>.
-      <code>ptal design-review --captures</code> checks that every tactical item
+      <code>ptal report --design --captures</code> checks that every tactical item
       has a before/after pair and every radical item has a mockup.</p>
 
     <h2>Before / after page</h2>
-    <p>After adjudication, <code>ptal design-review --html</code> writes
-      <code>design-review-shots/design-review.html</code>. That page opens
-      offline:</p>
+    <p>After adjudication, <code>ptal report --design</code> writes a unique
+      interactive HTML preview under your OS temp directory and serves it locally:</p>
     <ul>
       <li>Assessment at the top</li>
       <li>Clickable navigation graph</li>

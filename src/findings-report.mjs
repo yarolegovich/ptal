@@ -18,6 +18,7 @@ import path from 'node:path';
 
 import { parseFindingsText } from './findings.mjs';
 import { appendRejection } from './rejections.mjs';
+import { escapeHtml, isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson } from './utils.mjs';
 
 const IMAGE_MIME = {
   '.png': 'image/png',
@@ -37,15 +38,6 @@ const FILE_MIME = {
   '.md': 'text/markdown; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
 };
-
-function escapeHtml(value) {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
 
 function inlineCode(value) {
   return String(value ?? '').split(/(`[^`]+`)/g).map((part) => {
@@ -81,10 +73,6 @@ function normalizeTraces(raw) {
   return repro.length ? [{ label: '', steps: repro }] : [];
 }
 
-function safeJson(value) {
-  return JSON.stringify(value).replace(/</g, '\\u003c');
-}
-
 function slugify(value) {
   return String(value || 'report')
     .toLowerCase()
@@ -103,7 +91,8 @@ function firstText(...values) {
 function mapInitialDecision(raw) {
   const v = String(raw ?? '').trim().toLowerCase();
   if (v === 'fix' || v === 'accept' || v === 'accept-modified' || v === 'accepted') return 'fix';
-  if (v === 'file issue' || v === 'file-issue' || v === 'issue' || v === 'defer-human' || v === 'deferred') return 'file issue';
+  if (v === 'file issue' || v === 'file-issue' || v === 'issue' || v === 'deferred') return 'file issue';
+  if (v === 'defer-human') return '';
   if (v === 'reject' || v === 'rejected' || v === 'suppressed') return 'reject';
   return '';
 }
@@ -180,8 +169,9 @@ function normalizeItem(raw, index, runDir) {
     if (IMAGE_MIME[ext]) {
       let src = '';
       if (runDir) {
-        const candidate = path.isAbsolute(ref) ? ref : path.resolve(runDir, ref);
-        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        const rel = path.isAbsolute(ref) ? path.relative(path.resolve(runDir), ref) : ref;
+        const candidate = resolveContainedFile(runDir, rel);
+        if (candidate) {
           const stat = fs.statSync(candidate);
           if (stat.size <= 5 * 1024 * 1024) {
             src = `data:${IMAGE_MIME[ext]};base64,${fs.readFileSync(candidate).toString('base64')}`;
@@ -1263,83 +1253,186 @@ export function writeFindingsReport({
   return { htmlPath, count: items.length, title: resolvedTitle, runDir: effectiveRunDir };
 }
 
-export function serveReport({ htmlPath, runDir = '', rejectionsPath = '.ptal/rejections.md' } = {}) {
+export const REPORTS_TMP_DIR = path.join(os.tmpdir(), 'ptal-reports');
+
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
+
+/**
+ * Stop any background `serveReport` servers recorded under `reportsDir`
+ * (excluding the current process) and prune stale PID files.
+ */
+export function stopReportServers(reportsDir = REPORTS_TMP_DIR) {
+  if (!fs.existsSync(reportsDir)) return { stopped: 0, pruned: 0 };
+  let stopped = 0;
+  let pruned = 0;
+  for (const name of fs.readdirSync(reportsDir)) {
+    if (!/^server-\d+-\d+\.json$/.test(name)) continue;
+    const file = path.join(reportsDir, name);
+    let info = null;
+    try {
+      info = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      fs.rmSync(file, { force: true });
+      pruned += 1;
+      continue;
+    }
+    const pid = Number(info?.pid);
+    if (pid === process.pid) continue;
+    if (!isPidAlive(pid)) {
+      fs.rmSync(file, { force: true });
+      pruned += 1;
+      continue;
+    }
+    try {
+      process.kill(pid, 'SIGTERM');
+      stopped += 1;
+      fs.rmSync(file, { force: true });
+    } catch (err) {
+      if (err?.code === 'ESRCH') {
+        fs.rmSync(file, { force: true });
+        pruned += 1;
+      }
+    }
+  }
+  return { stopped, pruned };
+}
+
+export function serveReport({ htmlPath, runDir = '', rejectionsPath = '.ptal/rejections.md', reportsDir = REPORTS_TMP_DIR } = {}) {
   const absHtml = path.resolve(htmlPath);
   const absRun = runDir ? path.resolve(runDir) : '';
   const absRejections = path.resolve(rejectionsPath);
 
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url || '/', 'http://127.0.0.1');
-    const method = (req.method || 'GET').toUpperCase();
-
-    if (method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
-      const body = fs.readFileSync(absHtml);
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Content-Length': body.length,
-        'Cache-Control': 'no-store',
-      });
-      res.end(body);
-      return;
-    }
-
-    if (method === 'GET' && absRun && url.pathname.startsWith('/files/')) {
-      let rel = '';
+  const server = http.createServer(async (req, res) => {
+    try {
+      let url;
       try {
-        rel = decodeURIComponent(url.pathname.slice('/files/'.length)).replace(/^\/+/, '');
+        url = new URL(req.url || '/', 'http://127.0.0.1');
       } catch {
         res.writeHead(400);
-        res.end('bad path');
+        res.end('bad request url');
         return;
       }
-      const candidate = path.resolve(absRun, rel);
-      if (
-        rel &&
-        candidate.startsWith(absRun + path.sep) &&
-        fs.existsSync(candidate) &&
-        fs.statSync(candidate).isFile()
-      ) {
-        const ext = path.extname(candidate).toLowerCase();
-        const body = fs.readFileSync(candidate);
+      const method = (req.method || 'GET').toUpperCase();
+
+      if (method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
+        const body = fs.readFileSync(absHtml);
         res.writeHead(200, {
-          'Content-Type': FILE_MIME[ext] || 'application/octet-stream',
+          'Content-Type': 'text/html; charset=utf-8',
           'Content-Length': body.length,
+          'Cache-Control': 'no-store',
         });
         res.end(body);
         return;
       }
-      res.writeHead(404);
-      res.end('not found');
-      return;
-    }
 
-    if (method === 'POST' && url.pathname === '/api/reject') {
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', () => {
+      if (method === 'GET' && absRun && url.pathname.startsWith('/files/')) {
+        let rel = '';
         try {
-          const payload = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          rel = decodeURIComponent(url.pathname.slice('/files/'.length)).replace(/^\/+/, '');
+        } catch {
+          res.writeHead(400);
+          res.end('bad path');
+          return;
+        }
+        const candidate = resolveContainedFile(absRun, rel);
+        if (candidate) {
+          const ext = path.extname(candidate).toLowerCase();
+          const body = fs.readFileSync(candidate);
+          res.writeHead(200, {
+            'Content-Type': FILE_MIME[ext] || 'application/octet-stream',
+            'Content-Length': body.length,
+          });
+          res.end(body);
+          return;
+        }
+        res.writeHead(404);
+        res.end('not found');
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/reject') {
+        if (!isAllowedLocalOrigin(req, server.address()?.port)) {
+          res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'forbidden origin' }));
+          return;
+        }
+        try {
+          const raw = (await readBody(req, 1_048_576)).toString('utf8');
+          const payload = JSON.parse(raw || '{}');
           const result = appendRejection(absRejections, payload);
           const body = JSON.stringify({ ok: true, ...result });
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(body);
         } catch (err) {
-          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          const status = err?.statusCode === 413 ? 413 : 400;
+          res.writeHead(status, {
+            'Content-Type': 'application/json; charset=utf-8',
+            ...(status === 413 ? { Connection: 'close' } : {}),
+          });
           res.end(JSON.stringify({ ok: false, error: err.message }));
         }
-      });
-      return;
-    }
+        return;
+      }
 
-    res.writeHead(404);
-    res.end('not found');
+      res.writeHead(404);
+      res.end('not found');
+    } catch (err) {
+      if (!res.headersSent && !res.writableEnded) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(`internal error: ${err?.message || 'unknown'}`);
+      }
+    }
   });
 
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => {
       const { port } = server.address();
-      resolve({ server, port, url: `http://127.0.0.1:${port}/` });
+      const url = `http://127.0.0.1:${port}/`;
+      let pidFile = '';
+      if (reportsDir) {
+        try {
+          fs.mkdirSync(reportsDir, { recursive: true });
+          pidFile = path.join(reportsDir, `server-${process.pid}-${port}.json`);
+          fs.writeFileSync(
+            pidFile,
+            JSON.stringify({ pid: process.pid, port, url, htmlPath: absHtml, startedAt: new Date().toISOString() }) + '\n',
+            'utf8',
+          );
+        } catch {
+          pidFile = '';
+        }
+      }
+      const cleanupPidFile = () => {
+        if (!pidFile) return;
+        try {
+          fs.rmSync(pidFile, { force: true });
+        } catch {
+          // ignore
+        }
+        pidFile = '';
+      };
+      server.once('close', cleanupPidFile);
+      const onSignal = () => {
+        cleanupPidFile();
+        server.close(() => process.exit(0));
+        setTimeout(() => process.exit(0), 250).unref();
+      };
+      process.once('SIGTERM', onSignal);
+      process.once('SIGINT', onSignal);
+      server.once('close', () => {
+        process.off('SIGTERM', onSignal);
+        process.off('SIGINT', onSignal);
+      });
+      resolve({ server, port, url, pidFile });
     });
   });
 }

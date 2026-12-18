@@ -13,15 +13,11 @@ import net from 'node:net';
 import path from 'node:path';
 
 import { DEFAULT_CONFIG_FILE, docsPath, loadConfig, resolveSlots } from './config.mjs';
+import { getArg } from './utils.mjs';
 
 export const PLAYWRIGHT_INSTALL_COMMAND = 'npx playwright install --with-deps chromium';
 
 const CHECK_NAMES = ['node', 'playwright', 'config', 'ports', 'backend', 'frontend', 'docs'];
-
-function getArg(args, flag, fallback = '') {
-  const idx = args.indexOf(flag);
-  return idx >= 0 && args[idx + 1] && !args[idx + 1].startsWith('--') ? args[idx + 1] : fallback;
-}
 
 function firstLine(value) {
   const line = String(value ?? '')

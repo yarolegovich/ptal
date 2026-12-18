@@ -20,12 +20,17 @@ import {
   DESIGN_DIMENSIONS,
   DESIGN_FINDINGS_FILENAME,
   DESIGN_TIERS,
+  applyDesignCaptures,
   assertDesignFindings,
   readDesignJson,
+  readShotSidecars,
   renderDesignAssessment,
 } from './design-review.mjs';
+import { docsPath, loadConfig, resolveOptionalConfigPath, resolveRunDir } from './config.mjs';
+import { serveReport, uniqueReportPath } from './findings-report.mjs';
 import { NAV_GRAPH_FILENAME } from './graph.mjs';
 import { VERDICTS } from './constants.mjs';
+import { escapeHtml, getArg, hasFlag, safeJson } from './utils.mjs';
 
 export const DESIGN_REVIEW_HTML_FILENAME = 'design-review.html';
 
@@ -53,16 +58,6 @@ const VERDICT_LABELS = {
   'needs-evidence': 'needs-evidence',
   undecided: 'undecided',
 };
-
-function escapeHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (ch) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-  ));
-}
-
-function safeJson(value) {
-  return JSON.stringify(value).replace(/</g, '\\u003c');
-}
 
 function isInside(root, file) {
   const rel = path.relative(root, file);
@@ -2165,4 +2160,138 @@ export function writeDesignReviewHtml({
   fs.mkdirSync(htmlDir, { recursive: true });
   fs.writeFileSync(htmlPath, html);
   return { htmlPath, html, model };
+}
+
+async function resolveDesignLedger(args) {
+  const explicit = getArg(args, '--ledger', '');
+  if (explicit) {
+    const file = path.resolve(explicit);
+    if (!fs.existsSync(file)) throw new Error(`decision ledger not found: ${file}`);
+    return file;
+  }
+  const configArg = getArg(args, '--config', '');
+  const configPath = resolveOptionalConfigPath(configArg || undefined);
+  if (!configPath) return null;
+  const config = await loadConfig(configArg || undefined);
+  const candidate = docsPath(config.baseDir, 'decisions.jsonl');
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
+function resolveDesignCandidates(args, runDir) {
+  const explicit = getArg(args, '--findings', '');
+  if (explicit) {
+    const file = path.resolve(explicit);
+    if (!fs.existsSync(file)) throw new Error(`findings not found: ${file}`);
+    return file;
+  }
+  const candidate = path.join(runDir, 'findings.jsonl');
+  return fs.existsSync(candidate) ? candidate : null;
+}
+
+async function writeDesignReviewPage(args, runDir, outDir) {
+  const explicitOut = getArg(args, '--out', '');
+  const noServe = hasFlag(args, '--no-serve');
+  const title = getArg(args, '--title', '') || `${path.basename(runDir) || 'PTAL'} — Design Review`;
+  const rejectionsPath = getArg(args, '--rejections', path.join(process.cwd(), '.ptal', 'rejections.md'));
+  const findingsPath = getArg(args, '--file', '') || getArg(args, '--input', '') || path.join(outDir, DESIGN_FINDINGS_FILENAME);
+
+  let outPath = '';
+  let resolvedOutDir = outDir;
+  if (explicitOut && /\.html?$/i.test(explicitOut)) {
+    outPath = uniqueReportPath({ title, out: explicitOut });
+  } else if (explicitOut) {
+    resolvedOutDir = path.resolve(explicitOut);
+  } else {
+    outPath = uniqueReportPath({ title });
+  }
+
+  const served = !noServe;
+  const written = writeDesignReviewHtml({
+    runDir,
+    outputDir: resolvedOutDir,
+    outPath,
+    findingsPath,
+    ledgerPath: await resolveDesignLedger(args),
+    candidatesPath: resolveDesignCandidates(args, runDir),
+    title,
+    rejectionsPath,
+    served,
+    inlineOutsideRun: !served,
+  });
+  console.log('[ptal] design review html written');
+  console.log(`  Page:          ${written.htmlPath}`);
+  console.log(`  Screens:       ${written.model.counts.screens}`);
+  console.log(`  Findings:      ${written.model.counts.findings}`);
+  console.log(`  Counter-cases: ${written.model.counts.counterCases}`);
+  if (noServe) return written;
+  const { url } = await serveReport({
+    htmlPath: written.htmlPath,
+    runDir: path.resolve(runDir),
+    rejectionsPath,
+  });
+  console.log(`[ptal] open in browser: ${url}`);
+  console.log(`[ptal] rejections log:  ${path.resolve(rejectionsPath)}`);
+  return { ...written, url };
+}
+
+export async function cmdDesignReview(args = []) {
+  const inputFlag = getArg(args, '--file', '') || getArg(args, '--input', '');
+  let runDir;
+  if (!getArg(args, '--run-dir', '') && inputFlag) {
+    const absInput = path.resolve(inputFlag);
+    const parent = path.dirname(absInput);
+    runDir = path.basename(parent) === 'design-review-shots' ? path.dirname(parent) : parent;
+  } else {
+    ({ runDir } = await resolveRunDir(args));
+  }
+  const explicitOut = getArg(args, '--out', '');
+  const outDir = explicitOut && !/\.html?$/i.test(explicitOut)
+    ? path.resolve(explicitOut)
+    : path.join(runDir, 'design-review-shots');
+  const wantHtml = hasFlag(args, '--html');
+  const wantCheck = hasFlag(args, '--check');
+  const wantCaptures = hasFlag(args, '--captures');
+  const graphPath = path.join(outDir, NAV_GRAPH_FILENAME);
+
+  if (wantCheck || wantCaptures) {
+    const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
+    if (!fs.existsSync(findingsPath)) {
+      if (wantCaptures && !wantCheck) {
+        const pngs = fs.existsSync(outDir)
+          ? fs.readdirSync(outDir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort()
+          : [];
+        console.log(`[ptal] ${pngs.length} capture(s) in ${outDir} (no ${DESIGN_FINDINGS_FILENAME} yet)`);
+        for (const f of pngs) console.log(`  ${f}`);
+        return;
+      }
+      throw new Error(`design findings not found: ${findingsPath}`);
+    }
+    const doc = readDesignJson(findingsPath, 'design findings');
+    assertDesignFindings(doc);
+    if (wantCaptures) {
+      if (!fs.existsSync(graphPath)) {
+        throw new Error(`navigation graph not found: ${graphPath}. Run ptal capture --from-shots first.`);
+      }
+      const graph = readDesignJson(graphPath, 'navigation graph');
+      graph.outputDir = outDir;
+      const next = applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir });
+      fs.writeFileSync(findingsPath, `${JSON.stringify(next, null, 2)}\n`);
+      const tactical = next.findings.filter((finding) => finding.tier === 'tactical').length;
+      const radical = next.findings.filter((finding) => finding.tier === 'radical').length;
+      const regressions = next.findings.reduce((sum, finding) => sum + (finding.regressions?.length || 0), 0);
+      console.log(`[ptal] design captures ok (${tactical} before/after pairs, ${radical} mockups, ${regressions} regressions)`);
+    } else {
+      const count = Array.isArray(doc.findings) ? doc.findings.length : 0;
+      console.log(`[ptal] design findings ok (${count} items)`);
+    }
+    if (wantHtml) await writeDesignReviewPage(args, runDir, outDir);
+    return;
+  }
+
+  if (wantHtml) {
+    await writeDesignReviewPage(args, runDir, outDir);
+    return;
+  }
+
+  throw new Error('ptal report --design requires --check, --captures, or renders HTML when neither is passed');
 }

@@ -356,7 +356,7 @@ test('capture CLI writes the catalog bundle across 2 viewports and 2 themes', ()
     assert.match(help.stdout, /font scales/);
 
     const listed = spawnSync(process.execPath, [binPath, 'help'], { encoding: 'utf8' });
-    assert.match(listed.stdout, /capture \[--config <path>\]/);
+    assert.match(listed.stdout, /capture \[--from-shots\]/);
     assert.match(listed.stdout, /nav-graph\.json/);
 
     const bad = spawnSync(process.execPath, [binPath, 'capture', '--themes', 'sepia'], { encoding: 'utf8' });

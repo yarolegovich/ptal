@@ -16,6 +16,7 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npx playwright install --with-deps chromium
+      - run: npm run check
       - run: npm test
       - name: start, drive, faults, dedup, report
         run: node examples/buggy-shop/run-ci.mjs

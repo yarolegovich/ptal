@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import {
   renderReportHtml,
+  serveReport,
   uniqueReportPath,
   writeFindingsReport,
 } from '../src/findings-report.mjs';
@@ -196,6 +197,70 @@ test('CLI report --no-serve works without ptal.config.mjs and prints unique path
     assert.equal(fs.existsSync(match[1]), true);
     fs.rmSync(match[1], { force: true });
   } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('defer-human maps to undecided and serveReport enforces origin, size, symlink containment, and PID cleanup', async () => {
+  const dir = tempDir();
+  const reportsDir = path.join(dir, 'reports');
+  const outside = path.join(dir, 'secret.txt');
+  const runDir = path.join(dir, 'run');
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(outside, 'top-secret');
+  fs.writeFileSync(path.join(runDir, 'ok.txt'), 'hello');
+  fs.symlinkSync(outside, path.join(runDir, 'escape.txt'));
+
+  const inputFile = path.join(runDir, 'input.json');
+  fs.writeFileSync(inputFile, JSON.stringify([
+    { id: '1', severity: 'P2', title: 'Taste call', verdict: 'defer-human' },
+  ]));
+  const written = writeFindingsReport({ inputFile, runDir, out: path.join(dir, 'out.html') });
+  const html = fs.readFileSync(written.htmlPath, 'utf8');
+  assert.doesNotMatch(html, /<option value="file issue" selected>/);
+  assert.match(html, /<option value="" selected>/);
+
+  const rejectionsPath = path.join(dir, 'rejections.md');
+  const { server, url, pidFile } = await serveReport({
+    htmlPath: written.htmlPath,
+    runDir,
+    rejectionsPath,
+    reportsDir,
+  });
+  try {
+    assert.ok(pidFile && fs.existsSync(pidFile), 'writes pid file while running');
+
+    const okFile = await fetch(`${url}files/ok.txt`);
+    assert.equal(okFile.status, 200);
+    assert.equal(await okFile.text(), 'hello');
+
+    const escaped = await fetch(`${url}files/escape.txt`);
+    assert.equal(escaped.status, 404);
+
+    const crossOrigin = await fetch(`${url}api/reject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ title: 'Should block' }),
+    });
+    assert.equal(crossOrigin.status, 403);
+
+    const huge = await fetch(`${url}api/reject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'x'.repeat(1_200_000) }),
+    });
+    assert.equal(huge.status, 413);
+
+    const accepted = await fetch(`${url}api/reject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: url.slice(0, -1) },
+      body: JSON.stringify({ title: 'Valid reject', severity: 'P2' }),
+    });
+    assert.equal(accepted.status, 200);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    assert.equal(fs.existsSync(pidFile), false, 'removes pid file on close');
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

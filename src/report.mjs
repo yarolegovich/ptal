@@ -15,23 +15,15 @@ import path from 'node:path';
 
 import { loadConfig, resolveOptionalConfigPath } from './config.mjs';
 import { appendDecisions, normalizeDecision } from './decisions.mjs';
-import { reportMode, serveReport, writeFindingsReport } from './findings-report.mjs';
+import { reportMode, serveReport, stopReportServers, writeFindingsReport } from './findings-report.mjs';
 import { FINGERPRINT_FIELDS, fingerprintKey, normalizeFingerprint } from './findings.mjs';
 import { DECISION_FIELDS, DECISIONS_ARTIFACT } from './constants.mjs';
+import { escapeHtml, getArg, hasFlag } from './utils.mjs';
 
 export { fingerprintKey };
 export const FINGERPRINT_KEYS = FINGERPRINT_FIELDS;
 
 const REVIEW_SPEC = path.join('.ptal', 'review.json');
-
-function getArg(args, flag, fallback = '') {
-  const idx = args.indexOf(flag);
-  return idx >= 0 && args[idx + 1] && !args[idx + 1].startsWith('--') ? args[idx + 1] : fallback;
-}
-
-function hasFlag(args, flag) {
-  return args.includes(flag);
-}
 
 function fingerprintFromItem(item) {
   try {
@@ -449,12 +441,6 @@ function expectationProblems(spec, result, { missing, expectNoNew }) {
   return problems;
 }
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (ch) => (
-    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]
-  ));
-}
-
 function bullet(finding, extra = '') {
   const evidence = (finding.evidence || []).map((item) => `\`${item}\``).join(', ') || 'none';
   return [
@@ -690,6 +676,7 @@ Usage:
               [--out <file.html>] [--rejections <path>] [--no-serve]
   ptal report --design [--check|--captures] [--run-dir <dir>]
   ptal report --review [--config <path>] [--expect-no-new]
+  ptal report --stop
 
 Options:
   --input <file>        JSON array, JSONL, or { title, items } (no strict schema)
@@ -700,14 +687,21 @@ Options:
                         never overwrites an existing file)
   --rejections <path>   rejection log updated when selecting "reject" (default: .ptal/rejections.md)
   --no-serve            write the HTML file and exit without starting the HTTP server
+  --stop                stop any background report servers tracked under <tmpdir>/ptal-reports
   --design              render (or --check / --captures) design-review.html
   --review              judge the example run against .ptal/review.json
 `);
     return { ok: true };
   }
 
+  if (hasFlag(args, '--stop')) {
+    const res = stopReportServers();
+    console.log(`[ptal] stopped ${res.stopped} report server(s) (pruned ${res.pruned} stale)`);
+    return { ok: true, ...res };
+  }
+
   if (hasFlag(args, '--design')) {
-    const { cmdDesignReview } = await import('./harness.mjs');
+    const { cmdDesignReview } = await import('./design-review-html.mjs');
     const passthrough = args.filter((arg) => arg !== '--design');
     const hasCheckOrCaptures = hasFlag(passthrough, '--check') || hasFlag(passthrough, '--captures');
     return await cmdDesignReview(hasCheckOrCaptures ? passthrough : ['--html', ...passthrough]);

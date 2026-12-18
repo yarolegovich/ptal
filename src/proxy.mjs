@@ -33,6 +33,10 @@ import { pathToFileURL } from 'node:url';
 
 import { isControlApiPath } from './config.mjs';
 import { MAX_SYNC_TIMEOUT_MS, createSyncHub, handleSyncHttp } from './sync.mjs';
+import { isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson } from './utils.mjs';
+
+const MAX_CONTROL_BODY_BYTES = 1_048_576;
+const MAX_PROXY_BODY_BYTES = 50 * 1_048_576;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -601,7 +605,6 @@ export function buildInjectedHtml(rawHtml, { slot, origin, runId = '', bootstrap
     runId,
   };
   const storageEntries = resolveBootstrapStorage(bootstrapStorage, slot, origin, runId);
-  const safeJson = (value) => JSON.stringify(value).replace(/</g, '\\u003c');
   const snippet = `<script>(function(){try{var rk='ptal.runId',rid=${safeJson(
     runId,
   )};if(rid&&window.localStorage.getItem(rk)!==rid){window.localStorage.clear();window.localStorage.setItem(rk,rid);}var seed=${safeJson(
@@ -616,13 +619,8 @@ export function buildInjectedHtml(rawHtml, { slot, origin, runId = '', bootstrap
   return `${snippet}\n${rawHtml}`;
 }
 
-function readRequestBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
+function readRequestBody(req, maxBytes = MAX_CONTROL_BODY_BYTES) {
+  return readBody(req, maxBytes);
 }
 
 function makeUpstreamRequest(targetUrl, req, body, extraHeaders = {}) {
@@ -691,6 +689,7 @@ export function createSlotServer({
   const buildErrorPayload = (status, code, message) => faultErrorBody(status, code, message, errorEnvelope);
 
   return http.createServer(async (req, res) => {
+    try {
     const reqUrl = req.url || '/';
     const urlPath = reqUrl.split('?')[0];
 
@@ -732,9 +731,10 @@ export function createSlotServer({
 
       let body;
       try {
-        body = await readRequestBody(req);
-      } catch {
-        res.writeHead(400);
+        body = await readRequestBody(req, MAX_PROXY_BODY_BYTES);
+      } catch (err) {
+        const status = err?.statusCode === 413 ? 413 : 400;
+        res.writeHead(status, status === 413 ? { Connection: 'close' } : undefined);
         res.end();
         return;
       }
@@ -783,9 +783,10 @@ export function createSlotServer({
     if (normalizedFrontend.mode === 'proxy') {
       let body;
       try {
-        body = await readRequestBody(req);
-      } catch {
-        res.writeHead(400);
+        body = await readRequestBody(req, MAX_PROXY_BODY_BYTES);
+      } catch (err) {
+        const status = err?.statusCode === 413 ? 413 : 400;
+        res.writeHead(status, status === 413 ? { Connection: 'close' } : undefined);
         res.end();
         return;
       }
@@ -818,14 +819,16 @@ export function createSlotServer({
     }
 
     // Frontend: static bundle + SPA fallback
-    const cleanRel = decodeURIComponent(urlPath).replace(/^\/+/, '');
-    const candidate = path.resolve(absStaticDir, cleanRel);
-    if (
-      cleanRel !== '' &&
-      candidate.startsWith(absStaticDir + path.sep) &&
-      fs.existsSync(candidate) &&
-      fs.statSync(candidate).isFile()
-    ) {
+    let cleanRel = '';
+    try {
+      cleanRel = decodeURIComponent(urlPath).replace(/^\/+/, '');
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('bad path');
+      return;
+    }
+    const candidate = resolveContainedFile(absStaticDir, cleanRel);
+    if (candidate) {
       const ext = path.extname(candidate).toLowerCase();
       if (ext === '.html') {
         const html = buildInjectedHtml(fs.readFileSync(candidate, 'utf8'), {
@@ -857,6 +860,12 @@ export function createSlotServer({
       'Cache-Control': 'no-store',
     });
     res.end(injectedHtml);
+    } catch (err) {
+      if (!res.headersSent && !res.writableEnded) {
+        res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' });
+        res.end(`Proxy internal error: ${err?.message || 'unknown'}`);
+      }
+    }
   });
 }
 
@@ -903,17 +912,28 @@ export function createControlServer({
     slots: (slots || []).map((slot) => slot?.id).filter(Boolean),
   });
   const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url || '/', 'http://127.0.0.1');
-    const urlPath = url.pathname;
-    const sendJson = (status, data) => {
+    const sendJson = (status, data, extraHeaders = {}) => {
       if (res.writableEnded || res.destroyed) return;
       try {
-        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders });
         res.end(JSON.stringify(data, null, 2));
       } catch {
         // The client disconnected during a sync wait.
       }
     };
+    try {
+    let url;
+    try {
+      url = new URL(req.url || '/', 'http://127.0.0.1');
+    } catch {
+      sendJson(400, { ok: false, error: 'bad request url' });
+      return;
+    }
+    const urlPath = url.pathname;
+    if (req.method === 'POST' && !isAllowedLocalOrigin(req, server.address()?.port)) {
+      sendJson(403, { ok: false, error: 'forbidden origin' });
+      return;
+    }
 
     if (req.method === 'GET' && isControlApiPath(urlPath, 'status')) {
       let backendHealthy = !backendUrl;
@@ -996,7 +1016,8 @@ export function createControlServer({
         }
         sendJson(200, { apply: true, ...faultHttp });
       } catch (err) {
-        sendJson(400, { ok: false, error: err.message });
+        const status = err?.statusCode === 413 ? 413 : 400;
+        sendJson(status, { ok: false, error: err.message }, status === 413 ? { Connection: 'close' } : {});
       }
       return;
     }
@@ -1008,7 +1029,8 @@ export function createControlServer({
         const next = faultEngine.setConfig(body);
         sendJson(200, { ok: true, config: next, faults: faultEngine.getStatus() });
       } catch (err) {
-        sendJson(400, { ok: false, error: err.message });
+        const status = err?.statusCode === 413 ? 413 : 400;
+        sendJson(status, { ok: false, error: err.message }, status === 413 ? { Connection: 'close' } : {});
       }
       return;
     }
@@ -1020,6 +1042,9 @@ export function createControlServer({
     sendJson(404, {
       error: 'Not found. Use GET /_ptal/status, GET /_ptal/faults, POST /_ptal/faults, GET /_ptal/sync, POST /_ptal/sync/signal, or POST /_ptal/sync/wait.',
     });
+    } catch (err) {
+      sendJson(500, { ok: false, error: err?.message || 'internal error' });
+    }
   });
   const syncTimeout = MAX_SYNC_TIMEOUT_MS + 30_000;
   server.requestTimeout = syncTimeout;

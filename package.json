@@ -34,7 +34,9 @@
     "./design-review": "./src/design-review.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "check": "node -e \"import('node:fs').then(async fs=>{const{execFileSync}=await import('node:child_process');const p=await import('node:path');for(const d of['bin','src','test']){for(const f of fs.readdirSync(d).filter(n=>n.endsWith('.mjs')).sort()){execFileSync(process.execPath,['--check',p.join(d,f)],{stdio:'inherit'});}}console.log('syntax check ok');})\"",
+    "test": "node --test test/*.test.mjs",
+    "test:unit": "node --test test/budget.test.mjs test/design-and-map-html.test.mjs test/design-review.test.mjs test/docs.test.mjs test/doctor.test.mjs test/findings-report.test.mjs test/findings.test.mjs test/graph.test.mjs test/harness-stop.test.mjs test/proxy.test.mjs test/report.test.mjs test/skills.test.mjs test/sync.test.mjs"
   },
   "dependencies": {
     "playwright": "^1.52.0"

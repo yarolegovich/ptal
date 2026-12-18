@@ -4,9 +4,9 @@
  *
  * harness.mjs starts one driver per slot and writes that slot's token-scoped
  * command script (`<run>/slots/<slot>/drive`). Each agent only gets its own
- * script and token, preventing cross-slot interference. With `--run-dir`,
- * actions, network responses, and console errors are appended to
- * `<run>/slots/<slot>/trace.jsonl` for `ptal timeline`.
+ * script and token, preventing cross-slot interference. Network responses and
+ * console errors are kept in memory and written into shot `.meta.json` sidecars;
+ * with `--run-dir`, `drive note` appends candidate findings to `findings.jsonl`.
  *
  *   node src/driver.mjs serve --slot <id> --origin <url> --port <n> --token <t> \
  *     --shots <dir> [--viewport iphone-15] [--locale en-US] [--color-scheme light] \

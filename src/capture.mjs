@@ -896,7 +896,7 @@ export async function cmdCapture(args = []) {
     return null;
   }
   if (options.fromShots) {
-    const { cmdGraph } = await import('./harness.mjs');
+    const { cmdGraph } = await import('./graph.mjs');
     const passthrough = args.filter((arg) => arg !== '--from-shots');
     return await cmdGraph(passthrough);
   }

@@ -41,7 +41,7 @@ Harness:
 
 Utilities:
   capture [--from-shots] [options]    GET-only sweep (or --from-shots dedup + nav-graph.json)
-  report [--input <file>] [options]   Render interactive HTML report to <tmpdir>/ptal-reports & serve
+  report [--input <file>] [--stop]    Render interactive HTML report to <tmpdir>/ptal-reports & serve
   mind-map [build|summary]            Build/print .ptal/product-map.* (on-demand only)
 
 Run "ptal <command> --help" for flags.

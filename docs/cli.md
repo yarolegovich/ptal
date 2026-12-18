@@ -14,29 +14,20 @@ Requires **Node.js >= 22**.
 | `ptal doctor [--config <path>]` | Preflight Node.js, Playwright Chromium, free control/slot/driver ports, config, and backend/frontend reachability. |
 | `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the bundled skills (`ptal`, `ptal-design`, `ptal-redesign`, `ptal-mind-map`, `ptal-cuj`, `ptal-verify`, `ptal-advocate`, `ptal-adjudicate`) into `.claude/skills` and `.agents/skills`. |
 | `ptal start [--config <path>] [--url <url>] [--wall-clock <Ns\|Nm>] [--run-dir <path>] [--fault-preset <preset>] [--viewport <preset\|WxH>] [--locale <bcp47>] [--color-scheme <light\|dark>] [--no-browsers] [--skip-seed] [--rebuild] [--quick\|--deep]` | Run `doctor`, then start backend/frontend (or attach), the multi-origin proxy, optional seed hook, and per-slot browsers. Pass `--url <url>` to attach directly to an already-running server without a `ptal.config.mjs`. Injects `PTAL_RUN_DIR` into backend/frontend env. **Do not run writes against production.** |
-| `ptal stop [--config <path>]` | Stop spawned processes while preserving logs, screenshots, and `manifest.json`. |
-| `ptal status [--config <path>]` | Inspect process health, active slots, and live `/_ptal/status`. |
-| `ptal logs [--config <path>] [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger. |
-| `ptal faults [status\|<preset>\|fail-next\|clear-rules] [--verbose\|--json]` | Inspect or live-switch fault presets (`off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`) or queue one-shot `fail-next` rules. Prints a compact 1-line summary by default. |
+| `ptal stop [--config <path>] [--url <url>]` | Stop spawned processes while preserving logs, screenshots, and `manifest.json`. |
+| `ptal status [--config <path>] [--url <url>]` | Inspect process health, active slots, and live `/_ptal/status`. |
+| `ptal logs [--config <path>] [--url <url>] [--tail 80] [--errors]` | Tail backend logs and the `faults.jsonl` audit ledger. |
+| `ptal faults [status\|<preset>\|fail-next\|clear-rules] [--url <url>] [--verbose\|--json]` | Inspect or live-switch fault presets (`off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`) or queue one-shot `fail-next` rules. Prints a compact 1-line summary by default. |
 | `ptal capture [--from-shots] [options]` | GET-only sweep across viewports, themes, font scales, and fault states, emitting `design-review-shots/` and `nav-graph.json`. Pass `--from-shots` to deduplicate and build `nav-graph.json` from existing screenshots without crawling. |
-| `ptal report [--input <file>] [--run-dir <dir>] [--title <text>] [--out <file>] [--rejections <path>] [--no-serve]` | Render a compact interactive HTML report to a unique file under `<tmpdir>/ptal-reports/` (`os.tmpdir()`, never overwrites) and serve it on a random `127.0.0.1` port. Includes light/dark mode, a **CUJs tested** clicker checklist, user-changeable decisions (`fix`, `file issue`, `reject`), an optional per-issue comment field, **Copy decisions**, and auto-appending rejections to `.ptal/rejections.md`. Pass `--design` for the side-by-side design preview (with draggable compare slider, per-change decisions/comments, and **Copy feedback**), or `--review` for example CI. |
+| `ptal report [--input <file>] [--run-dir <dir>] [--title <text>] [--out <file>] [--rejections <path>] [--no-serve\|--stop]` | Render a compact interactive HTML report to a unique file under `<tmpdir>/ptal-reports/` (`os.tmpdir()`, never overwrites) and serve it on a random `127.0.0.1` port. Includes light/dark mode, a **CUJs tested** clicker checklist, user-changeable decisions (`fix`, `file issue`, `reject`), an optional per-issue comment field, **Copy decisions**, and auto-appending rejections to `.ptal/rejections.md`. Pass `--design` for the side-by-side design preview (with draggable compare slider, per-change decisions/comments, and **Copy feedback**), `--review` for example CI, or `--stop` to stop tracked background report servers. |
 | `ptal mind-map [build\|summary]` | On-demand build of `.ptal/product-map.{json,md,html}` and `.ptal/product-summary.md`. Never runs automatically. |
 | `ptal help`, `ptal --version` | Print help or the package version. |
 
-### `ptal decisions`
+### Rejections log & optional decision ledger
 
-```text
-ptal decisions list [--ledger <path>] [--dir <path>] [--all] [--json]
-ptal decisions show <id> [--ledger <path>] [--dir <path>] [--json]
-ptal decisions override <id> <verdict> --reason <text> [--by <name>] [--rationale <text>]
-ptal decisions reopen <id> [--reason <text>] [--by <name>]
-ptal decisions export [--out <file>] [--ledger <path>] [--dir <path>]
-ptal decisions init [--dir <path>]
-```
+For everyday reviews, PTAL uses the plain-Markdown baseline `.ptal/rejections.md` (created by `ptal init` and appended to when you pick `reject` in the served HTML report).
 
-The ledger is `.ptal/decisions.jsonl` in the target repo. Each command appends a line or reads the file. Nothing rewrites an earlier line. `show` prints every line for that id, oldest first. The last line is the current verdict. `override` appends a `decided_by` `human:<name>` line and list/show mark it final. `reopen` appends a human reopen, which is not final, so a later judge line can continue the same id. `init` creates an empty file and leaves an existing ledger untouched, including when `ptal init --force` rewrites the other scaffold files.
-
-`list` and `export` suggest a `by-design.md` line when the same rejection `reason` is the current verdict on 3 or more decisions. They do not write `by-design.md`. The fingerprint function is `computeFingerprint`. The same finding fields, including `direction`, produce the same fingerprint on a later run. Schema: `skills/ptal/references/decisions-schema.md`.
+An optional append-only `.ptal/decisions.jsonl` ledger is also kept for deterministic example CI (`ptal report --review`) and `ptal mind-map` decision nodes (`D-0001`). There is no standalone `ptal decisions` subcommand; edit `.ptal/rejections.md` directly or inspect `.ptal/decisions.jsonl` as JSONL.
 
 ### `ptal mind-map`
 
@@ -71,7 +62,7 @@ The map lives in the target repo and is built **on demand only** (via `/ptal-min
 | `netlog [limit] [--errors] [--json]` | Inspect recent HTTP requests with status, timing, `X-PTAL-Fault` attribution, and capped error preview |
 | `errors [--all\|--since-last\|--clear]` | Non-draining error log (`--all` returns full session history) |
 | `eval <js>` / `where` | Evaluate JS in the page / print current URL and title |
-| `note --json <object>` | Append one candidate finding for this slot. `--json` is the object, or stdin when the flag has no value. Free prose is rejected. |
+| `note [--json <object> \| <text>]` | Append one candidate finding for this slot to `findings.jsonl` (accepts a JSON object via `--json` or stdin, or plain text). |
 | `sync signal <name>` | Publish `<name>` on the control server for the other slots. An invite uses `invited`. A second signal keeps the first slot. |
 | `sync wait <name> [--timeout <ms>]` | Block until `<name>` has been signaled, then continue. Returns immediately when it already was. Default timeout is 30000ms (maximum 120000). |
 
@@ -96,6 +87,6 @@ Screenshots are written to `<runDir>/shots/<slot>/`.
 | `quick` | 2 | 4 | 180000 ms | severity at least P1, 2 calls |
 | `deep` | 8 | 40 | 1800000 ms | severity at least P2, 24 calls |
 
-P0 is the most severe, so the default threshold P2 includes P0, P1, and P2. A radical finding (`radical: true`, or `kind` / `review` / `change` / `lens` of `radical`) qualifies at any severity and still uses one advocate call. `start` writes `<runDir>/budget.json`. `budget plan` also writes `advocate-queue.json` and a budgeted `summary.json`. `budget summary --run-dir <runDir>` recounts `durationMs`, `screenshotCount`, and `findingCount` from the run folder.
+P0 is the most severe, so the default threshold P2 includes P0, P1, and P2. A radical finding (`radical: true`, or `kind` / `review` / `change` / `lens` of `radical`) qualifies at any severity and still uses one advocate call. `ptal start` writes `<runDir>/budget.json` and passes the slot screenshot cap and deadline to each browser driver.
 
-The stated limit for `--quick` is 180000 ms. `npx ptal budget plan --quick --dir examples/basic-web` finishes inside that limit.
+The stated limit for `--quick` is 180000 ms (3 minutes). Use `npx ptal start --quick` (or `--wall-clock 60m` when chaining QA and design review).

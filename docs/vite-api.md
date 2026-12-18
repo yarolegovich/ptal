@@ -98,7 +98,7 @@ The proxy sets `Host` to the API host and forwards the browser's `Origin` (the s
 }
 ```
 
-6. `npx ptal init` wrote `.ptal/personas.mjs`, `.ptal/journeys.md`, `.ptal/by-design.md`, `.ptal/brand-rubric.md`, and an empty `.ptal/decisions.jsonl`. Doctor fails when those Markdown files are missing. An existing ledger is not overwritten. The scaffold slots are `user-primary` (`8101`), `user-power` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about, `by-design.md` with intentional behavior the review should leave alone, and `brand-rubric.md` with voice, palette, and type.
+6. `npx ptal init` wrote `.ptal/personas.mjs`, `.ptal/journeys.md`, `.ptal/by-design.md`, `.ptal/brand-rubric.md`, and `.ptal/rejections.md`. Doctor fails when those Markdown files are missing. An existing rejections log is not overwritten. The scaffold slots are `user-primary` (`8101`), `user-power` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about, `by-design.md` with intentional behavior the review should leave alone, and `brand-rubric.md` with voice, palette, and type.
 
 7. Run `npx ptal doctor`. With `cmd` set, a stopped Vite process and a stopped API still pass: the check says `start` will launch them. Then `/ptal qa`.
 

@@ -466,6 +466,8 @@ test('drive help, the CLI reference, and the skills describe sync', async () => 
   for (const text of [cli, cuj, skill]) {
     assert.match(text, /sync signal/);
     assert.match(text, /sync wait/);
+  }
+  for (const text of [cli, cuj]) {
     assert.match(text, /scenario\.log/);
     assert.match(text, /invited/);
   }

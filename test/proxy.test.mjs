@@ -340,3 +340,41 @@ test('proxy cluster serves static bundle + SPA fallback cleanly', async () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+
+test('proxy rejects malformed static URIs, symlink escapes, and cross-origin control POSTs', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-proxy-harden-'));
+  const staticDir = path.join(dir, 'static');
+  fs.mkdirSync(staticDir, { recursive: true });
+  fs.writeFileSync(path.join(staticDir, 'index.html'), '<html><body>ok</body></html>');
+  const outside = path.join(dir, 'secret.txt');
+  fs.writeFileSync(outside, 'nope');
+  fs.symlinkSync(outside, path.join(staticDir, 'secret.txt'));
+
+  const cluster = await startProxyCluster({
+    slots: [{ id: 's1', port: 0, faultInjected: true }],
+    frontend: { mode: 'static', dir: staticDir },
+    controlPort: 0,
+  });
+  try {
+    const slotUrl = cluster.slots[0].url;
+    const badUri = await fetch(`${slotUrl}/%E0%A4%A`);
+    assert.equal(badUri.status, 400);
+
+    // Symlink outside staticDir must not be served; falls back to SPA index.html.
+    const symlinkRes = await fetch(`${slotUrl}/secret.txt`);
+    const symlinkBody = await symlinkRes.text();
+    assert.doesNotMatch(symlinkBody, /nope/);
+    assert.match(symlinkBody, /ok/);
+
+    const crossOrigin = await fetch(`${cluster.controlUrl}/_ptal/faults`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' },
+      body: JSON.stringify({ preset: 'offline' }),
+    });
+    assert.equal(crossOrigin.status, 403);
+  } finally {
+    await cluster.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

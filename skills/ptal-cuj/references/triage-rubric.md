@@ -48,8 +48,8 @@ no separate JSONL file is required):
 
 - `by-design` — matches an intentional behavior or a local/headless limitation in `.ptal/by-design.md`
 - `graceful-fault` — a fault-injected slot showed a handled error response
-- `nitpick` — a purely subjective aesthetic note without usability impact, at or below `nitpickMaxSeverity`
-- `edge-case` — an empty-state or rare-path note at or below `edgeCaseMaxSeverity`
+- `nitpick` — a purely subjective aesthetic note without usability impact (typically P2)
+- `edge-case` — an empty-state or rare-path note without meaningful user impact (typically P2)
 - `no-evidence` — lacks concrete evidence (not observed in screenshots, sidecars, `netlog`, or logs)
 
 ---

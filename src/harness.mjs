@@ -23,29 +23,17 @@ import { fileURLToPath } from 'node:url';
 
 import { BudgetExceededError, applyRunBudget, budgetFlagsFromArgs, driverBudgetArgs } from './budget.mjs';
 import {
-  DEFAULT_CONFIG_FILE,
   DIRECT_MODE_PRODUCTION_WARNING,
   directModeAdvisory,
-  docsPath,
+  inlineDirectConfig,
   loadConfig,
   materializeStorageState,
-  normalizeConfig,
-  resolveOptionalConfigPath,
   resolveSeedFn,
+  resolveStateFile,
 } from './config.mjs';
-import { curateScreenshots } from './dedup.mjs';
-import { writeDesignReviewHtml } from './design-review-html.mjs';
-import { serveReport, uniqueReportPath } from './findings-report.mjs';
-import {
-  DESIGN_FINDINGS_FILENAME,
-  applyDesignCaptures,
-  assertDesignFindings,
-  readDesignJson,
-  readShotSidecars,
-} from './design-review.mjs';
 import { scaffoldRejections } from './rejections.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
-import { NAV_GRAPH_FILENAME, buildNavGraph } from './graph.mjs';
+import { getArg, hasFlag } from './utils.mjs';
 
 const BRAND_RUBRIC_TEMPLATE = `# Brand rubric
 
@@ -75,15 +63,6 @@ Scaffold for design and redesign reviews. Replace the placeholders with this pro
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DRIVER_PATH = path.join(__dirname, 'driver.mjs');
 const PROXY_PATH = path.join(__dirname, 'proxy.mjs');
-
-function getArg(args, flag, fallback = '') {
-  const idx = args.indexOf(flag);
-  return idx >= 0 && args[idx + 1] && !args[idx + 1].startsWith('--') ? args[idx + 1] : fallback;
-}
-
-function hasFlag(args, flag) {
-  return args.includes(flag);
-}
 
 function shellQuote(value) {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
@@ -178,16 +157,34 @@ function captureGroupPids(leaderPid) {
   return pids;
 }
 
+function readPidPgrp(pid) {
+  if (!pid || typeof pid !== 'number' || process.platform === 'win32') return null;
+  const stat = readProcStat(pid);
+  if (stat) return Number.isInteger(stat.pgrp) ? stat.pgrp : null;
+  try {
+    const out = execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], {
+      encoding: 'utf8',
+      timeout: 1500,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const pgrp = Number(out.trim());
+    return Number.isInteger(pgrp) && pgrp > 0 ? pgrp : null;
+  } catch {
+    return null;
+  }
+}
+
 function isGroupAlive(leaderPid, recordedPids = []) {
   if (!leaderPid || typeof leaderPid !== 'number') return false;
   if (isPidAlive(leaderPid)) return true;
   if (listProcessGroupPids(leaderPid).some((pid) => isPidAlive(pid))) return true;
   for (const pid of recordedPids || []) {
     if (!pid || pid === leaderPid || !isPidAlive(pid)) continue;
-    const stat = readProcStat(pid);
-    // No /proc (or a still-matching group): treat the recorded pid as ours.
-    // A live pid whose group changed was reused or daemonized out from under us.
-    if (!stat || stat.pgrp === leaderPid) return true;
+    if (process.platform === 'win32') return true;
+    const pgrp = readPidPgrp(pid);
+    // Only treat the recorded pid as ours when its current process group still matches,
+    // guarding against PID reuse or daemonized processes on both Linux and macOS.
+    if (pgrp === leaderPid) return true;
   }
   return false;
 }
@@ -225,8 +222,7 @@ function signalGroup(leaderPid, signal, recordedPids = []) {
   signaled = signalTarget(leaderPid, signal, leaderPid) || signaled;
   for (const pid of recordedPids || []) {
     if (!pid || pid === leaderPid || pid <= 1 || !isPidAlive(pid)) continue;
-    const stat = readProcStat(pid);
-    if (stat && stat.pgrp !== leaderPid) continue;
+    if (process.platform !== 'win32' && readPidPgrp(pid) !== leaderPid) continue;
     signaled = signalTarget(pid, signal, pid) || signaled;
   }
   return signaled;
@@ -607,14 +603,6 @@ export async function cmdInit(args = []) {
   budget: {
     preset: 'deep',
   },
-  // ptal findings merge. P0 is the most severe. P2 filters only P2; null disables that gate.
-  // Reason codes: by-design, graceful-fault, nitpick, edge-case, no-evidence.
-  filter: {
-    minEvidence: 1,
-    nitpickMaxSeverity: 'P2',
-    edgeCaseMaxSeverity: 'P2',
-    checkEvidenceFiles: true,
-  },
   slots: './.ptal/personas.mjs',
   docs: {
     journeys: './.ptal/journeys.md',
@@ -969,28 +957,6 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
   }
 }
 
-function inlineDirectConfig(url) {
-  let host = 'target';
-  try { host = new URL(url).host.replace(/[^a-z0-9._-]+/gi, '-'); } catch {}
-  const slots = [
-    {
-      id: 'user',
-      port: 0,
-      email: '',
-      role: 'user',
-      seeded: false,
-      faultInjected: false,
-      journey: 'Interactive QA and exploration against running server',
-    },
-  ];
-  const config = normalizeConfig({
-    name: `url-${host}`,
-    target: { url },
-    slots,
-  }, process.cwd());
-  return { config, slots };
-}
-
 export async function cmdStart(args = [], hooks = {}) {
   const configPathArg = getArg(args, '--config', '');
   const urlArg = getArg(args, '--url', '');
@@ -1295,17 +1261,6 @@ export async function cmdStart(args = [], hooks = {}) {
   }
 }
 
-async function resolveStateFile(args) {
-  const urlArg = getArg(args, '--url', '');
-  if (urlArg) {
-    const { config } = inlineDirectConfig(urlArg);
-    return { config, stateFile: path.join(config.workDir, 'state.json') };
-  }
-  const configPathArg = getArg(args, '--config', '');
-  const config = await loadConfig(configPathArg || undefined);
-  return { config, stateFile: path.join(config.workDir, 'state.json') };
-}
-
 export async function cmdStatus(args = []) {
   const { stateFile } = await resolveStateFile(args);
   if (!fs.existsSync(stateFile)) {
@@ -1366,10 +1321,11 @@ export async function cmdStatus(args = []) {
       // ignore
     }
   }
+  const running = proxyAlive && backendAlive && frontendAlive;
   console.log(
     JSON.stringify(
       {
-        running: proxyAlive && backendAlive && frontendAlive,
+        running,
         proxyAlive,
         backendAlive,
         frontendAlive,
@@ -1387,7 +1343,7 @@ export async function cmdStatus(args = []) {
       2,
     ),
   );
-  if (!proxyAlive) process.exit(1);
+  if (!running) process.exit(1);
 }
 
 export async function cmdFaults(args = []) {
@@ -1433,10 +1389,13 @@ export async function cmdFaults(args = []) {
     }
     try {
       const parsed = JSON.parse(text);
-      const preset = parsed?.config?.preset ?? parsed?.preset ?? 'unknown';
-      const injected = parsed?.injectedCount ?? 0;
-      const passed = parsed?.passedCount ?? 0;
-      const pending = Array.isArray(parsed?.pendingRules) ? parsed.pendingRules.length : 0;
+      const status = parsed?.faults ?? parsed;
+      const preset = parsed?.config?.preset ?? status?.config?.preset ?? parsed?.preset ?? 'unknown';
+      const injected = status?.injectedCount ?? 0;
+      const passed = status?.passedCount ?? 0;
+      const pending = Array.isArray(status?.pendingRules)
+        ? status.pendingRules.length
+        : (typeof parsed?.config?.pendingRules === 'number' ? parsed.config.pendingRules : 0);
       console.log(`[ptal] faults: preset=${preset} injected=${injected} passed=${passed} pending=${pending}`);
     } catch {
       console.log(text);
@@ -1464,7 +1423,15 @@ export async function cmdFaults(args = []) {
 
   let body;
   if (sub === 'fail-next') {
-    const [, method = '*', matchPath = '*', outcome = '503'] = filtered;
+    const positionals = [];
+    for (let i = 1; i < filtered.length; i++) {
+      if (filtered[i] === '--count' || filtered[i] === '--delay') {
+        i++;
+        continue;
+      }
+      positionals.push(filtered[i]);
+    }
+    const [method = '*', matchPath = '*', outcome = '503'] = positionals;
     body = {
       action: 'fail-next',
       method,
@@ -1559,183 +1526,6 @@ export async function cmdLogs(args = []) {
     console.log(`\n=== ${faultsLog} (${flines.length} injected faults, showing last ${Math.min(20, flines.length)}) ===`);
     console.log(flines.slice(-20).join('\n'));
   }
-}
-
-async function resolveRunDir(args) {
-  let runDir = getArg(args, '--run-dir', '');
-  let threshold = Number(getArg(args, '--threshold', '0.98'));
-  if (!runDir) {
-    const { config, stateFile } = await resolveStateFile(args);
-    threshold = Number(getArg(args, '--threshold', String(config.driver.dedupThreshold)));
-    runDir = fs.existsSync(stateFile)
-      ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).runDir
-      : fs.existsSync(path.join(config.workDir, 'current'))
-        ? fs.realpathSync(path.join(config.workDir, 'current'))
-        : '';
-  }
-  if (!runDir) {
-    throw new Error('No run directory found. Pass --run-dir <path>.');
-  }
-  return { runDir, threshold };
-}
-
-export async function cmdDedup(args = []) {
-  const { runDir, threshold } = await resolveRunDir(args);
-  const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
-  const result = curateScreenshots({ inputDir: runDir, outputDir: outDir, threshold });
-  console.log('[ptal] screenshot curation complete');
-  console.log(`  Scanned:    ${result.totalScanned}`);
-  console.log(`  Unique:     ${result.uniqueCount}`);
-  console.log(`  Duplicates: ${result.duplicateCount}`);
-  console.log(`  Warnings:   ${result.totalWarnings}`);
-  console.log(`  Index:      ${result.indexPath}`);
-}
-
-export async function cmdGraph(args = []) {
-  const { runDir, threshold } = await resolveRunDir(args);
-  const outDir = getArg(args, '--out', path.join(runDir, 'design-review-shots'));
-  const graph = buildNavGraph({ inputDir: runDir, outputDir: outDir, threshold });
-  console.log('[ptal] navigation graph written');
-  console.log(`  Nodes:      ${graph.nodeCount}`);
-  console.log(`  Edges:      ${graph.edgeCount}`);
-  console.log(`  Connected:  ${graph.connected ? 'yes' : 'no'}`);
-  console.log(`  Entries:    ${graph.entryPoints.join(', ') || '(none)'}`);
-  console.log(`  Dead ends:  ${graph.deadEnds.join(', ') || '(none)'}`);
-  console.log(`  Graph:      ${graph.graphPath}`);
-}
-
-async function resolveDesignLedger(args) {
-  const explicit = getArg(args, '--ledger', '');
-  if (explicit) {
-    const file = path.resolve(explicit);
-    if (!fs.existsSync(file)) throw new Error(`decision ledger not found: ${file}`);
-    return file;
-  }
-  const configArg = getArg(args, '--config', '');
-  const configPath = resolveOptionalConfigPath(configArg || undefined);
-  if (!configPath) return null;
-  const config = await loadConfig(configArg || undefined);
-  const candidate = docsPath(config.baseDir, 'decisions.jsonl');
-  return fs.existsSync(candidate) ? candidate : null;
-}
-
-function resolveDesignCandidates(args, runDir) {
-  const explicit = getArg(args, '--findings', '');
-  if (explicit) {
-    const file = path.resolve(explicit);
-    if (!fs.existsSync(file)) throw new Error(`findings not found: ${file}`);
-    return file;
-  }
-  const candidate = path.join(runDir, 'findings.jsonl');
-  return fs.existsSync(candidate) ? candidate : null;
-}
-
-async function writeDesignReviewPage(args, runDir, outDir) {
-  const explicitOut = getArg(args, '--out', '');
-  const noServe = hasFlag(args, '--no-serve');
-  const title = getArg(args, '--title', '') || `${path.basename(runDir) || 'PTAL'} — Design Review`;
-  const rejectionsPath = getArg(args, '--rejections', path.join(process.cwd(), '.ptal', 'rejections.md'));
-  const findingsPath = getArg(args, '--file', '') || getArg(args, '--input', '') || path.join(outDir, DESIGN_FINDINGS_FILENAME);
-
-  let outPath = '';
-  let resolvedOutDir = outDir;
-  if (explicitOut && /\.html?$/i.test(explicitOut)) {
-    outPath = uniqueReportPath({ title, out: explicitOut });
-  } else if (explicitOut) {
-    resolvedOutDir = path.resolve(explicitOut);
-  } else {
-    outPath = uniqueReportPath({ title });
-  }
-
-  const served = !noServe;
-  const written = writeDesignReviewHtml({
-    runDir,
-    outputDir: resolvedOutDir,
-    outPath,
-    findingsPath,
-    ledgerPath: await resolveDesignLedger(args),
-    candidatesPath: resolveDesignCandidates(args, runDir),
-    title,
-    rejectionsPath,
-    served,
-    inlineOutsideRun: !served,
-  });
-  console.log('[ptal] design review html written');
-  console.log(`  Page:          ${written.htmlPath}`);
-  console.log(`  Screens:       ${written.model.counts.screens}`);
-  console.log(`  Findings:      ${written.model.counts.findings}`);
-  console.log(`  Counter-cases: ${written.model.counts.counterCases}`);
-  if (noServe) return written;
-  const { url } = await serveReport({
-    htmlPath: written.htmlPath,
-    runDir: path.resolve(runDir),
-    rejectionsPath,
-  });
-  console.log(`[ptal] open in browser: ${url}`);
-  console.log(`[ptal] rejections log:  ${path.resolve(rejectionsPath)}`);
-  return { ...written, url };
-}
-
-export async function cmdDesignReview(args = []) {
-  const inputFlag = getArg(args, '--file', '') || getArg(args, '--input', '');
-  let runDir;
-  if (!getArg(args, '--run-dir', '') && inputFlag) {
-    const absInput = path.resolve(inputFlag);
-    const parent = path.dirname(absInput);
-    runDir = path.basename(parent) === 'design-review-shots' ? path.dirname(parent) : parent;
-  } else {
-    ({ runDir } = await resolveRunDir(args));
-  }
-  const explicitOut = getArg(args, '--out', '');
-  const outDir = explicitOut && !/\.html?$/i.test(explicitOut)
-    ? path.resolve(explicitOut)
-    : path.join(runDir, 'design-review-shots');
-  const wantHtml = hasFlag(args, '--html');
-  const wantCheck = hasFlag(args, '--check');
-  const wantCaptures = hasFlag(args, '--captures');
-  const graphPath = path.join(outDir, NAV_GRAPH_FILENAME);
-
-  if (wantCheck || wantCaptures) {
-    const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
-    if (!fs.existsSync(findingsPath)) {
-      if (wantCaptures && !wantCheck) {
-        const pngs = fs.existsSync(outDir)
-          ? fs.readdirSync(outDir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort()
-          : [];
-        console.log(`[ptal] ${pngs.length} capture(s) in ${outDir} (no ${DESIGN_FINDINGS_FILENAME} yet)`);
-        for (const f of pngs) console.log(`  ${f}`);
-        return;
-      }
-      throw new Error(`design findings not found: ${findingsPath}`);
-    }
-    const doc = readDesignJson(findingsPath, 'design findings');
-    assertDesignFindings(doc);
-    if (wantCaptures) {
-      if (!fs.existsSync(graphPath)) {
-        throw new Error(`navigation graph not found: ${graphPath}. Run ptal capture --from-shots first.`);
-      }
-      const graph = readDesignJson(graphPath, 'navigation graph');
-      graph.outputDir = outDir;
-      const next = applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir });
-      fs.writeFileSync(findingsPath, `${JSON.stringify(next, null, 2)}\n`);
-      const tactical = next.findings.filter((finding) => finding.tier === 'tactical').length;
-      const radical = next.findings.filter((finding) => finding.tier === 'radical').length;
-      const regressions = next.findings.reduce((sum, finding) => sum + (finding.regressions?.length || 0), 0);
-      console.log(`[ptal] design captures ok (${tactical} before/after pairs, ${radical} mockups, ${regressions} regressions)`);
-    } else {
-      const count = Array.isArray(doc.findings) ? doc.findings.length : 0;
-      console.log(`[ptal] design findings ok (${count} items)`);
-    }
-    if (wantHtml) await writeDesignReviewPage(args, runDir, outDir);
-    return;
-  }
-
-  if (wantHtml) {
-    await writeDesignReviewPage(args, runDir, outDir);
-    return;
-  }
-
-  throw new Error('ptal report --design requires --check, --captures, or renders HTML when neither is passed');
 }
 
 export async function cmdStop(args = []) {
