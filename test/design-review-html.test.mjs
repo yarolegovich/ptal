@@ -374,7 +374,7 @@ test('ptal design-review --html writes an offline page and leaves findings uncha
     fs.writeFileSync(ledgerPath, `${JSON.stringify(ledgerLine('D-0001', 'reject'))}\n`);
 
     const result = spawnSync(process.execPath, [
-      cli, 'report', '--design', '--run-dir', runDir, '--ledger', ledgerPath,
+      cli, 'report', '--design', '--run-dir', runDir, '--ledger', ledgerPath, '--out', outDir, '--no-serve',
     ], { cwd: repoRoot, encoding: 'utf8' });
     assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`);
     assert.match(result.stdout, /design review html written/);

@@ -39,6 +39,7 @@ test('writeFindingsReport renders compact UI, 2-paragraph What/Why, Fix/Risks, d
           fix: 'Use result.summary returned by POST /api/expenses.',
           risks: 'Verify ordering matches the server response.',
           decision: 'fix',
+          comment: 'Keep optimistic row order matching server.',
           evidence: ['src/App.jsx:58'],
           advocate: 'Conceded: real bug.',
         },
@@ -73,6 +74,10 @@ test('writeFindingsReport renders compact UI, 2-paragraph What/Why, Fix/Risks, d
     assert.match(html, /<option value="file issue">file issue<\/option>/);
     assert.match(html, /<option value="reject">reject<\/option>/);
     assert.match(html, /Copy decisions/);
+    assert.match(html, /Decision &amp; Comment/);
+    assert.match(html, /class="item-comment"/);
+    assert.match(html, /Keep optimistic row order matching server\./);
+    assert.match(html, /Comments — undecided/);
     assert.match(html, /src\/App\.jsx:58/);
     assert.match(html, /DF-0001/);
     assert.match(html, /custom-id-99/);
@@ -111,6 +116,7 @@ test('renderReportHtml escapes HTML and script tags safely', () => {
         fix: '',
         risks: '',
         decision: '',
+        comment: '<script>x</script>',
         reason: '',
         repro: [],
         screenshots: [],
@@ -123,6 +129,7 @@ test('renderReportHtml escapes HTML and script tags safely', () => {
     ],
   });
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+  assert.doesNotMatch(html, /<script>x<\/script>/);
   assert.doesNotMatch(html, /<img src=x onerror=alert\(1\)>/);
   assert.match(html, /\\u003c\/script>/);
 });
