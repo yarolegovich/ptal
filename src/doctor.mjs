@@ -485,7 +485,13 @@ export async function runDoctor(options = {}) {
     withBrowsers
       ? checkPlaywright(launchChromium)
       : Promise.resolve(check('playwright', 'skip', 'skipped (--no-browsers)')),
-    loadAndValidate(options.configPath, cwd),
+    options.config
+      ? Promise.resolve({
+          config: options.config,
+          slots: Array.isArray(options.slots) ? options.slots : [],
+          check: check('config', 'ok', `inline (--url ${options.config.target?.url || ''}, ${(options.slots || []).length} slot(s))`),
+        })
+      : loadAndValidate(options.configPath, cwd),
   ]);
 
   if (!loaded.config) {

@@ -29,6 +29,7 @@ import {
   docsPath,
   loadConfig,
   materializeStorageState,
+  normalizeConfig,
   resolveOptionalConfigPath,
   resolveSeedFn,
 } from './config.mjs';
@@ -968,13 +969,37 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
   }
 }
 
+function inlineDirectConfig(url) {
+  let host = 'target';
+  try { host = new URL(url).host.replace(/[^a-z0-9._-]+/gi, '-'); } catch {}
+  const slots = [
+    {
+      id: 'user',
+      port: 0,
+      email: '',
+      role: 'user',
+      seeded: false,
+      faultInjected: false,
+      journey: 'Interactive QA and exploration against running server',
+    },
+  ];
+  const config = normalizeConfig({
+    name: `url-${host}`,
+    target: { url },
+    slots,
+  }, process.cwd());
+  return { config, slots };
+}
+
 export async function cmdStart(args = [], hooks = {}) {
   const configPathArg = getArg(args, '--config', '');
+  const urlArg = getArg(args, '--url', '');
   const withBrowsers = !hasFlag(args, '--no-browsers');
+  const inline = urlArg ? inlineDirectConfig(urlArg) : null;
 
   // Release ports held by a previous run before doctor checks that they are free.
   try {
-    const existing = await loadConfig(configPathArg || undefined);
+    const existing = inline ? inline.config : await loadConfig(configPathArg || undefined);
     const previousState = path.join(existing.workDir, 'state.json');
     if (stopRunning(previousState)) {
       console.log('[ptal] stopped previous running instance');
@@ -984,7 +1009,9 @@ export async function cmdStart(args = [], hooks = {}) {
   }
 
   const report = await runDoctor({
-    configPath: configPathArg || undefined,
+    configPath: inline ? undefined : (configPathArg || undefined),
+    config: inline?.config,
+    slots: inline?.slots,
     withBrowsers,
     launchChromium: hooks.launchChromium,
     nodeVersion: hooks.nodeVersion,
@@ -1002,7 +1029,7 @@ export async function cmdStart(args = [], hooks = {}) {
   let slots = report.slots;
   const startedAt = new Date();
   budgetFlagsFromArgs(args);
-  const resolvedConfigPath = path.resolve(config.baseDir, configPathArg || 'ptal.config.mjs');
+  const resolvedConfigPath = inline ? '' : path.resolve(config.baseDir, configPathArg || 'ptal.config.mjs');
 
   if (config.target.mode === 'direct') {
     await startDirect(config, args, slots, resolvedConfigPath, { ...hooks, startedAt });
@@ -1051,7 +1078,7 @@ export async function cmdStart(args = [], hooks = {}) {
         console.log(`[ptal] starting backend: ${config.target.backend.cmd}`);
         backendChild = spawnShellProcess(config.target.backend.cmd, {
           cwd: config.target.backend.cwd,
-          env: config.target.backend.env,
+          env: { PTAL_RUN_DIR: runDir, ...config.target.backend.env },
           logPath: serverLogPath,
         });
         backendPid = backendChild.pid;
@@ -1088,7 +1115,7 @@ export async function cmdStart(args = [], hooks = {}) {
         console.log(`[ptal] starting frontend dev server: ${config.target.frontend.cmd}`);
         frontendChild = spawnShellProcess(config.target.frontend.cmd, {
           cwd: config.target.frontend.cwd,
-          env: config.target.frontend.env,
+          env: { PTAL_RUN_DIR: runDir, ...config.target.frontend.env },
           logPath: frontendLogPath,
         });
         frontendPid = frontendChild.pid;
@@ -1269,6 +1296,11 @@ export async function cmdStart(args = [], hooks = {}) {
 }
 
 async function resolveStateFile(args) {
+  const urlArg = getArg(args, '--url', '');
+  if (urlArg) {
+    const { config } = inlineDirectConfig(urlArg);
+    return { config, stateFile: path.join(config.workDir, 'state.json') };
+  }
   const configPathArg = getArg(args, '--config', '');
   const config = await loadConfig(configPathArg || undefined);
   return { config, stateFile: path.join(config.workDir, 'state.json') };
@@ -1393,20 +1425,39 @@ export async function cmdFaults(args = []) {
     controlUrl = `http://127.0.0.1:${process.env.PTAL_CONTROL_PORT || 8100}`;
   }
 
-  // Filter out --config <val> from positional fault args.
+  const verbose = hasFlag(args, '--verbose') || hasFlag(args, '--json');
+  const printFaultReply = (text) => {
+    if (verbose) {
+      console.log(text);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(text);
+      const preset = parsed?.config?.preset ?? parsed?.preset ?? 'unknown';
+      const injected = parsed?.injectedCount ?? 0;
+      const passed = parsed?.passedCount ?? 0;
+      const pending = Array.isArray(parsed?.pendingRules) ? parsed.pendingRules.length : 0;
+      console.log(`[ptal] faults: preset=${preset} injected=${injected} passed=${passed} pending=${pending}`);
+    } catch {
+      console.log(text);
+    }
+  };
+
+  // Filter out --config <val>, --url <val>, --verbose, --json from positional fault args.
   const filtered = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--config') {
+    if (args[i] === '--config' || args[i] === '--url') {
       i++;
       continue;
     }
+    if (args[i] === '--verbose' || args[i] === '--json') continue;
     filtered.push(args[i]);
   }
 
   const sub = filtered[0] || 'status';
   if (sub === 'status') {
     const r = await fetch(`${controlUrl}/_ptal/faults`);
-    console.log(await r.text());
+    printFaultReply(await r.text());
     if (!r.ok) process.exit(1);
     return;
   }
@@ -1447,7 +1498,7 @@ export async function cmdFaults(args = []) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  console.log(await r.text());
+  printFaultReply(await r.text());
   if (!r.ok) process.exit(1);
 }
 
@@ -1646,7 +1697,17 @@ export async function cmdDesignReview(args = []) {
 
   if (wantCheck || wantCaptures) {
     const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
-    if (!fs.existsSync(findingsPath)) throw new Error(`design findings not found: ${findingsPath}`);
+    if (!fs.existsSync(findingsPath)) {
+      if (wantCaptures && !wantCheck) {
+        const pngs = fs.existsSync(outDir)
+          ? fs.readdirSync(outDir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort()
+          : [];
+        console.log(`[ptal] ${pngs.length} capture(s) in ${outDir} (no ${DESIGN_FINDINGS_FILENAME} yet)`);
+        for (const f of pngs) console.log(`  ${f}`);
+        return;
+      }
+      throw new Error(`design findings not found: ${findingsPath}`);
+    }
     const doc = readDesignJson(findingsPath, 'design findings');
     assertDesignFindings(doc);
     if (wantCaptures) {

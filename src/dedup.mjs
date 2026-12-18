@@ -441,7 +441,7 @@ export function curateScreenshots({
     `- **Unique Captures Kept**: ${kept.length}`,
     `- **Duplicates Collapsed**: ${duplicates.length} (threshold: ${(threshold * 100).toFixed(0)}%)`,
     `- **Unique Routes**: ${byRoute.size}`,
-    `- **DOM Layout Audit Warnings**: ${totalWarnings}`,
+    `- **DOM Layout Audit Warnings**: ${totalWarnings} *(note: DOM rects cannot observe React Native \`hitSlop\`)*`,
     '',
     '## Route Overview',
     '',
@@ -461,10 +461,17 @@ export function curateScreenshots({
     lines.push('| # | File | Slot | Viewport | Fault Preset | Layout Warnings |');
     lines.push('|---:|---|---|---|---|---|');
     for (const item of items) {
-      const warnSummary =
-        item.warnings.length > 0
-          ? item.warnings.map((w) => `\`${w.rule}\``).slice(0, 4).join(', ')
-          : 'none';
+      let warnSummary = 'none';
+      if (item.warnings.length > 0) {
+        const byRule = new Map();
+        for (const w of item.warnings) {
+          const rule = w.rule || 'unknown';
+          byRule.set(rule, (byRule.get(rule) || 0) + 1);
+        }
+        warnSummary = [...byRule.entries()]
+          .map(([rule, count]) => (count > 1 ? `${count}× \`${rule}\`` : `\`${rule}\``))
+          .join(', ');
+      }
       const fault = item.activeFaultPreset || 'off';
       lines.push(
         `| ${item.index} | [${item.outName}](./${item.outName}) | \`${item.slot}\` | ${item.viewport} | \`${fault}\` | ${warnSummary} |`,
@@ -474,8 +481,19 @@ export function curateScreenshots({
     for (const item of items) {
       if (item.warnings.length > 0) {
         lines.push(`**Audit warnings on \`${item.outName}\`:**`);
+        const grouped = new Map();
         for (const w of item.warnings) {
-          lines.push(`- \`[${w.severity}] ${w.rule}\`: ${w.message}`);
+          const key = `${w.severity}\0${w.rule}`;
+          if (!grouped.has(key)) grouped.set(key, []);
+          grouped.get(key).push(w.message);
+        }
+        for (const [key, messages] of grouped.entries()) {
+          const [severity, rule] = key.split('\0');
+          if (messages.length <= 3) {
+            for (const msg of messages) lines.push(`- \`[${severity}] ${rule}\`: ${msg}`);
+          } else {
+            lines.push(`- \`[${severity}] ${rule}\` (×${messages.length}): e.g. ${messages[0]} — *(+${messages.length - 1} more in sidecar)*`);
+          }
         }
         lines.push('');
       }

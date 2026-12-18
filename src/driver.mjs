@@ -32,6 +32,10 @@
  *   patch [--css <file>] [--dom <file>] [--finding DF-0001]
  *   patch <file.css|file.json> | patch (stdin JSON) | patch --clear
  *                                      Apply a CSS and/or DOM change. --clear reloads without it.
+ *                                      --dom JSON is an array of operations (or { "css", "dom": [...] }):
+ *                                        [{ "selector": "h1", "text": "Settings" },
+ *                                         { "selector": ".row", "style": { "opacity": "0.4" }, "hidden": false }]
+ *                                      Allowed op keys: selector, text, attributes, style, hidden.
  *                                      The patch stays applied across open, back, reload, and viewport
  *                                      changes, so a later shot can show a regression on another screen
  *                                      or viewport.
@@ -55,8 +59,7 @@
  *   errors [--all|--since-last|--clear] console/page/network errors (non-draining with --all)
  *   eval <js>                          evaluate an expression in the page
  *   where                              current URL and title
- *   note --json <object>               append one candidate finding (stdin when --json has no value).
- *                                      Free prose is rejected. See findings.jsonl schema.
+ *   note <text> | note --json <obj>    append one finding note (plain prose or JSON object).
  *   sync signal <name>                 publish <name> on the control server (an invite uses invited)
  *   sync wait <name> [--timeout <ms>]  block until <name> is signaled (default 30000, max 120000).
  *                                      Returns immediately when the signal is already recorded.
@@ -78,7 +81,6 @@ import { FindingValidationError, appendFinding, parseFindingJson } from './findi
 import { createNavigationTracker } from './graph.mjs';
 import { isProxyApiPath } from './proxy.mjs';
 import { parseSyncTimeout } from './sync.mjs';
-import { appendSlotTrace } from './timeline.mjs';
 
 const NON_API_RESOURCE_TYPES = new Set([
   'document',
@@ -1467,10 +1469,8 @@ export async function startDriverServer(args, options = {}) {
     return traceSeq;
   }
 
-  function slotTrace(event) {
-    if (!runDir) return;
-    const seq = Number.isInteger(event.seq) ? event.seq : reserveTraceSeq();
-    appendSlotTrace(runDir, slot, { ...event, seq });
+  function slotTrace() {
+    // Trace export removed with ptal timeline; netlog and errorLog stay in memory and shot sidecars.
   }
 
   function currentUrl() {
@@ -1606,18 +1606,47 @@ export async function startDriverServer(args, options = {}) {
   page.on('response', (res) => {
     trackNetwork(recordResponse(res));
   });
+  function recentDroppedFault(method, reqUrl) {
+    if (!runDir) return null;
+    const faultsFile = path.join(runDir, 'faults.jsonl');
+    if (!fs.existsSync(faultsFile)) return null;
+    try {
+      const text = fs.readFileSync(faultsFile, 'utf8');
+      const lines = text.trim().split('\n').slice(-20).reverse();
+      const now = Date.now();
+      let reqPath = '';
+      try { reqPath = new URL(reqUrl).pathname; } catch { reqPath = ''; }
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const entry = JSON.parse(line);
+        if (entry.action !== 'drop') continue;
+        const ts = Date.parse(entry.ts || '');
+        if (Number.isFinite(ts) && now - ts > 3000) break;
+        if (entry.method && String(entry.method).toUpperCase() !== String(method).toUpperCase()) continue;
+        if (reqPath && entry.path && entry.path !== reqPath) continue;
+        return entry.reason || entry.preset || 'drop';
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   page.on('requestfailed', (req) => {
     const started = requestStartTimes.get(req) ?? Date.now();
     const durationMs = Math.max(0, Date.now() - started);
     const errText = req.failure()?.errorText || 'request failed';
-    errorLog.push(`failed ${req.method()} ${req.url()}: ${errText}`);
+    const isDropErr = /ERR_EMPTY_RESPONSE|ERR_CONNECTION_RESET|ERR_CONNECTION_REFUSED|ERR_INTERNET_DISCONNECTED|ERR_FAILED/i.test(errText);
+    const droppedReason = isDropErr ? recentDroppedFault(req.method(), req.url()) : null;
+    const tag = droppedReason ? ` [injected:${droppedReason}]` : '';
+    errorLog.push(`failed ${req.method()} ${req.url()}${tag}: ${errText}`);
     traceRequest(netlog.push({
       method: req.method(),
       url: req.url(),
       status: 0,
       durationMs,
-      injected: false,
-      faultReason: null,
+      injected: Boolean(droppedReason),
+      faultReason: droppedReason,
       errorPreview: errText,
     }));
   });
