@@ -13,9 +13,9 @@ import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { loadConfig } from './config.mjs';
+import { loadConfig, resolveOptionalConfigPath } from './config.mjs';
 import { appendDecisions, normalizeDecision } from './decisions.mjs';
-import { reportMode, writeFindingsReport } from './findings-report.mjs';
+import { reportMode, serveReport, writeFindingsReport } from './findings-report.mjs';
 import { FINGERPRINT_FIELDS, fingerprintKey, normalizeFingerprint } from './findings.mjs';
 import { DECISION_FIELDS, DECISIONS_ARTIFACT } from './constants.mjs';
 
@@ -683,20 +683,25 @@ function writeArtifacts(runDir, result) {
 
 export async function cmdReport(args = []) {
   if (hasFlag(args, '--help') || hasFlag(args, '-h')) {
-    console.log(`ptal report — write the findings report, or judge an example run.
+    console.log(`ptal report — render a compact interactive HTML report to /tmp and serve it.
 
-  --config <path>       ptal.config.mjs (default: ./ptal.config.mjs)
-  --run-dir <path>      run directory (default: the current run)
-  --ledger <path>       decisions.jsonl (default: <config>/${DECISIONS_ARTIFACT.file})
-  --findings            write report.md and report.html from findings.jsonl
-  --design              write design-review.html from design-findings.json
-  --review              judge the run against .ptal/review.json
-  --expect-no-new       with --review, fail if this run decides anything new
+Usage:
+  ptal report [--input <file>] [--run-dir <dir>] [--title <text>] [--note <text>]
+              [--out <file.html>] [--rejections <path>] [--no-serve]
+  ptal report --design [--check|--captures] [--run-dir <dir>]
+  ptal report --review [--config <path>] [--expect-no-new]
 
-When findings.jsonl contains schema findings, the default is the findings
-report. That report is one offline HTML file (sortable, filterable, with a
-contested badge and drill-down) plus report.md. It does not append ledger
-lines. --review, and --expect-no-new without --findings, keep the example judge.
+Options:
+  --input <file>        JSON array, JSONL, or { title, items } (no strict schema)
+  --run-dir <path>      run directory (default: current run)
+  --title <text>        report heading
+  --note <text>         optional top banner note (e.g. code-only pass)
+  --out <file.html>     output path (default: unique file under /tmp/ptal-reports/;
+                        never overwrites an existing file)
+  --rejections <path>   rejection log updated when selecting "reject" (default: .ptal/rejections.md)
+  --no-serve            write the HTML file and exit without starting the HTTP server
+  --design              render (or --check / --captures) design-review.html
+  --review              judge the example run against .ptal/review.json
 `);
     return { ok: true };
   }
@@ -708,10 +713,14 @@ lines. --review, and --expect-no-new without --findings, keep the example judge.
     return await cmdDesignReview(hasCheckOrCaptures ? passthrough : ['--html', ...passthrough]);
   }
 
-  const config = await loadConfig(getArg(args, '--config', '') || undefined);
-  const runDir = path.resolve(getArg(args, '--run-dir', '') || '');
-  let resolvedRun = runDir;
-  if (!getArg(args, '--run-dir', '')) {
+  const inputArg = getArg(args, '--input', '');
+  const runDirArg = getArg(args, '--run-dir', '');
+  const configArg = getArg(args, '--config', '');
+  const configPath = resolveOptionalConfigPath(configArg || undefined);
+  const config = configPath ? await loadConfig(configPath) : null;
+
+  let resolvedRun = runDirArg ? path.resolve(runDirArg) : '';
+  if (!resolvedRun && config?.workDir) {
     const stateFile = path.join(config.workDir, 'state.json');
     if (fs.existsSync(stateFile)) {
       try {
@@ -725,14 +734,43 @@ lines. --review, and --expect-no-new without --findings, keep the example judge.
       if (fs.existsSync(current)) resolvedRun = fs.realpathSync(current);
     }
   }
+
+  if (reportMode(args, resolvedRun) === 'findings') {
+    const noServe = hasFlag(args, '--no-serve');
+    const rejectionsPath = getArg(
+      args,
+      '--rejections',
+      path.join(config?.baseDir || process.cwd(), '.ptal', 'rejections.md'),
+    );
+    const written = writeFindingsReport({
+      inputFile: inputArg,
+      runDir: resolvedRun,
+      title: getArg(args, '--title', '') || (config?.name ? `${config.name} report` : ''),
+      note: getArg(args, '--note', ''),
+      out: getArg(args, '--out', ''),
+      rejectionsPath,
+      served: !noServe,
+    });
+    console.log(`[ptal] report saved: ${written.htmlPath} (${written.count} findings)`);
+    if (noServe) return written;
+    const { url } = await serveReport({
+      htmlPath: written.htmlPath,
+      runDir: written.runDir,
+      rejectionsPath,
+    });
+    console.log(`[ptal] open in browser: ${url}`);
+    console.log(`[ptal] rejections log:  ${path.resolve(rejectionsPath)}`);
+    return { ...written, url };
+  }
+
+  if (!config) {
+    throw new Error('Config file not found. Pass --input <file> or --config <path>.');
+  }
   if (!resolvedRun || !fs.existsSync(resolvedRun)) {
     throw new Error('No run directory found. Pass --run-dir <path>.');
   }
 
   const ledgerFile = path.resolve(getArg(args, '--ledger', path.join(config.baseDir, DECISIONS_ARTIFACT.file)));
-  if (reportMode(args, resolvedRun) === 'findings') {
-    return writeFindingsReport({ runDir: resolvedRun, ledgerFile, config });
-  }
 
   const specFile = path.join(config.baseDir, REVIEW_SPEC);
   if (!fs.existsSync(specFile)) {
