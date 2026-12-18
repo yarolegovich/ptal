@@ -1092,41 +1092,108 @@ function layoutNodes(nodes) {
   const width = PAD * 2 + columns.length * COL_W;
   const positions = new Map();
   const product = nodes.find((node) => node.id === 'feature:product');
+  const colHeaderY = product ? PAD + NODE_H + 34 : PAD + 14;
   if (product) positions.set(product.id, { x: Math.round(width / 2 - NODE_W / 2), y: PAD });
-  const startY = product ? PAD + NODE_H + 56 : PAD;
+  const startY = colHeaderY + 18;
   let rows = 0;
-  columns.forEach((type, index) => {
+  const columnMeta = columns.map((type, index) => {
+    const x = PAD + index * COL_W;
     groups[type].forEach((node, row) => {
-      positions.set(node.id, { x: PAD + index * COL_W, y: startY + row * ROW_H });
+      positions.set(node.id, { x, y: startY + row * ROW_H });
       rows = Math.max(rows, row + 1);
     });
+    return { type, x, count: groups[type].length };
   });
-  return { positions, width, height: startY + rows * ROW_H + PAD };
+  return { positions, width, height: Math.max(startY + rows * ROW_H + PAD, 220), columnMeta, colHeaderY };
+}
+
+function routeGroupKey(route) {
+  const clean = String(route || '/').split('?')[0].split('#')[0].trim();
+  if (!clean || clean === '/') return 'Overview · /';
+  const seg = clean.replace(/^\/+/, '').split('/')[0];
+  return seg ? `/${seg}` : 'Overview · /';
 }
 
 export function renderProductMapHtml(map) {
-  const { positions, width, height } = layoutNodes(map.nodes);
+  const { positions, width, height, columnMeta, colHeaderY } = layoutNodes(map.nodes);
   const hrefs = {};
   for (const shot of collectShots(map)) {
     const href = shotHref(shot);
     if (href) hrefs[shot] = href;
   }
+  const colHeaders = columnMeta.map((col) => (
+    `<text class="col-hdr" x="${col.x + 2}" y="${colHeaderY}">${escapeHtml(col.type.toUpperCase())}S · ${col.count}</text>`
+  )).join('');
+
   const edgeMarkup = map.edges.map((edge) => {
     const from = positions.get(edge.from);
     const to = positions.get(edge.to);
     if (!from || !to) return '';
-    const x1 = from.x + NODE_W / 2;
-    const y1 = from.y + NODE_H / 2;
-    const x2 = to.x + NODE_W / 2;
-    const y2 = to.y + NODE_H / 2;
-    return `<line class="edge edge-${edge.type}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" data-from="${escapeHtml(edge.from)}" data-to="${escapeHtml(edge.to)}"></line>`;
+    const sameCol = Math.abs(from.x - to.x) < 4;
+    let d;
+    if (sameCol) {
+      const x = from.x + NODE_W;
+      const y1 = from.y + NODE_H / 2;
+      const y2 = to.y + NODE_H / 2;
+      const bend = 26;
+      d = `M${x} ${y1} C ${x + bend} ${y1}, ${x + bend} ${y2}, ${x} ${y2}`;
+    } else {
+      const goingRight = to.x > from.x;
+      const x1 = goingRight ? from.x + NODE_W : from.x;
+      const x2 = goingRight ? to.x : to.x + NODE_W;
+      const y1 = from.y + NODE_H / 2;
+      const y2 = to.y + NODE_H / 2;
+      const mx = Math.round((x1 + x2) / 2);
+      d = `M${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`;
+    }
+    return `<path class="edge edge-${escapeHtml(edge.type)}" d="${d}" data-from="${escapeHtml(edge.from)}" data-to="${escapeHtml(edge.to)}" marker-end="url(#ah-${escapeHtml(edge.type)})"></path>`;
   }).join('');
+
   const nodeMarkup = map.nodes.map((node) => {
     const pos = positions.get(node.id);
     if (!pos) return '';
     const label = node.type === 'screen' ? `${node.screen} ${node.title}` : node.title;
-    return `<button type="button" class="node" data-type="${node.type}" data-node-id="${escapeHtml(node.id)}" style="left:${pos.x}px;top:${pos.y}px"><span class="node-type" aria-hidden="true">${node.type}</span><span class="node-title">${escapeHtml(label)}</span></button>`;
+    const isCore = node.id === 'feature:product';
+    return `<button type="button" class="node${isCore ? ' is-core' : ''}" data-type="${escapeHtml(node.type)}" data-node-id="${escapeHtml(node.id)}" style="left:${pos.x}px;top:${pos.y}px"><span class="node-type" aria-hidden="true">${escapeHtml(node.decisionId || node.type)}</span><span class="node-title">${escapeHtml(label)}</span></button>`;
   }).join('');
+
+  const productNode = map.nodes.find((n) => n.id === 'feature:product');
+  const productName = map.product || map.productName || productNode?.title || 'Product';
+  const lede = productNode?.summary
+    || `${productName} overview: screens, user loops, core features, mechanics, and recorded product decisions.`;
+
+  const features = map.nodes.filter((n) => n.type === 'feature' && n.id !== 'feature:product');
+  const screens = map.nodes.filter((n) => n.type === 'screen');
+  const loops = map.nodes.filter((n) => n.type === 'loop');
+  const mechanics = map.nodes.filter((n) => n.type === 'mechanic');
+  const decisions = map.nodes.filter((n) => n.type === 'decision');
+  const questions = Array.isArray(map.questions) ? map.questions : [];
+
+  const screenGroups = new Map();
+  for (const scr of screens) {
+    const key = routeGroupKey(scr.screen);
+    if (!screenGroups.has(key)) screenGroups.set(key, []);
+    screenGroups.get(key).push(scr);
+  }
+  const screenTabsHtml = [...screenGroups.entries()].map(([group, list]) => {
+    const cards = list.map((scr) => {
+      const firstShot = (scr.screenshots || []).find((s) => hrefs[s]);
+      const media = firstShot
+        ? `<img src="${escapeHtml(hrefs[firstShot])}" alt="${escapeHtml(scr.title || scr.screen)}" loading="lazy">`
+        : `<div class="phone-wire"><span>${escapeHtml(scr.screen || '/')}</span><small>${escapeHtml(scr.title || '')}</small></div>`;
+      const badges = [];
+      if (scr.findings?.length) badges.push(`<span class="pill gap">${scr.findings.length} finding${scr.findings.length === 1 ? '' : 's'}</span>`);
+      return `<div class="phone" data-jump-node="${escapeHtml(scr.id)}">${media}${badges.join('')}<div class="cap"><b>${escapeHtml(scr.title || scr.screen)}</b><span>${escapeHtml(scr.screen || '')}</span></div></div>`;
+    }).join('');
+    return `<div class="tab"><div class="tab-head"><h3>${escapeHtml(group)}</h3><small>${list.length} screen${list.length === 1 ? '' : 's'}</small></div><div class="grid">${cards}</div></div>`;
+  }).join('');
+
+  const decisionRows = decisions.map((dec) => {
+    const v = String(dec.verdict || 'undecided').toLowerCase();
+    const cls = v.startsWith('accept') ? 'free' : v === 'reject' ? 'gap' : 'prem';
+    return `<tr><td><code>${escapeHtml(dec.decisionId || dec.id)}</code></td><td><b>${escapeHtml(dec.title)}</b></td><td><span class="pill ${cls}">${escapeHtml(dec.verdict || 'undecided')}</span></td><td class="muted">${escapeHtml(dec.summary || '')}</td></tr>`;
+  }).join('');
+
   const data = JSON.stringify({ ...map, hrefs }).replace(/</g, '\\u003c');
   return `<!DOCTYPE html>
 <html lang="en">
@@ -1135,63 +1202,321 @@ export function renderProductMapHtml(map) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Product mind map</title>
 <style>
-  :root { color-scheme: light; }
-  body { margin: 0; font: 15px/1.4 system-ui, sans-serif; color: #1c1917; background: #fafaf9; }
-  header { padding: 16px 20px 8px; }
-  h1 { margin: 0 0 4px; font-size: 22px; }
-  #toolbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-  button { font: inherit; }
-  #filters { border: 1px solid #d6d3d1; border-radius: 8px; display: flex; gap: 10px; flex-wrap: wrap; }
-  #layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 70vh; }
-  #viewport { overflow: auto; height: 72vh; border-top: 1px solid #e7e5e4; background: #fff; }
+  :root {
+    color-scheme: dark;
+    --bg: #0b0b0a;
+    --raised: #141412;
+    --raised2: #1b1b18;
+    --ink: #f3f1ea;
+    --muted: #9c998f;
+    --faint: #66645d;
+    --line: #2a2924;
+    --gold: #d9c49b;
+    --gold-soft: rgba(217, 196, 155, 0.12);
+    --free: #8fb8a3;
+    --free-soft: rgba(143, 184, 163, 0.12);
+    --gap: #e59a7a;
+    --gap-soft: rgba(229, 154, 122, 0.12);
+    --blue: #93b4d4;
+    --purple: #b8a4d9;
+    --display: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+    --body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); padding: 0 18px 96px; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  h1, h2, h3 { font-family: var(--display); font-weight: 400; margin: 0; }
+  h1 { font-size: clamp(2.1rem, 5vw, 3.6rem); line-height: 1.06; letter-spacing: -0.01em; }
+  h2 { font-size: clamp(1.5rem, 3vw, 2.05rem); line-height: 1.15; }
+  h3 { font-size: 1.18rem; }
+  p { margin: 0; }
+  code { font-family: var(--mono); font-size: 12px; color: var(--gold); }
+  .eyebrow { font: 600 0.7rem/1 var(--body); letter-spacing: 0.16em; text-transform: uppercase; color: var(--muted); }
+  .muted { color: var(--muted); }
+
+  nav.toc {
+    position: sticky; top: 0; z-index: 10;
+    background: rgba(11, 11, 10, 0.88);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--line);
+    margin: 0 -18px; padding: 11px 18px;
+  }
+  nav.toc .wrap { display: flex; gap: 6px 20px; align-items: center; flex-wrap: wrap; }
+  nav.toc b { font: 500 0.98rem var(--display); letter-spacing: 0.14em; margin-right: 8px; text-transform: uppercase; }
+  nav.toc a { color: var(--muted); text-decoration: none; font-size: 0.85rem; }
+  nav.toc a:hover { color: var(--ink); }
+
+  header.hero { padding: 56px 0 32px; display: grid; gap: 16px; }
+  .hero p.lede { font-size: 1.08rem; color: var(--muted); max-width: 62ch; }
+  .stats {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 1px; background: var(--line); border: 1px solid var(--line);
+    border-radius: 14px; overflow: hidden; margin-top: 8px;
+  }
+  .stats div { background: var(--raised); padding: 16px 18px; }
+  .stats b { display: block; font: 400 1.85rem/1.1 var(--display); color: var(--gold); }
+  .stats span { font-size: 0.82rem; color: var(--muted); }
+
+  section { padding: 48px 0 8px; border-top: 1px solid var(--line); margin-top: 36px; scroll-margin-top: 56px; }
+  .sec-head { display: grid; gap: 7px; margin-bottom: 22px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font: 600 0.64rem/1 var(--body); letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 5px 8px; border-radius: 999px; border: 1px solid var(--line);
+    color: var(--muted); white-space: nowrap;
+  }
+  .pill.free { color: var(--free); border-color: rgba(143, 184, 163, 0.45); background: var(--free-soft); }
+  .pill.prem { color: var(--gold); border-color: rgba(217, 196, 155, 0.45); background: var(--gold-soft); }
+  .pill.gap { color: var(--gap); border-color: rgba(229, 154, 122, 0.5); background: var(--gap-soft); }
+  .pill.blue { color: var(--blue); border-color: rgba(147, 180, 212, 0.45); background: rgba(147, 180, 212, 0.12); }
+
+  .panel { background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+
+  /* Concept map */
+  #toolbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 14px; }
+  #toolbar button {
+    font: 500 12.5px/1 var(--body); color: var(--ink);
+    background: var(--raised2); border: 1px solid var(--line);
+    border-radius: 999px; padding: 7px 12px; cursor: pointer;
+  }
+  #toolbar button:hover { border-color: var(--gold); }
+  #filters {
+    border: 1px solid var(--line); border-radius: 999px;
+    display: inline-flex; gap: 12px; flex-wrap: wrap; align-items: center;
+    padding: 5px 14px; margin: 0; background: var(--raised2);
+    font-size: 12.5px; color: var(--muted);
+  }
+  #filters legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  #filters label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+  #filters input { accent-color: var(--gold); }
+  #layout {
+    display: grid; grid-template-columns: minmax(0, 1fr) 320px;
+    border: 1px solid var(--line); border-radius: 18px; overflow: hidden;
+    background: var(--raised); min-height: 460px;
+  }
+  #viewport { overflow: auto; height: 64vh; min-height: 440px; background: #0f0f0d; cursor: grab; }
+  #viewport:active { cursor: grabbing; }
   #stage { position: relative; transform-origin: 0 0; }
-  #edges { position: absolute; inset: 0; }
-  .edge { stroke: #a8a29e; stroke-width: 1.5; }
-  .edge-decided-by { stroke: #8a2b2b; }
-  .edge-affects { stroke: #8a4b08; }
-  .edge-part-of { stroke: #1d4e89; }
-  .edge-depends-on { stroke: #0f6b4c; }
+  #edges { position: absolute; inset: 0; pointer-events: none; }
+  .col-hdr { fill: var(--muted); font: 600 10px/1 var(--body); letter-spacing: 0.14em; }
+  .edge { fill: none; stroke: #4a473f; stroke-width: 1.3; opacity: 0.85; }
+  .edge-decided-by { stroke: rgba(229, 154, 122, 0.7); }
+  .edge-affects { stroke: rgba(217, 196, 155, 0.75); }
+  .edge-part-of { stroke: rgba(147, 180, 212, 0.65); }
+  .edge-depends-on { stroke: rgba(143, 184, 163, 0.75); }
   .edge[hidden] { display: none; }
-  .node { position: absolute; z-index: 1; width: ${NODE_W}px; height: ${NODE_H}px; box-sizing: border-box; padding: 8px 10px; border-radius: 10px; border: 2px solid #44403c; background: #fff; text-align: left; cursor: pointer; }
-  .node-type { display: block; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: #57534e; }
-  .node-title { display: block; overflow: hidden; }
-  .node[data-type="feature"] { background: #e7f0fa; border-color: #1d4e89; }
-  .node[data-type="screen"] { background: #e5f6ef; border-color: #0f6b4c; }
-  .node[data-type="loop"] { background: #fff4e5; border-color: #8a4b08; }
-  .node[data-type="mechanic"] { background: #f3eafa; border-color: #5c3d8a; }
-  .node[data-type="decision"] { background: #fdecec; border-color: #8a2b2b; }
-  #detail { border-top: 1px solid #e7e5e4; border-left: 1px solid #e7e5e4; padding: 16px; overflow: auto; }
-  #detail img { display: block; max-width: 100%; margin-top: 6px; }
-  @media (max-width: 800px) { #layout { grid-template-columns: 1fr; } #detail { border-left: 0; } }
+  .node {
+    position: absolute; z-index: 1; width: ${NODE_W}px; height: ${NODE_H}px;
+    padding: 9px 12px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--raised2); color: var(--ink); text-align: left; cursor: pointer;
+    display: flex; flex-direction: column; justify-content: center; gap: 3px;
+    transition: border-color 140ms, background 140ms;
+  }
+  .node:hover { border-color: var(--gold); }
+  .node.is-core { background: #201d16; border: 1.5px solid var(--gold); }
+  .node.is-selected { box-shadow: 0 0 0 2px var(--gold); }
+  .node[hidden] { display: none; }
+  .node-type { display: block; font: 600 10px/1 var(--body); letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+  .node-title { display: block; font-size: 12.5px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .node[data-type="feature"] { border-color: rgba(147, 180, 212, 0.5); }
+  .node[data-type="feature"] .node-type { color: var(--blue); }
+  .node[data-type="screen"] { border-color: rgba(143, 184, 163, 0.55); }
+  .node[data-type="screen"] .node-type { color: var(--free); }
+  .node[data-type="loop"] { border-color: rgba(217, 196, 155, 0.6); background: #1a1813; }
+  .node[data-type="loop"] .node-type { color: var(--gold); }
+  .node[data-type="mechanic"] { border-color: rgba(184, 164, 217, 0.5); }
+  .node[data-type="mechanic"] .node-type { color: var(--purple); }
+  .node[data-type="decision"] { border-color: rgba(229, 154, 122, 0.55); }
+  .node[data-type="decision"] .node-type { color: var(--gap); }
+
+  #detail {
+    border-left: 1px solid var(--line); padding: 18px; overflow: auto;
+    max-height: 64vh; background: var(--raised);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  #detail h2 { font-size: 1.3rem; line-height: 1.2; }
+  #detail h3 { font: 600 10.5px/1 var(--body); letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); margin-top: 8px; }
+  #detail p { font-size: 13.5px; color: var(--muted); }
+  #detail-decision { color: var(--gold); font-family: var(--mono); font-size: 12px; }
+  #detail ul { margin: 0; padding-left: 16px; display: grid; gap: 5px; font-size: 13px; color: var(--ink); }
+  #detail ul:empty::after { content: "None"; color: var(--faint); font-style: italic; }
+  #detail img { display: block; max-width: 100%; margin-top: 6px; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
+
+  /* Screen map */
+  .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+  .tab { background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 14px; align-content: start; }
+  .tab-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .tab-head small { color: var(--muted); font-size: 0.78rem; }
+  .tab .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 14px 10px; }
+  .phone { display: grid; gap: 6px; align-content: start; }
+  .phone img { width: 100%; aspect-ratio: 390 / 760; object-fit: cover; object-position: top; border-radius: 14px; border: 1px solid var(--line); background: #000; cursor: zoom-in; }
+  .phone-wire {
+    width: 100%; aspect-ratio: 390 / 520; border-radius: 14px; border: 1px dashed var(--line);
+    background: var(--raised2); padding: 12px; display: flex; flex-direction: column;
+    justify-content: center; align-items: center; text-align: center; gap: 4px; cursor: pointer;
+  }
+  .phone-wire span { font-family: var(--mono); font-size: 11px; color: var(--free); word-break: break-all; }
+  .phone-wire small { font-size: 11px; color: var(--muted); }
+  .phone .cap { font-size: 0.79rem; line-height: 1.3; cursor: pointer; }
+  .phone .cap b { font-weight: 600; display: block; color: var(--ink); }
+  .phone .cap span { color: var(--muted); font-family: var(--mono); font-size: 0.7rem; word-break: break-all; }
+  .phone .pill { justify-self: start; }
+
+  /* Loops */
+  .loops { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
+  .loop { background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 8px; }
+  .loop-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .loop svg { width: 100%; height: auto; display: block; }
+  .loop .ring { fill: none; stroke-width: 1.6; }
+  .loop .lbl rect { fill: var(--raised2); stroke: var(--line); }
+  .loop .lbl text { fill: var(--ink); font-size: 10.5px; font-family: var(--body); }
+  .loop .ctr { fill: var(--muted); font-size: 10.5px; letter-spacing: 0.08em; font-family: var(--body); }
+  .loop .ctr.big { fill: var(--ink); font: 400 14.5px var(--display); letter-spacing: 0; }
+  .loop .note { font-size: 0.82rem; color: var(--muted); }
+
+  /* Mechanics & decisions */
+  .mech { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 14px; }
+  .stack { display: grid; gap: 14px; align-content: start; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+  th, td { padding: 9px 10px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+  thead th { border-top: 0; font: 600 0.66rem/1 var(--body); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); }
+  ul.rails { list-style: none; padding: 0; margin: 0; display: grid; gap: 9px; }
+  ul.rails li { display: flex; gap: 10px; font-size: 0.86rem; color: var(--ink); }
+  ul.rails li::before { content: ""; flex: 0 0 7px; height: 7px; border-radius: 50%; margin-top: 7px; background: var(--free); }
+  ul.rails.purple li::before { background: var(--purple); }
+  .qa-list { display: grid; gap: 10px; }
+  .qa-item { background: var(--raised2); border: 1px solid var(--line); border-radius: 12px; padding: 11px 14px; }
+  .qa-item b { display: block; font-size: 0.88rem; margin-bottom: 3px; }
+  .qa-item span { font-size: 0.83rem; color: var(--muted); }
+
+  footer { margin-top: 52px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 0.8rem; color: var(--faint); }
+  dialog { background: transparent; border: 0; padding: 0; max-height: 94vh; }
+  dialog::backdrop { background: rgba(0, 0, 0, 0.86); }
+  dialog img { max-height: 90vh; max-width: 92vw; border-radius: 18px; display: block; }
+
+  @media (max-width: 860px) {
+    #layout { grid-template-columns: 1fr; }
+    #detail { border-left: 0; border-top: 1px solid var(--line); max-height: none; }
+    .tabs, .mech { grid-template-columns: 1fr; }
+  }
 </style>
 </head>
 <body>
-<header>
-  <h1>Product mind map</h1>
-  <p>Zoom, pan, filter, and select a node. Decisions use ledger ids.</p>
-  <div id="toolbar">
-    <button type="button" id="zoom-out">Zoom out</button>
-    <button type="button" id="zoom-reset">Reset</button>
-    <button type="button" id="zoom-in">Zoom in</button>
-    <fieldset id="filters">
-      <legend>Show</legend>
-      <label><input type="checkbox" data-filter="feature" checked> Features</label>
-      <label><input type="checkbox" data-filter="screen" checked> Screens</label>
-      <label><input type="checkbox" data-filter="loop" checked> Loops</label>
-      <label><input type="checkbox" data-filter="mechanic" checked> Mechanics</label>
-      <label><input type="checkbox" data-filter="decision" checked> Decisions</label>
-    </fieldset>
-  </div>
-</header>
-<div id="layout">
-  <div id="viewport">
-    <div id="stage" data-scale="1" data-x="0" data-y="0" style="width:${width}px;height:${height}px">
-      <svg id="edges" width="${width}" height="${height}">${edgeMarkup}</svg>
-      ${nodeMarkup}
+<nav class="toc"><div class="wrap">
+  <b>${escapeHtml(productName)}</b>
+  <a href="#concept">Concept map</a>
+  <a href="#screens">Screen map</a>
+  <a href="#loops">Loops</a>
+  <a href="#mechanics">Mechanics &amp; decisions</a>
+</div></nav>
+
+<div class="wrap">
+  <header class="hero">
+    <span class="eyebrow">Product overview · PTAL mind map</span>
+    <h1>${escapeHtml(productName)}</h1>
+    <p class="lede">${escapeHtml(lede)}</p>
+    <div class="stats">
+      <div><b>${features.length}</b><span>features</span></div>
+      <div><b>${screens.length}</b><span>screens</span></div>
+      <div><b>${loops.length}</b><span>user loops</span></div>
+      <div><b>${mechanics.length}</b><span>mechanics &amp; rules</span></div>
+      <div><b>${decisions.length}</b><span>recorded decisions</span></div>
     </div>
-  </div>
-  <aside id="detail"><p id="detail-empty">Select a node to see its decisions, findings, and screenshots.</p></aside>
+  </header>
+
+  <section id="concept">
+    <div class="sec-head">
+      <span class="eyebrow">01 · Concept map</span>
+      <h2>How everything connects</h2>
+      <p class="muted">Zoom, drag to pan, filter by node type, and click any node to inspect its decisions, findings, and screenshots.</p>
+    </div>
+    <div id="toolbar">
+      <button type="button" id="zoom-out">Zoom out</button>
+      <button type="button" id="zoom-reset">Reset</button>
+      <button type="button" id="zoom-in">Zoom in</button>
+      <fieldset id="filters">
+        <legend>Show</legend>
+        <label><input type="checkbox" data-filter="feature" checked> Features</label>
+        <label><input type="checkbox" data-filter="screen" checked> Screens</label>
+        <label><input type="checkbox" data-filter="loop" checked> Loops</label>
+        <label><input type="checkbox" data-filter="mechanic" checked> Mechanics</label>
+        <label><input type="checkbox" data-filter="decision" checked> Decisions</label>
+      </fieldset>
+    </div>
+    <div id="layout">
+      <div id="viewport">
+        <div id="stage" data-scale="1" data-x="0" data-y="0" style="width:${width}px;height:${height}px">
+          <svg id="edges" width="${width}" height="${height}">
+            <defs>
+              <marker id="ah-depends-on" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#8fb8a3"/></marker>
+              <marker id="ah-part-of" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#93b4d4"/></marker>
+              <marker id="ah-affects" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#d9c49b"/></marker>
+              <marker id="ah-decided-by" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 L8 4 L0 8 z" fill="#e59a7a"/></marker>
+            </defs>
+            ${colHeaders}
+            ${edgeMarkup}
+          </svg>
+          ${nodeMarkup}
+        </div>
+      </div>
+      <aside id="detail"><p id="detail-empty">Select a node to see its decisions, findings, and screenshots.</p></aside>
+    </div>
+  </section>
+
+  <section id="screens">
+    <div class="sec-head">
+      <span class="eyebrow">02 · Screen map</span>
+      <h2>Captured surfaces by area</h2>
+      <p class="muted">Click a screenshot to enlarge, or click a caption to inspect its node in the concept map.</p>
+    </div>
+    ${screenTabsHtml ? `<div class="tabs">${screenTabsHtml}</div>` : '<div class="panel"><p class="muted">No screens captured yet. Run <code>ptal capture</code> to populate screenshots and routes.</p></div>'}
+  </section>
+
+  <section id="loops">
+    <div class="sec-head">
+      <span class="eyebrow">03 · User loops</span>
+      <h2>Core, retention, and multi-user loops</h2>
+    </div>
+    ${loops.length ? '<div class="loops" id="loopGrid"></div>' : '<div class="panel"><p class="muted">No loops inferred yet.</p></div>'}
+  </section>
+
+  <section id="mechanics">
+    <div class="sec-head">
+      <span class="eyebrow">04 · Mechanics &amp; decisions</span>
+      <h2>Decisions, rules, and features</h2>
+    </div>
+    <div class="mech">
+      <div class="panel">
+        <h3 style="margin-bottom:12px">Recorded decisions</h3>
+        ${decisionRows
+          ? `<table><thead><tr><th>ID</th><th>Decision</th><th>Verdict</th><th>Summary</th></tr></thead><tbody>${decisionRows}</tbody></table>`
+          : '<p class="muted">No ledger decisions recorded yet.</p>'}
+      </div>
+      <div class="stack">
+        <div class="panel">
+          <h3 style="margin-bottom:12px">Mechanics &amp; guardrails</h3>
+          ${mechanics.length
+            ? `<ul class="rails purple">${mechanics.map((m) => `<li>${escapeHtml(m.title)}</li>`).join('')}</ul>`
+            : '<p class="muted">No mechanics listed yet.</p>'}
+        </div>
+        <div class="panel">
+          <h3 style="margin-bottom:12px">Features</h3>
+          ${features.length
+            ? `<ul class="rails">${features.map((f) => `<li>${escapeHtml(f.title)}</li>`).join('')}</ul>`
+            : '<p class="muted">No features listed yet.</p>'}
+        </div>
+      </div>
+    </div>
+    ${questions.length ? `<div class="panel" style="margin-top:14px"><h3 style="margin-bottom:12px">Key questions</h3><div class="qa-list">${questions.map((q) => `<div class="qa-item"><b>${escapeHtml(q.question)}</b><span>${escapeHtml(q.answer)}</span></div>`).join('')}</div></div>` : ''}
+  </section>
+
+  <footer>Generated on demand by PTAL (<code>.ptal/product-map.html</code>). Opens offline with no external dependencies. Decisions use ledger ids.</footer>
 </div>
+
+<dialog id="zoom"><img alt=""></dialog>
 <script type="application/json" id="product-map-data">${data}</script>
 <script>
 ${CLIENT_JS}
@@ -1288,6 +1613,10 @@ function el(tag, text) {
 function show(id) {
   var node = byId[id];
   if (!node) return;
+  var allBtns = document.querySelectorAll(".node");
+  for (var x = 0; x < allBtns.length; x += 1) {
+    allBtns[x].classList.toggle("is-selected", allBtns[x].getAttribute("data-node-id") === id);
+  }
   detail.textContent = "";
   var title = el("h2", node.title);
   title.id = "detail-title";
@@ -1364,6 +1693,127 @@ for (var b = 0; b < buttons.length; b += 1) {
 }
 var filters = document.querySelectorAll("[data-filter]");
 for (var c = 0; c < filters.length; c += 1) filters[c].addEventListener("change", applyFilter);
+
+// Render circular SVG ring diagrams for loop nodes (safe DOM creation, no innerHTML)
+var loopGrid = document.getElementById("loopGrid");
+if (loopGrid) {
+  var NS = "http://www.w3.org/2000/svg";
+  function svgEl(tag, attrs, parent) {
+    var n = document.createElementNS(NS, tag);
+    for (var k in attrs) n.setAttribute(k, String(attrs[k]));
+    if (parent) parent.appendChild(n);
+    return n;
+  }
+  function loopSteps(loop) {
+    var steps = [];
+    for (var e = 0; e < map.edges.length; e += 1) {
+      var edge = map.edges[e];
+      if (edge.from === loop.id && byId[edge.to] && byId[edge.to].type !== "decision") {
+        steps.push(byId[edge.to].screen || byId[edge.to].title);
+      } else if (edge.to === loop.id && byId[edge.from] && byId[edge.from].type !== "decision") {
+        steps.push(byId[edge.from].screen || byId[edge.from].title);
+      }
+    }
+    if (steps.length < 3 && loop.summary) {
+      var parts = loop.summary.split(/\\s*(?:->|→|;|,|\\.)\\s*/).map(function (s) { return s.trim(); }).filter(Boolean);
+      for (var p = 0; p < parts.length; p += 1) {
+        if (steps.indexOf(parts[p]) === -1) steps.push(parts[p]);
+      }
+    }
+    var unique = [];
+    for (var u = 0; u < steps.length; u += 1) {
+      var label = String(steps[u] || "").slice(0, 22);
+      if (label && unique.indexOf(label) === -1) unique.push(label);
+    }
+    return unique.slice(0, 6);
+  }
+  function renderRing(loop, steps, idx) {
+    var W = 320, H = 250, cx = W / 2, cy = H / 2, r = 84;
+    var color = loop.loopKind === "retention" ? "#8fb8a3" : loop.loopKind === "multi-user" ? "#93b4d4" : "#d9c49b";
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": loop.title + " loop" });
+    var mid = "lm" + idx;
+    var defs = svgEl("defs", {}, svg);
+    var marker = svgEl("marker", { id: mid, viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 6, markerHeight: 6, orient: "auto" }, defs);
+    svgEl("path", { d: "M0 0 L8 4 L0 8 z", fill: color }, marker);
+    var list = steps.length ? steps : [loop.title];
+    var n = list.length;
+    if (n >= 2) {
+      var ang = function (i) { return ((n === 4 ? -45 : -90) + (360 / n) * i) * Math.PI / 180; };
+      var pad = n > 4 ? 24 : 30;
+      for (var i = 0; i < n; i += 1) {
+        var a0 = ang(i) + pad * Math.PI / 180;
+        var a1 = ang(i + 1) - pad * Math.PI / 180;
+        var x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
+        var x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+        svgEl("path", { class: "ring", stroke: color, d: "M" + x0 + " " + y0 + " A" + r + " " + r + " 0 0 1 " + x1 + " " + y1, "marker-end": "url(#" + mid + ")", opacity: 0.85 }, svg);
+      }
+      for (var j = 0; j < n; j += 1) {
+        var lx = cx + r * Math.cos(ang(j)), ly = cy + r * Math.sin(ang(j));
+        var txt = list[j];
+        var w = Math.min(Math.max(txt.length * 6 + 16, 48), 116);
+        var h = 24;
+        var rx = Math.min(Math.max(lx - w / 2, 2), W - w - 2);
+        var ry = Math.min(Math.max(ly - h / 2, 2), H - h - 2);
+        var g = svgEl("g", { class: "lbl" }, svg);
+        svgEl("rect", { x: rx, y: ry, width: w, height: h, rx: 8 }, g);
+        svgEl("text", { x: rx + w / 2, y: ry + 15, "text-anchor": "middle" }, g).textContent = txt;
+      }
+    } else {
+      svgEl("circle", { class: "ring", stroke: color, cx: cx, cy: cy, r: r - 12, "stroke-dasharray": "6 5", opacity: 0.7 }, svg);
+    }
+    svgEl("text", { class: "ctr big", x: cx, y: cy - 2, "text-anchor": "middle" }, svg).textContent = String(loop.title).slice(0, 18);
+    svgEl("text", { class: "ctr", x: cx, y: cy + 16, "text-anchor": "middle" }, svg).textContent = loop.loopKind || "core";
+    return svg;
+  }
+  var loopIdx = 0;
+  for (var li = 0; li < map.nodes.length; li += 1) {
+    var ln = map.nodes[li];
+    if (ln.type !== "loop") continue;
+    var card = el("div");
+    card.className = "loop";
+    var top = el("div");
+    top.className = "loop-top";
+    top.appendChild(el("h3", ln.title));
+    var badge = el("span", ln.loopKind || "core");
+    badge.className = "pill " + (ln.loopKind === "retention" ? "free" : ln.loopKind === "multi-user" ? "blue" : "prem");
+    top.appendChild(badge);
+    card.appendChild(top);
+    card.appendChild(renderRing(ln, loopSteps(ln), loopIdx++));
+    if (ln.summary) {
+      var note = el("p", ln.summary);
+      note.className = "note";
+      card.appendChild(note);
+    }
+    loopGrid.appendChild(card);
+  }
+}
+
+// Zoom lightbox & jump-to-node from Screen map
+var zoom = document.getElementById("zoom");
+document.addEventListener("click", function (event) {
+  var img = event.target.closest && event.target.closest(".phone img, #detail img");
+  if (img && zoom && typeof zoom.showModal === "function") {
+    var zimg = zoom.querySelector("img");
+    zimg.src = img.src;
+    zimg.alt = img.alt || "";
+    zoom.showModal();
+    return;
+  }
+  if (zoom && event.target === zoom && typeof zoom.close === "function") {
+    zoom.close();
+    return;
+  }
+  var jump = event.target.closest && event.target.closest("[data-jump-node] .cap, [data-jump-node] .phone-wire");
+  if (jump) {
+    var card = jump.closest("[data-jump-node]");
+    var nid = card && card.getAttribute("data-jump-node");
+    if (nid) {
+      show(nid);
+      var concept = document.getElementById("concept");
+      if (concept && concept.scrollIntoView) concept.scrollIntoView({ behavior: "smooth" });
+    }
+  }
+});
 `;
 
 function relToRoot(root, file) {
