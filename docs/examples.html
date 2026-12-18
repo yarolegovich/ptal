@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Examples — PTAL</title>
-  <meta name="description" content="Runnable PTAL examples: basic-web, catalog, buggy-shop, and deployed-web." />
+  <meta name="description" content="Runnable PTAL examples: basic-web, catalog, buggy-shop, deployed-web, and rn-splittab." />
   <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
@@ -19,7 +19,7 @@
         <a data-nav="advocate.html" href="advocate.html">Advocate</a>
         <a data-nav="decisions.html" href="decisions.html">Decisions</a>
         <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="cli.md">CLI</a>
+        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
       </nav>
     </div>
   </header>
@@ -27,7 +27,7 @@
   <header class="doc-hero">
     <div class="doc-hero-inner">
       <h1>Examples</h1>
-      <p>Four sample apps under <code>examples/</code> — local proxy, crawl target, planted bugs, and direct mode.</p>
+      <p>Five sample apps under <code>examples/</code> — local proxy, crawl target, planted bugs, direct mode, and React Native Web.</p>
     </div>
   </header>
 
@@ -40,15 +40,21 @@
       </article>
       <article class="panel">
         <h3>catalog</h3>
-        <p>Multi-page app that <code>ptal discover</code> crawls — login, items,
+        <p>Multi-page sample app for modeling and design capture — login, items,
           admin, settings. Good for app-model smoke checks.</p>
       </article>
       <article class="panel">
         <h3>buggy-shop</h3>
         <p>Planted layout and flow bugs. End-to-end CI runner:</p>
         <pre style="margin-top:0.75rem;box-shadow:none"><code>node examples/buggy-shop/run-ci.mjs</code></pre>
-        <p style="margin-top:0.75rem">Also hosts the labelled pushback scorecard under
-          <code>.ptal/pushback-labels.json</code>.</p>
+      </article>
+      <article class="panel">
+        <h3>rn-splittab</h3>
+        <p>Simple 3-tab React Native expense splitter (rendered via
+          <code>react-native-web</code> + Vite) with a shared Node API, multi-user
+          slots (<code>alice</code>, <code>bob</code>, <code>chaos</code>,
+          <code>iphone-se</code>), and realistic bugs + intentional rules for
+          test-reviewing PTAL.</p>
       </article>
       <article class="panel">
         <h3>deployed-web</h3>
@@ -69,7 +75,7 @@
   <footer class="site-footer">
     <div class="site-footer-inner">
       <span>PTAL docs</span>
-      <span><a href="cli.md">CLI reference →</a></span>
+      <span><a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI reference →</a></span>
     </div>
   </footer>
   <script src="assets/site.js"></script>
