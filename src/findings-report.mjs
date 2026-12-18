@@ -175,6 +175,7 @@ function normalizeItem(raw, index, runDir) {
     fix,
     risks,
     decision,
+    comment: firstText(raw.comment, raw.rejection_reason, raw.reason && decision === 'reject' ? raw.reason : ''),
     reason: firstText(raw.rejection_reason, raw.reason && decision === 'reject' ? raw.reason : ''),
     repro,
     screenshots,
@@ -344,7 +345,7 @@ export function renderReportHtml({
               <option value="file issue"${item.decision === 'file issue' ? ' selected' : ''}>file issue</option>
               <option value="reject"${item.decision === 'reject' ? ' selected' : ''}>reject</option>
             </select>
-            <input type="text" class="reject-reason${item.decision === 'reject' ? '' : ' hidden'}" data-idx="${item.index}" value="${escapeHtml(item.reason)}" placeholder="Reason (optional)…" />
+            <textarea rows="1" class="item-comment" data-idx="${item.index}" placeholder="${item.decision === 'reject' ? 'Reason / comment (optional)…' : 'Add comment (optional)…'}" aria-label="Comment for ${escapeHtml(item.title)}">${escapeHtml(item.comment || item.reason || '')}</textarea>
           </td>
         </tr>
         ${hasDetails ? `<tr class="detail-row hidden" data-detail-for="${item.index}"><td colspan="5"><div class="detail-box">${detailBlocks.join('')}</div></td></tr>` : ''}`;
@@ -355,14 +356,14 @@ export function renderReportHtml({
     title,
     rejectionsPath,
     served,
-    items: items.map(({ index, id, severity, title: t, fix, decision, reason }) => ({
+    items: items.map(({ index, id, severity, title: t, fix, decision, comment, reason }) => ({
       index,
       id,
       severity,
       title: t,
       fix,
       decision,
-      reason,
+      comment: comment || reason || '',
     })),
   };
 
@@ -490,7 +491,7 @@ export function renderReportHtml({
   th.col-title, td.col-title { width: 22%; }
   th.col-what, td.col-what { width: 32%; }
   th.col-fix, td.col-fix { width: 27%; }
-  th.col-dec, td.col-dec { width: 150px; }
+  th.col-dec, td.col-dec { width: 200px; }
   tbody tr.finding-row td {
     vertical-align: top;
     padding: 10px 10px;
@@ -543,16 +544,25 @@ export function renderReportHtml({
   .finding-row[data-dec="fix"] .dec-select { background: var(--fix-bg); color: var(--fix-ink); border-color: var(--fix-bd); }
   .finding-row[data-dec="file issue"] .dec-select { background: var(--issue-bg); color: var(--issue-ink); border-color: var(--issue-bd); }
   .finding-row[data-dec="reject"] .dec-select { background: var(--rej-bg); color: var(--rej-ink); border-color: var(--rej-bd); }
-  .reject-reason {
+  .item-comment {
+    display: block;
     width: 100%;
     margin-top: 5px;
     font: inherit;
     font-size: 11.5px;
+    line-height: 1.35;
     padding: 4px 6px;
     border-radius: 5px;
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--ink);
+    resize: vertical;
+    min-height: 26px;
+    max-height: 120px;
+  }
+  .item-comment:focus {
+    outline: none;
+    border-color: var(--accent);
   }
   .detail-row td { padding: 0 12px 12px 74px; border-bottom: 1px solid var(--border); background: var(--surface-alt); }
   .detail-box { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
@@ -674,7 +684,7 @@ export function renderReportHtml({
             <th class="col-title">Title</th>
             <th class="col-what">What &amp; Why</th>
             <th class="col-fix">Fix &amp; Risks</th>
-            <th class="col-dec">Decision</th>
+            <th class="col-dec">Decision &amp; Comment</th>
           </tr>
         </thead>
         <tbody>
@@ -712,7 +722,7 @@ export function renderReportHtml({
   for (const item of data.items) {
     if (saved[item.index]) {
       item.decision = saved[item.index].decision ?? item.decision;
-      item.reason = saved[item.index].reason ?? item.reason;
+      item.comment = saved[item.index].comment ?? saved[item.index].reason ?? item.comment;
     }
   }
 
@@ -727,7 +737,7 @@ export function renderReportHtml({
 
   function persistLocal() {
     const out = {};
-    for (const item of data.items) out[item.index] = { decision: item.decision, reason: item.reason };
+    for (const item of data.items) out[item.index] = { decision: item.decision, comment: item.comment };
     try { localStorage.setItem(storageKey, JSON.stringify(out)); } catch {}
   }
 
@@ -737,25 +747,27 @@ export function renderReportHtml({
       const res = await fetch('/api/reject', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: item.title, severity: item.severity, reason: item.reason }),
+        body: JSON.stringify({ title: item.title, severity: item.severity, reason: item.comment }),
       });
       if (res.ok) showToast('Saved rejection to ' + data.rejectionsPath);
     } catch {}
   }
 
   function updateCounts() {
-    let fix = 0, issue = 0, reject = 0, open = 0;
+    let fix = 0, issue = 0, reject = 0, open = 0, commented = 0;
     for (const item of data.items) {
       if (item.decision === 'fix') fix++;
       else if (item.decision === 'file issue') issue++;
       else if (item.decision === 'reject') reject++;
       else open++;
+      if ((item.comment || '').trim()) commented++;
     }
     const parts = [];
     if (fix) parts.push(fix + ' fix');
     if (issue) parts.push(issue + ' file issue');
     if (reject) parts.push(reject + ' reject');
     if (open) parts.push(open + ' undecided');
+    if (commented) parts.push(commented + ' commented');
     document.getElementById('counts').textContent = parts.join(' · ') || '0 findings';
   }
 
@@ -780,38 +792,53 @@ export function renderReportHtml({
     const idx = Number(row.dataset.idx);
     const item = data.items[idx];
     const sel = row.querySelector('.dec-select');
-    const reasonInput = row.querySelector('.reject-reason');
+    const commentInput = row.querySelector('.item-comment');
     sel.value = item.decision;
     row.dataset.dec = item.decision;
-    reasonInput.value = item.reason;
-    reasonInput.classList.toggle('hidden', item.decision !== 'reject');
+    commentInput.value = item.comment || '';
+    const autoSize = () => {
+      commentInput.style.height = 'auto';
+      commentInput.style.height = Math.min(Math.max(commentInput.scrollHeight, 26), 120) + 'px';
+    };
+    const updatePlaceholder = () => {
+      commentInput.placeholder = item.decision === 'reject'
+        ? 'Reason / comment (optional)…'
+        : 'Add comment (optional)…';
+    };
+    updatePlaceholder();
+    autoSize();
 
     sel.addEventListener('change', () => {
       item.decision = sel.value;
       row.dataset.dec = item.decision;
-      reasonInput.classList.toggle('hidden', item.decision !== 'reject');
+      updatePlaceholder();
       persistLocal();
       updateCounts();
       applyFilters();
       if (item.decision === 'reject') {
         logRejection(item);
-        reasonInput.focus();
+        commentInput.focus();
       }
     });
 
-    const saveReason = () => {
-      item.reason = reasonInput.value.trim();
+    const saveComment = (shouldLog) => {
+      item.comment = commentInput.value.trim();
       persistLocal();
-      if (item.decision === 'reject' && item.reason) logRejection(item);
+      updateCounts();
+      if (shouldLog && item.decision === 'reject' && item.comment) logRejection(item);
     };
-    reasonInput.addEventListener('blur', saveReason);
-    reasonInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); saveReason(); reasonInput.blur(); }
+    commentInput.addEventListener('input', () => {
+      autoSize();
+      saveComment(false);
+    });
+    commentInput.addEventListener('blur', () => saveComment(true));
+    commentInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveComment(true); commentInput.blur(); }
     });
 
     if (row.dataset.expandable === '1') {
       row.addEventListener('click', (e) => {
-        if (e.target.closest('select, input, a, button.shot-btn')) return;
+        if (e.target.closest('select, input, textarea, a, button.shot-btn')) return;
         const detail = document.querySelector('tr.detail-row[data-detail-for="' + idx + '"]');
         const btn = row.querySelector('.toggle');
         if (!detail) return;
@@ -829,19 +856,25 @@ export function renderReportHtml({
   document.getElementById('search').addEventListener('input', applyFilters);
 
   function formatDecisionsMarkdown() {
-    const groups = { fix: [], 'file issue': [], reject: [] };
+    const groups = { fix: [], 'file issue': [], reject: [], commented: [] };
     for (const item of data.items) {
       if (groups[item.decision]) groups[item.decision].push(item);
+      else if ((item.comment || '').trim()) groups.commented.push(item);
     }
     const lines = ['PTAL decisions — ' + data.title, ''];
     const fmt = (item) => {
       const id = item.id ? ' (' + item.id + ')' : '';
       return '- [' + item.severity + '] ' + item.title + id;
     };
+    const pushComment = (item, label) => {
+      const text = (item.comment || '').trim();
+      if (text) lines.push('  - ' + label + ': ' + text.replace(/\\s*\\n\\s*/g, ' '));
+    };
     if (groups.fix.length) {
       lines.push('### Fix (' + groups.fix.length + ')');
       for (const item of groups.fix) {
         lines.push(fmt(item) + (item.fix ? ' — ' + item.fix : ''));
+        pushComment(item, 'Comment');
       }
       lines.push('');
     }
@@ -849,18 +882,28 @@ export function renderReportHtml({
       lines.push('### File issue (' + groups['file issue'].length + ')');
       for (const item of groups['file issue']) {
         lines.push(fmt(item) + (item.fix ? ' — ' + item.fix : ''));
+        pushComment(item, 'Comment');
       }
       lines.push('');
     }
     if (groups.reject.length) {
       lines.push('### Reject (' + groups.reject.length + ') — record in ' + data.rejectionsPath);
       for (const item of groups.reject) {
-        lines.push(fmt(item) + (item.reason ? ' — Reason: ' + item.reason : ''));
+        lines.push(fmt(item));
+        pushComment(item, 'Reason');
       }
       lines.push('');
     }
-    if (lines.length === 2) lines.push('No decisions selected yet.');
-    return lines.join('\n').trim() + '\n';
+    if (groups.commented.length) {
+      lines.push('### Comments — undecided (' + groups.commented.length + ')');
+      for (const item of groups.commented) {
+        lines.push(fmt(item));
+        pushComment(item, 'Comment');
+      }
+      lines.push('');
+    }
+    if (lines.length === 2) lines.push('No decisions or comments yet.');
+    return lines.join('\\n').trim() + '\\n';
   }
 
   document.getElementById('copy-decisions').addEventListener('click', async () => {
