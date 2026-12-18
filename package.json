@@ -31,8 +31,7 @@
     "./rejections": "./src/rejections.mjs",
     "./product-map": "./src/product-map.mjs",
     "./findings-report": "./src/findings-report.mjs",
-    "./design-review": "./src/design-review.mjs",
-    "./timeline": "./src/timeline.mjs"
+    "./design-review": "./src/design-review.mjs"
   },
   "scripts": {
     "test": "node --test test/*.test.mjs"

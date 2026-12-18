@@ -87,7 +87,6 @@ test('CLI reference and survey stay under docs/', () => {
     'ptal capture',
     '--from-shots',
     'nav-graph.json',
-    'ptal timeline',
     'ptal report',
     'ptal mind-map',
     'drive',

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * PTAL internal utility CLI (invoked by PTAL skills).
- * End users run `/ptal qa`, `/ptal design`, `/ptal redesign`, or `/ptal mind-map`.
+ * End users run `/ptal` (QA), `/ptal-design`, `/ptal-redesign`, or `/ptal-mind-map`.
  */
 
 import fs from 'node:fs';
@@ -19,7 +19,6 @@ import {
 import { cmdProductMap } from '../src/product-map.mjs';
 import { cmdReport } from '../src/report.mjs';
 import { cmdSkills } from '../src/skills.mjs';
-import { cmdTimeline } from '../src/timeline.mjs';
 
 const HELP = `ptal — internal utilities for PTAL skills.
 End users run /ptal (QA), /ptal-design, /ptal-redesign, or /ptal-mind-map.
@@ -33,16 +32,16 @@ Setup:
   skills install [--target ...]       Install bundled PTAL skills into .claude/ and .agents/
 
 Harness:
-  start [--config <path>] [options]   Start proxy cluster (or direct mode) and slot browsers
-  stop [--config <path>]              Stop running PTAL processes; preserve run artifacts
-  status [--config <path>]            Check health of backend, proxy, fault engine, and drivers
+  start [--config <path>] [--url <url>] [--wall-clock <Ns|Nm>] [options]
+                                      Start proxy cluster (or attach to running --url) and slot browsers
+  stop [--config <path>] [--url <url>] Stop running PTAL processes; preserve run artifacts
+  status [--config <path>] [--url <url>] Check health of backend, proxy, fault engine, and drivers
   logs [--config <path>] [--errors]   Inspect backend logs and injected faults.jsonl
-  faults <preset|fail-next|...>       Live-switch fault profiles on fault-injected slots
+  faults <preset|fail-next|...>       Live-switch fault profiles (--verbose/--json for full payload)
 
 Utilities:
   capture [--from-shots] [options]    GET-only sweep (or --from-shots dedup + nav-graph.json)
-  timeline [--run-dir <path>]         Merge traces, netlog, console, logs, and faults
-  report [--input <file>] [options]   Render interactive HTML report to /tmp & serve on random port
+  report [--input <file>] [options]   Render interactive HTML report to <tmpdir>/ptal-reports & serve
   mind-map [build|summary]            Build/print .ptal/product-map.* (on-demand only)
 
 Run "ptal <command> --help" for flags.
@@ -80,9 +79,6 @@ try {
       break;
     case 'capture':
       await cmdCapture(rest);
-      break;
-    case 'timeline':
-      await cmdTimeline(rest);
       break;
     case 'report':
       await cmdReport(rest);
