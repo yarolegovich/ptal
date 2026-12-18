@@ -28,7 +28,7 @@
     "./budget": "./src/budget.mjs",
     "./report": "./src/report.mjs",
     "./findings": "./src/findings.mjs",
-    "./decisions": "./src/decisions.mjs",
+    "./rejections": "./src/rejections.mjs",
     "./product-map": "./src/product-map.mjs",
     "./findings-report": "./src/findings-report.mjs",
     "./design-review": "./src/design-review.mjs",

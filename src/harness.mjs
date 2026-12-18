@@ -41,7 +41,7 @@ import {
   readDesignJson,
   readShotSidecars,
 } from './design-review.mjs';
-import { scaffoldLedger } from './decisions.mjs';
+import { scaffoldRejections } from './rejections.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
 import { NAV_GRAPH_FILENAME, buildNavGraph } from './graph.mjs';
 
@@ -664,9 +664,9 @@ Design Review agents filter them out instead of filing false positives.
     created.push(dest);
   }
 
-  const ledger = scaffoldLedger(targetDir);
-  if (ledger.created) created.push(ledger.file);
-  else skipped.push(ledger.file);
+  const rejections = scaffoldRejections(targetDir);
+  if (rejections.created) created.push(rejections.file);
+  else skipped.push(rejections.file);
 
   console.log('[ptal] init complete');
   for (const p of created) console.log(`  created: ${p}`);
@@ -1605,14 +1605,14 @@ export async function cmdDesignReview(args = []) {
   if (wantCheck || wantCaptures) {
     const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
     if (!fs.existsSync(findingsPath)) throw new Error(`design findings not found: ${findingsPath}`);
-    if (!fs.existsSync(graphPath)) {
-      throw new Error(`navigation graph not found: ${graphPath}. Run ptal capture --from-shots first.`);
-    }
     const doc = readDesignJson(findingsPath, 'design findings');
-    const graph = readDesignJson(graphPath, 'navigation graph');
-    graph.outputDir = outDir;
-    assertDesignFindings(doc, graph);
+    assertDesignFindings(doc);
     if (wantCaptures) {
+      if (!fs.existsSync(graphPath)) {
+        throw new Error(`navigation graph not found: ${graphPath}. Run ptal capture --from-shots first.`);
+      }
+      const graph = readDesignJson(graphPath, 'navigation graph');
+      graph.outputDir = outDir;
       const next = applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir });
       fs.writeFileSync(findingsPath, `${JSON.stringify(next, null, 2)}\n`);
       const tactical = next.findings.filter((finding) => finding.tier === 'tactical').length;

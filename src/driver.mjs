@@ -2119,21 +2119,18 @@ export async function startDriverServer(args, options = {}) {
 
     async note(cmd) {
       try {
-        if (cmd.words.length > 0) {
-          throw new FindingValidationError(['note takes only --json. Free prose is rejected.']);
-        }
-        if (cmd.flags.json === undefined) {
-          throw new FindingValidationError(['note requires --json with one finding object. Free prose is rejected.']);
-        }
         if (!runDir) throw new Error('drive note requires the driver to be started with --run-dir');
-        const source = cmd.flags.json === true || (typeof cmd.flags.json === 'string' && !cmd.flags.json.trim())
-          ? cmd.stdin
-          : cmd.flags.json;
-        if (typeof source !== 'string' || !source.trim()) {
-          throw new FindingValidationError(['note --json needs a finding object as an argument or on stdin']);
+        if (cmd.flags.json !== undefined) {
+          const source = cmd.flags.json === true || (typeof cmd.flags.json === 'string' && !cmd.flags.json.trim())
+            ? cmd.stdin
+            : cmd.flags.json;
+          const finding = appendFinding(runDir, parseFindingJson(source), { slot });
+          return JSON.stringify(finding);
         }
-        const finding = appendFinding(runDir, parseFindingJson(source), { slot });
-        return JSON.stringify(finding);
+        const text = cmd.words.length > 0 ? cmd.words.join(' ') : String(cmd.stdin || '').trim();
+        if (!text) throw new Error('note requires text or --json <object>');
+        const entry = appendFinding(runDir, { note: text, ts: new Date().toISOString() }, { slot });
+        return JSON.stringify(entry);
       } catch (err) {
         if (err && typeof err === 'object') err.expose = true;
         throw err;

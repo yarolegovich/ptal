@@ -7,7 +7,6 @@
 import fs from 'node:fs';
 
 import { cmdCapture } from '../src/capture.mjs';
-import { cmdDecisions } from '../src/decisions.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import {
   cmdFaults,
@@ -23,13 +22,13 @@ import { cmdSkills } from '../src/skills.mjs';
 import { cmdTimeline } from '../src/timeline.mjs';
 
 const HELP = `ptal — internal utilities for PTAL skills.
-End users run /ptal qa | design | redesign | mind-map from their agent harness.
+End users run /ptal (QA), /ptal-design, /ptal-redesign, or /ptal-mind-map.
 
 Usage:
   ptal <command> [options]
 
 Setup:
-  init [--dir <path>] [--force]       Scaffold ptal.config.mjs, .ptal/*, and decisions.jsonl
+  init [--dir <path>] [--force]       Scaffold ptal.config.mjs, .ptal/*, and rejections.md
   doctor [--config <path>]            Preflight Node, Playwright Chromium, ports, and config
   skills install [--target ...]       Install bundled PTAL skills into .claude/ and .agents/
 
@@ -43,8 +42,7 @@ Harness:
 Utilities:
   capture [--from-shots] [options]    GET-only sweep (or --from-shots dedup + nav-graph.json)
   timeline [--run-dir <path>]         Merge traces, netlog, console, logs, and faults
-  decisions <list|show|override|...>  Inspect or override append-only .ptal/decisions.jsonl
-  report [--design] [--review]        Render offline report.html (or --design HTML/captures)
+  report [--input <file>] [options]   Render interactive HTML report to /tmp & serve on random port
   mind-map [build|summary]            Build/print .ptal/product-map.* (on-demand only)
 
 Run "ptal <command> --help" for flags.
@@ -85,9 +83,6 @@ try {
       break;
     case 'timeline':
       await cmdTimeline(rest);
-      break;
-    case 'decisions':
-      await cmdDecisions(rest);
       break;
     case 'report':
       await cmdReport(rest);

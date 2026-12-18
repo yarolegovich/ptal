@@ -335,63 +335,21 @@ function validateOne(finding, label, { nodeIds, edgeIds }) {
  * Pass `graph` to require every linked id to exist on that graph.
  * @returns {string[]}
  */
-export function validateDesignFindings(doc, graph) {
-  const errors = [];
-  if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
-    return ['design findings must be an object'];
+/**
+ * Permissive check: ensures the document is a JSON object or array of findings.
+ * No programmatic enforcement of generated IDs, unknown fields, or graph counts.
+ */
+export function validateDesignFindings(doc) {
+  if (Array.isArray(doc)) return [];
+  if (!doc || typeof doc !== 'object') return ['design findings must be a JSON object or array'];
+  if (doc.findings !== undefined && !Array.isArray(doc.findings)) {
+    return ['design findings: findings must be an array'];
   }
-  const extra = unknownKeys(doc, DOCUMENT_KEYS);
-  if (extra.length) errors.push(`design findings: unknown fields ${extra.join(', ')}`);
-  if (doc.version !== DESIGN_FINDINGS_VERSION) errors.push('design findings: version must be 1');
-  if (doc.kind !== DESIGN_FINDINGS_KIND) errors.push(`design findings: kind must be ${DESIGN_FINDINGS_KIND}`);
-  if (doc.graph !== NAV_GRAPH_FILENAME) errors.push(`design findings: graph must be ${NAV_GRAPH_FILENAME}`);
-  if (!Number.isInteger(doc.nodeCount) || doc.nodeCount < 0) {
-    errors.push('design findings: nodeCount must be a non-negative integer');
-  }
-  if (!Number.isInteger(doc.edgeCount) || doc.edgeCount < 0) {
-    errors.push('design findings: edgeCount must be a non-negative integer');
-  }
-  if (!Array.isArray(doc.findings)) {
-    errors.push('design findings: findings must be an array');
-    return errors;
-  }
-
-  let nodeIds = null;
-  let edgeIds = null;
-  if (graph) {
-    if (!Array.isArray(graph.nodes) || !Array.isArray(graph.edges)) {
-      errors.push('design findings: graph is missing nodes or edges');
-    } else {
-      if (doc.nodeCount !== graph.nodes.length) {
-        errors.push(`design findings: nodeCount ${doc.nodeCount} does not match the graph (${graph.nodes.length})`);
-      }
-      if (doc.edgeCount !== graph.edges.length) {
-        errors.push(`design findings: edgeCount ${doc.edgeCount} does not match the graph (${graph.edges.length})`);
-      }
-      nodeIds = new Set(graph.nodes.map((node) => node.id));
-      edgeIds = new Set(graph.edges.map((edge) => edge.id || edgeId(edge)).filter(Boolean));
-    }
-  }
-
-  const seen = new Set();
-  doc.findings.forEach((finding, index) => {
-    const id = finding && typeof finding === 'object' ? finding.id : null;
-    const label = typeof id === 'string' && id ? id : `findings[${index}]`;
-    if (!finding || typeof finding !== 'object' || Array.isArray(finding)) {
-      errors.push(`${label}: must be an object`);
-      return;
-    }
-    errors.push(...validateOne(finding, label, { nodeIds, edgeIds }));
-    if (typeof finding.id === 'string') {
-      if (seen.has(finding.id)) errors.push(`${label}: duplicate id`);
-      seen.add(finding.id);
-    }
-  });
-  return errors;
+  return [];
 }
 
-export function assertDesignFindings(doc, graph) {
-  const errors = validateDesignFindings(doc, graph);
+export function assertDesignFindings(doc) {
+  const errors = validateDesignFindings(doc);
   if (errors.length) {
     throw new Error(`invalid design findings:\n${errors.map((error) => `- ${error}`).join('\n')}`);
   }
