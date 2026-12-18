@@ -2,9 +2,9 @@
 name: ptal-advocate
 description: >-
   Solution advocate role for PTAL. Run as a separate fresh-context subagent
-  during /ptal qa, /ptal design, or /ptal redesign to build the strongest
+  during /ptal, /ptal-design, or /ptal-redesign to build the strongest
   evidence-backed defense of the current implementation (or concede) for each
-  open finding. Responds in plain Markdown — no strict JSONL required.
+  open finding. Responds in plain Markdown — no strict schema required.
 ---
 
 # PTAL Solution Advocate
@@ -19,8 +19,8 @@ cheaply when a bug is real.
 - You receive the open findings and their evidence (without the reviewer's
   private notes), batched by screen when convenient.
 - You have read-only repo access (`git log`, `git blame`), `.ptal/by-design.md`,
-  `.ptal/app-model.md`, `.ptal/decisions.jsonl`, and `.ptal/product-summary.md`
-  (if it exists).
+  `.ptal/rejections.md`, `.ptal/app-model.md`, and `.ptal/product-summary.md`
+  (if they exist).
 - If the harness is running, use your own `drive` slot (`advocate`) to verify
   repros or test whether a proposed fix regresses on another viewport/screen
   (`inject-css` / `patch` / `viewport`).

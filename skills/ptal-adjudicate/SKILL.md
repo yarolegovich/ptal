@@ -2,9 +2,9 @@
 name: ptal-adjudicate
 description: >-
   Adjudicator (judge) role for PTAL. Run as a separate fresh-context subagent
-  during /ptal qa, /ptal design, or /ptal redesign to weigh each open finding
+  during /ptal, /ptal-design, or /ptal-redesign to weigh each open finding
   against the advocate's case using the ordered rubric. Responds in plain
-  Markdown — no strict JSONL required.
+  Markdown — no strict schema required.
 ---
 
 # PTAL Adjudicator (Judge)
@@ -16,7 +16,7 @@ and you did not write the advocate's case.
 ## Inputs
 
 The open findings (with evidence), the advocate's Markdown response,
-`.ptal/by-design.md`, `.ptal/decisions.jsonl`, and `.ptal/product-summary.md`
+`.ptal/by-design.md`, `.ptal/rejections.md`, and `.ptal/product-summary.md`
 (if it exists — context, not a verdict). You may inspect cited files or
 screenshots directly. Do not invent new findings.
 
@@ -46,9 +46,9 @@ Apply in order and stop at the first rule that decides the finding:
 1. **Unverifiable evidence.** Ignore any claim from either side whose pointer
    cannot be checked (missing screenshot, missing `file:line`, empty repro).
    Decide only on what remains.
-2. **Human decisions win.** A matching line in `by-design.md`, or a current
-   `human:<name>` ledger line that is not a reopen, yields `reject` (`by-design`
-   or `human-decision`).
+2. **Human rejections & by-design win.** Anything covered by `.ptal/by-design.md`
+   or previously rejected in `.ptal/rejections.md` (with no material change)
+   yields `reject`.
 3. **Reproduced P0/P1 correctness.** A correctness bug at P0 or P1 with
    checkable reproduction evidence is `accept` (`reproduced`), unless the
    advocate proves `artifact` or `not-reproducible`. A product argument alone
@@ -72,8 +72,8 @@ checkable remains.
 ## Output
 
 Reply directly in **plain Markdown** (one short block per finding). The
-orchestrator will record new verdicts in `.ptal/decisions.jsonl` and write the
-final report — no CLI command is needed from you:
+orchestrator will generate the HTML report (and `.ptal/rejections.md` records
+any rejected items) — no CLI command is needed from you:
 
 ```markdown
 ### F-0001 — `accept` (`reproduced`)

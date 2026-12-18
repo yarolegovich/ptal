@@ -10,10 +10,9 @@ description: >-
 
 # PTAL Multi-User CUJ & Chaos UI Testing
 
-This skill is the **execute** phase of the [ptal](../ptal/SKILL.md) router
-(`/ptal qa`). It is not the entry point. Testers report evidence back to the
-orchestrator. They do not match the decision ledger, advocate for the current
-solution, adjudicate, or write `.ptal/decisions.jsonl`.
+This skill is the **execute** phase of [ptal](../ptal/SKILL.md) (`/ptal`).
+It is not the entry point. Testers report evidence back to the orchestrator in
+plain Markdown (or via `drive note`). They do not advocate or adjudicate.
 
 Run realistic, concurrent multi-user UI testing by launching parallel tester
 subagents, each driving its own isolated headless browser on its own localhost
@@ -115,18 +114,10 @@ For **every** subagent brief:
      only then opens the screen that should show the other user's change.
      The control server appends both to `<runDir>/scenario.log`. Do not ask
      the orchestrator to relay the signal.
-4. Record each finding with `drive note --json '<object>'` using the
-   [findings schema](../ptal/references/findings-schema.md). Do not write
-   free-prose notes. `drive note` appends one candidate to
-   `<runDir>/findings.jsonl` and rejects an invalid object without writing it.
-   Cover four lenses — **Correctness / Bugs** (`correctness`), **Network
-   Resilience** (`network`), **UX / Usability** (`ux`), and **Clarity & Copy**
-   (`clarity`). Each candidate includes `scenario`, `step`, `category`,
-   `severity` (`P0`, `P1`, or `P2`), `observed`, `expected`, `why_it_matters`,
-   `suggested_fix`, `risk`, `evidence` (`screenshots`, `netlog_ids`,
-   `log_refs`), and `fingerprint` (including `direction`). Leave `status` as
-   `candidate`. Do not set `decision_ref` or `advocate`. The slot's `drive`
-   script fills `slot`.
+4. Record findings in plain Markdown to return to the orchestrator (or log them
+   live with `drive note "<text>"` / `drive note --json '<object>'`). Cover four
+   lenses — correctness, network resilience, UX/usability, and clarity/copy —
+   and always cite screenshot paths, netlog ids, and log refs.
 
 Wait for all tester subagents to report evidence back to the orchestrator.
 The orchestrator records findings and continues with the parent phases.
@@ -191,14 +182,13 @@ npx ptal stop
 
 ### 6. Hand findings back to the orchestrator
 
-Do not write the final report from this sub-skill. Testers can return
-candidate findings in plain Markdown (or append them with `drive note --json`).
-Always include screenshot paths, sidecar audit warnings, `netlog` lines,
-`errors --all`, and backend log refs. The orchestrator then runs the screenshot
-verifier ([ptal-verify](../ptal-verify/SKILL.md)), merges the timeline
-(`npx ptal timeline --run-dir <runDir>`), triages against `.ptal/decisions.jsonl`,
-and dispatches [ptal-advocate](../ptal-advocate/SKILL.md) and
-[ptal-adjudicate](../ptal-adjudicate/SKILL.md).
+Testers return candidate findings in plain Markdown (or log them with
+`drive note`). Always include screenshot paths, sidecar audit warnings,
+`netlog` lines, `errors --all`, and backend log refs. The orchestrator then runs
+[ptal-verify](../ptal-verify/SKILL.md), optionally merges the timeline
+(`npx ptal timeline --run-dir <runDir>`), triages against `.ptal/by-design.md`
+and `.ptal/rejections.md`, and dispatches [ptal-advocate](../ptal-advocate/SKILL.md)
+and [ptal-adjudicate](../ptal-adjudicate/SKILL.md).
 
 Use [triage-rubric.md](./references/triage-rubric.md) and `.ptal/by-design.md`
 as the evidence checklist for what testers must attach. Filtering,

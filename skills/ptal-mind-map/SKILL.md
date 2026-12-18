@@ -1,17 +1,16 @@
 ---
 name: ptal-mind-map
 description: >-
-  On-demand product mind-map builder for `/ptal mind-map`. Generates or updates
-  .ptal/product-map.{json,md,html} and .ptal/product-summary.md from the app
-  model, navigation graph, and decision ledger. Never run automatically during
-  qa, design, or redesign passes.
+  On-demand product mind-map builder (`/ptal-mind-map`). Generates or updates
+  .ptal/product-map.{json,md,html} and .ptal/product-summary.md. Never run
+  automatically during /ptal, /ptal-design, or /ptal-redesign.
 ---
 
 # PTAL Product Mind Map
 
-Use this skill **only** when the user explicitly runs `/ptal mind-map` (or asks
+Use this skill **only** when the user explicitly runs `/ptal-mind-map` (or asks
 to build/refresh the product mind map). It does **not** run automatically during
-`/ptal qa`, `/ptal design`, `/ptal redesign`, or when decisions are appended.
+`/ptal`, `/ptal-design`, or `/ptal-redesign`.
 
 ## Outputs (under `.ptal/`)
 

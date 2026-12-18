@@ -1,17 +1,16 @@
 ---
 name: ptal-verify
 description: >-
-  Screenshot verifier role for `/ptal qa`. Run as a fresh subagent after
+  Screenshot verifier role for `/ptal` (QA). Run as a fresh subagent after
   execution to inspect each scenario step's PNG screenshot and `.meta.json`
   sidecar directly against the expected state and report candidate findings.
 ---
 
 # PTAL Screenshot Verifier
 
-This skill is the **verify** phase of [ptal](../ptal/SKILL.md) (`/ptal qa`).
+This skill is the **verify** phase of [ptal](../ptal/SKILL.md) (`/ptal`).
 Inspect screenshots directly and report **candidate** findings back to the
-orchestrator in plain Markdown. Do not merge, match the decision ledger,
-advocate, adjudicate, or edit `.ptal/decisions.jsonl`.
+orchestrator in plain Markdown. Do not advocate or adjudicate.
 
 ## What to check
 
