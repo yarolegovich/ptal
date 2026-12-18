@@ -31,23 +31,31 @@ See [references/rubric.md](./references/rubric.md) for the inspection lenses
 3. **Critique & capture before/after pairs.** Inspect every unique PNG in
    `design-review-shots/` and its `.meta.json` (`layoutAudit`, `viewport`,
    `route`). For each tactical finding:
-   - Apply the proposed CSS/DOM tweak live with `drive inject-css` or `drive patch`,
+   - Apply the proposed CSS/DOM tweak live with `drive inject-css` or `drive patch --css <file> --dom <file>`,
      then capture the after shot with `drive shot` on the same route & viewport.
+     `--dom` takes a JSON array of operations (`selector`, `text`, `attributes`, `style`, `hidden`), e.g.:
+     ```json
+     [{ "selector": "h1", "text": "Settings" }, { "selector": ".row", "style": { "opacity": "0.4" } }]
+     ```
    - Check neighboring viewports (e.g. `iphone-se`) for regressions.
+   - *(Note: if the user pasted a running URL, attach with `npx ptal start --url <url>` instead of requiring `ptal.config.mjs`.)*
 4. **Advocate & adjudicate.** Dispatch fresh-context
    [ptal-advocate](../ptal-advocate/SKILL.md) and
    [ptal-adjudicate](../ptal-adjudicate/SKILL.md) subagents in plain Markdown.
    Pure taste disputes with no harm evidence default to `defer-human`.
+   *(If chaining with `/ptal`, reuse a single combined Advocate + Judge pass so
+   overlapping findings aren't debated twice.)*
 5. **Generate & serve the side-by-side design preview.** Write
-   `<runDir>/design-review-shots/design-findings.json` (an array of findings or
-   `{ findings: [...] }` with `title`, `tier: "tactical"`, `dimension`, `proposal`,
-   `rationale`, `risk`, `before`, `after`, and optional `nodes`/`regressions` — no
-   strict ID enforcement) and optional `design-assessment.md`, then run:
+   `<runDir>/design-review-shots/design-findings.json` (see
+   [references/report-format.md](./references/report-format.md) — no strict ID
+   enforcement; `before`/`after`/`mockup` resolve relative to either `<runDir>`
+   or `design-review-shots/`) and optional `design-assessment.md`, then run:
    ```bash
    npx ptal report --design --run-dir <runDir> --title "<app> Design Review" --rejections .ptal/rejections.md
    ```
-   This writes a unique, non-overwriting HTML file under `/tmp/ptal-reports/`
-   (current vs. suggested side by side, optional compare slider, per-change
-   decision + comment box, and a top-bar **Copy feedback** button) and serves it
-   on `http://127.0.0.1:<port>/`. Stop the harness if running (`npx ptal stop`)
-   and share the clickable link and `/tmp/...` report path.
+   This writes a unique, non-overwriting HTML file under your OS temp directory
+   (`<tmpdir>/ptal-reports/`, i.e. `os.tmpdir()`) with light/dark mode, current
+   vs. suggested side-by-side, draggable compare slider, per-change decision +
+   comment box, and **Copy feedback** button, and serves it on
+   `http://127.0.0.1:<port>/`. Stop the harness if running (`npx ptal stop`) and
+   share the clickable link and saved HTML path.

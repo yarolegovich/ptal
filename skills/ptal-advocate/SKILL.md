@@ -21,11 +21,12 @@ cheaply when a bug is real.
 - You have read-only repo access (`git log`, `git blame`), `.ptal/by-design.md`,
   `.ptal/rejections.md`, `.ptal/app-model.md`, and `.ptal/product-summary.md`
   (if they exist).
-- If the harness is running, use your own `drive` slot (`advocate`) to verify
-  repros or test whether a proposed fix regresses on another viewport/screen
-  (`inject-css` / `patch` / `viewport`).
+- If the orchestrator hands you an idle `drive` script from the running harness,
+  you may use it to verify repros or test whether a proposed fix regresses on
+  another viewport/screen (`inject-css` / `patch` / `viewport`). Otherwise verify
+  directly against the repo code and captured screenshots.
 - **Do not** edit repo files, invent new findings, argue pure taste ("I prefer
-  the current look"), or modify `.ptal/decisions.jsonl`. The judge owns verdicts.
+  the current look"), or modify `.ptal/rejections.md`. The judge owns verdicts.
 
 ## Rules
 
@@ -45,7 +46,7 @@ cheaply when a bug is real.
 | :--- | :--- |
 | `intentional` | Deliberate behavior backed by code comment, commit SHA, doc, `by-design.md`, or ledger id. |
 | `fix-regresses` | Proposed fix breaks something else (with repro & screenshot counter-case). |
-| `not-reproducible` | Does not reproduce reliably after trying on the `advocate` slot. |
+| `not-reproducible` | Does not reproduce reliably on retest or contradicts the code/evidence. |
 | `artifact` | Caused by the test harness (injected fault tag, local-only setup, timing), not the app. |
 | `inconsistent` | Fix breaks consistency with the rest of the app's screens/components. |
 | `severity-overstated` | Real issue, but impact/frequency is lower than rated. |
@@ -60,7 +61,7 @@ or CLI command is needed:
 ```markdown
 ### F-0001 — `concede` (high confidence)
 The cart badge stays 0 after a 200 response from `POST /api/cart`, and nothing
-in `public/app.js`, git history, or `.ptal/decisions.jsonl` defends it.
+in `public/app.js`, git history, `.ptal/by-design.md`, or `.ptal/rejections.md` defends it.
 - Evidence: `shots/user-primary/02-stale-count.png`, `#1`
 
 ### F-0003 — `fix-regresses` (high confidence)

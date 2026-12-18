@@ -60,8 +60,9 @@ Before dispatching tester subagents, read the target repository's PTAL files
 From the target repo root:
 
 ```bash
-npx ptal doctor   # same preflight also runs at the beginning of start
-npx ptal start
+npx ptal start                      # preflight (doctor) runs automatically
+# Or attach to an already-running server without a config file:
+npx ptal start --url http://localhost:3000
 ```
 
 Optional overrides: `--viewport iphone-se|iphone-15|pixel-8|desktop-1440`,
@@ -185,8 +186,7 @@ npx ptal stop
 Testers return candidate findings in plain Markdown (or log them with
 `drive note`). Always include screenshot paths, sidecar audit warnings,
 `netlog` lines, `errors --all`, and backend log refs. The orchestrator then runs
-[ptal-verify](../ptal-verify/SKILL.md), optionally merges the timeline
-(`npx ptal timeline --run-dir <runDir>`), triages against `.ptal/by-design.md`
+[ptal-verify](../ptal-verify/SKILL.md), triages against `.ptal/by-design.md`
 and `.ptal/rejections.md`, and dispatches [ptal-advocate](../ptal-advocate/SKILL.md)
 and [ptal-adjudicate](../ptal-adjudicate/SKILL.md).
 

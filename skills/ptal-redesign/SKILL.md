@@ -45,8 +45,5 @@ See [rubric.md](../ptal-design/references/rubric.md) for the inspection lenses.
    ```bash
    npx ptal report --design --run-dir <runDir> --title "<app> Redesign" --rejections .ptal/rejections.md
    ```
-   This writes a unique, non-overwriting HTML file under `/tmp/ptal-reports/`
-   (rendering the current screen beside each suggested mockup, with per-change
-   decision + comment box and a top-bar **Copy feedback** button) and serves it
-   on `http://127.0.0.1:<port>/`. Stop the harness if running (`npx ptal stop`)
-   and share the clickable link, `/tmp/...` report path, and mockup paths.
+   This writes a unique, non-overwriting HTML file under your OS temp directory
+   (`<tmpdir>/ptal-reports/`, i.e. `os.tmpdir()`, rendering the current screen beside each suggested mockup, with per-change decision + comment box, light/dark mode, and **Copy feedback** button) and serves it on `http://127.0.0.1:<port>/`. Stop the harness if running (`npx ptal stop`) and share the clickable link, saved HTML path, and mockup paths.

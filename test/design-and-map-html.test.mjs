@@ -9,6 +9,7 @@ import vm from 'node:vm';
 
 import { renderReportHtml } from '../src/findings-report.mjs';
 
+import { curateScreenshots } from '../src/dedup.mjs';
 import {
   reviewImageHref,
   writeDesignReviewHtml,
@@ -100,6 +101,10 @@ test('design review HTML renders side-by-side preview, comments, copy button, an
     assert.match(html, /data-compare="side" aria-pressed="true"/);
     assert.match(html, /data-compare="slider" aria-pressed="false"/);
     assert.match(html, /id="copy-feedback"/);
+    assert.match(html, /id="theme-toggle"/);
+    assert.match(html, /class="slider-divider"/);
+    assert.match(html, /class="slider-knob"/);
+    assert.doesNotMatch(html, /id="graph"/);
     assert.match(html, /class="decision-select"/);
     assert.match(html, /class="change-comment"/);
     assert.match(html, /class="slider"/);
@@ -276,6 +281,31 @@ test('writeProductMap generates all four files cleanly on a minimal repo', () =>
     assert.ok(fs.existsSync(written.summaryPath));
     const again = writeProductMap(dir);
     assert.equal(again.changed, false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('curateScreenshots collapses repeated layout audit warnings in INDEX.md', () => {
+  const dir = tempDir('ptal-dedup-unit-');
+  try {
+    const shots = path.join(dir, 'shots', 'u');
+    const out = path.join(dir, 'design-review-shots');
+    fs.mkdirSync(shots, { recursive: true });
+    fs.writeFileSync(path.join(shots, '01-cal.png'), PNG);
+    fs.writeFileSync(path.join(shots, '01-cal.meta.json'), JSON.stringify({
+      route: '/calendar',
+      layoutAudit: Array.from({ length: 12 }, (_, i) => ({
+        severity: 'warn',
+        rule: 'small-tap-target',
+        message: `Day ${i + 1} is 36x43px`,
+      })),
+    }));
+    curateScreenshots({ inputDir: dir, outputDir: out });
+    const index = fs.readFileSync(path.join(out, 'INDEX.md'), 'utf8');
+    assert.match(index, /12× `small-tap-target`/);
+    assert.match(index, /\(\+11 more in sidecar\)/);
+    assert.doesNotMatch(index, /small-tap-target`, `small-tap-target`/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

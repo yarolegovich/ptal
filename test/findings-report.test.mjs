@@ -29,6 +29,10 @@ test('writeFindingsReport renders compact UI, 2-paragraph What/Why, Fix/Risks, d
     fs.writeFileSync(inputFile, JSON.stringify({
       title: 'SplitTab QA',
       note: 'Code-only pass; no screenshots.',
+      cujs: [
+        { id: 'add-expense', title: 'Add expense flow', slot: 'alice', status: 'issue', notes: 'Total stays stale' },
+        { id: 'view-balances', title: 'View balances', slot: 'bob', status: 'passed' },
+      ],
       items: [
         {
           id: 'DF-0001',
@@ -84,6 +88,11 @@ test('writeFindingsReport renders compact UI, 2-paragraph What/Why, Fix/Risks, d
     assert.match(html, /<option value="file issue">file issue<\/option>/);
     assert.match(html, /<option value="reject">reject<\/option>/);
     assert.match(html, /Copy decisions/);
+    assert.match(html, /id="theme-toggle"/);
+    assert.match(html, /id="cuj-panel"/);
+    assert.match(html, /Add expense flow/);
+    assert.match(html, /View balances/);
+    assert.match(html, /class="cuj-check"/);
     assert.match(html, /Decision &amp; Comment/);
     assert.match(html, /class="item-comment"/);
     assert.match(html, /Keep optimistic row order matching server\./);

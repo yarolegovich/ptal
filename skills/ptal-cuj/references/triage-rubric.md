@@ -42,11 +42,9 @@ have run, synthesize raw session notes into one actionable report.
 
 ## 3. Filtering Gate (Must Pass Before Inclusion)
 
-Drop a raw observation if ANY of these apply. During triage, the orchestrator records
-the drop in `filtered.jsonl` and as a ledger `reject` with `decided_by: filter`.
-The reason codes are `by-design`, `graceful-fault`, `nitpick`, `edge-case`, and
-`no-evidence`. Thresholds (`minEvidence`, `nitpickMaxSeverity`,
-`edgeCaseMaxSeverity`) live in `ptal.config.mjs`.
+Drop a raw observation if ANY of these apply (use the reason labels `by-design`,
+`graceful-fault`, `nitpick`, `edge-case`, or `no-evidence` in your triage notes;
+no separate JSONL file is required):
 
 - `by-design` — matches an intentional behavior or a local/headless limitation in `.ptal/by-design.md`
 - `graceful-fault` — a fault-injected slot showed a handled error response
