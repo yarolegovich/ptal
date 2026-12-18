@@ -79,23 +79,33 @@ function encodeRelative(fromDir, abs) {
  * Resolve a safe local asset path inside `runDir` or `htmlDir`.
  * Returns `{ abs, href, kind: 'image' | 'html', srcdoc }` or `null`.
  */
-function resolveAsset(file, { runDir, htmlDir, served = false, inlineOutsideRun = false } = {}) {
+function resolveAsset(file, { runDir, htmlDir, extraDirs = [], served = false, inlineOutsideRun = false } = {}) {
   if (!runDir || !htmlDir || file == null) return null;
   const trimmed = String(file).trim();
   if (!trimmed) return null;
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith('//')) return null;
   if (trimmed.includes('\\') || trimmed.includes('\0')) return null;
 
-  const candidates = [path.resolve(runDir, trimmed)];
-  if (!path.isAbsolute(trimmed)) candidates.push(path.resolve(htmlDir, trimmed));
-  let chosen = null;
-  for (const abs of candidates) {
-    if (isInside(runDir, abs) || isInside(htmlDir, abs)) {
-      chosen = abs;
-      break;
+  const allowedRoots = [runDir, ...extraDirs, htmlDir]
+    .filter((d) => typeof d === 'string' && d.trim())
+    .map((d) => path.resolve(d));
+  const candidates = [];
+  const seen = new Set();
+  const addCandidate = (abs) => {
+    const resolved = path.resolve(abs);
+    if (seen.has(resolved)) return;
+    if (allowedRoots.some((root) => isInside(root, resolved))) {
+      seen.add(resolved);
+      candidates.push(resolved);
     }
+  };
+  if (path.isAbsolute(trimmed)) {
+    addCandidate(trimmed);
+  } else {
+    for (const root of allowedRoots) addCandidate(path.resolve(root, trimmed));
   }
-  if (!chosen) return null;
+  if (!candidates.length) return null;
+  const chosen = candidates.find((abs) => fs.existsSync(abs) && fs.statSync(abs).isFile()) || candidates[0];
 
   const ext = path.extname(trimmed.split('?')[0].split('#')[0]).toLowerCase();
   const kind = HTML_RE.test(ext) ? 'html' : 'image';
@@ -298,12 +308,14 @@ function latestLedger(finding, candidate, ledger, graph) {
   return latestBy(ledger, (entry) => entry?.id === ref && VERDICTS.includes(entry.verdict));
 }
 
-function advocateCase(candidate, ledgerEntry) {
+function advocateCase(candidate, ledgerEntry, finding = null) {
   const fromCandidate = candidate?.advocate;
-  const position = textOrNull(fromCandidate?.position) || textOrNull(ledgerEntry?.advocate_position);
-  const argument = textOrNull(fromCandidate?.argument) || textOrNull(ledgerEntry?.rationale);
+  const fromFinding = finding?.advocate && typeof finding.advocate === 'object' ? finding.advocate : null;
+  const position = textOrNull(fromCandidate?.position) || textOrNull(fromFinding?.position) || textOrNull(ledgerEntry?.advocate_position);
+  const argument = textOrNull(fromCandidate?.argument) || textOrNull(fromFinding?.argument) || textOrNull(ledgerEntry?.rationale);
   const evidence = [];
   if (Array.isArray(fromCandidate?.evidence)) evidence.push(...fromCandidate.evidence);
+  if (Array.isArray(fromFinding?.evidence)) evidence.push(...fromFinding.evidence);
   if (Array.isArray(ledgerEntry?.evidence)) evidence.push(...ledgerEntry.evidence);
   return { position, argument, evidence };
 }
@@ -317,8 +329,11 @@ function counterFiles(finding, advocate) {
   const files = [];
   const seen = new Set();
   const push = (file) => {
-    if (typeof file !== 'string') return;
-    const trimmed = file.trim();
+    const raw = typeof file === 'string'
+      ? file
+      : (file && typeof file === 'object' ? (file.screenshot || file.file || file.path || file.src || '') : '');
+    if (typeof raw !== 'string') return;
+    const trimmed = raw.trim();
     if (!trimmed || primary.has(trimmed) || seen.has(trimmed)) return;
     seen.add(trimmed);
     files.push(trimmed);
@@ -540,6 +555,7 @@ export function buildDesignReviewModel({
   ledger = [],
   runDir,
   htmlDir,
+  assetDirs = [],
   title = '',
   reportId = crypto.randomBytes(6).toString('hex'),
   rejectionsPath = '.ptal/rejections.md',
@@ -549,7 +565,8 @@ export function buildDesignReviewModel({
   if (!runDir || !htmlDir) throw new Error('design review html requires a run directory');
   assertDesignFindings(doc, graph);
   const safeGraph = graph && typeof graph === 'object' ? graph : { nodes: [], edges: [] };
-  const scope = { runDir, htmlDir, served, inlineOutsideRun };
+  const extraDirs = [safeGraph.outputDir, ...assetDirs].filter(Boolean);
+  const scope = { runDir, htmlDir, extraDirs, served, inlineOutsideRun };
   const findings = Array.isArray(doc) ? doc : (Array.isArray(doc?.findings) ? doc.findings : []);
   const assigned = assignCandidates(findings, Array.isArray(candidates) ? candidates : [], safeGraph);
   const nodes = Array.isArray(safeGraph.nodes) ? safeGraph.nodes : [];
@@ -560,13 +577,17 @@ export function buildDesignReviewModel({
   const items = findings.map((finding, index) => {
     const candidate = assigned.get(index) || null;
     const ledgerEntry = latestLedger(finding, candidate, Array.isArray(ledger) ? ledger : [], safeGraph);
-    const advocate = advocateCase(candidate, ledgerEntry);
+    const advocate = advocateCase(candidate, ledgerEntry, finding);
     const reopened = ledgerEntry?.action === 'reopen';
     let verdict = !reopened && ledgerEntry ? ledgerEntry.verdict : null;
     let verdictSource = verdict ? 'ledger' : null;
+    const inlineVerdict = textOrNull(finding.judge?.verdict);
     if (reopened) {
       verdict = 'undecided';
       verdictSource = 'reopened';
+    } else if (!verdict && inlineVerdict && VERDICTS.includes(inlineVerdict)) {
+      verdict = inlineVerdict;
+      verdictSource = 'judge';
     } else if (!verdict && VERDICTS.includes(finding.defaultVerdict)) {
       verdict = finding.defaultVerdict;
       verdictSource = 'default';
@@ -615,6 +636,7 @@ export function buildDesignReviewModel({
       decisionId: textOrNull(ledgerEntry?.id),
       decidedBy: textOrNull(ledgerEntry?.decided_by),
       reopened,
+      route: textOrNull(finding.route),
       nodes: [...linked],
       edges: Array.isArray(finding.edges) ? [...finding.edges] : [],
       beforeHref: beforeAsset?.href || null,
@@ -839,6 +861,9 @@ function verdictNote(item) {
     const id = item.decisionId || 'ledger';
     return `<p class="verdict-note">Ledger ${escapeHtml(id)}${escapeHtml(who)}</p>`;
   }
+  if (item.verdictSource === 'judge') {
+    return `<p class="verdict-note">Judge: ${escapeHtml(item.verdict)}</p>`;
+  }
   if (item.verdictSource === 'default') {
     return '<p class="verdict-note">Taste-only default. The ledger has no line yet.</p>';
   }
@@ -850,7 +875,9 @@ function findingArticle(item, index = 0) {
   const compare = item.tier === 'radical' ? radicalCompare(item) : tacticalCompare(item);
   const dimension = item.dimension === 'unset' ? '' : pill('dimension', item.dimension);
   const direction = item.direction ? pill('direction', item.direction) : '';
-  const screenMeta = item.nodes.length ? ` · ${item.nodes.join(', ')}` : '';
+  const screenMeta = item.nodes.length
+    ? ` · ${item.nodes.join(', ')}`
+    : (item.route ? ` · ${item.route}` : '');
   const callouts = [];
   if (item.proposal) {
     callouts.push(`<div class="callout"><span class="callout-num">1</span><div><b>Proposed change</b><p class="proposal">${inlineMarkdown(item.proposal)}</p></div></div>`);
@@ -2082,6 +2109,7 @@ export function writeDesignReviewHtml({
     ledger: ledgerPath ? readJsonl(ledgerPath) : [],
     runDir,
     htmlDir,
+    assetDirs: [path.dirname(findingsFile), resolvedOutDir],
     title,
     rejectionsPath,
     served,

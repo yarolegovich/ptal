@@ -129,6 +129,45 @@ test('design review HTML renders side-by-side preview, comments, copy button, an
   }
 });
 
+test('design review HTML resolves assets relative to findings dir, object regressions, and inline judge/advocate', () => {
+  const runDir = tempDir('ptal-dr-inline-');
+  const outFile = path.join(os.tmpdir(), `ptal-dr-inline-out-${Date.now()}.html`);
+  try {
+    const shotsDir = path.join(runDir, 'design-review-shots');
+    fs.mkdirSync(shotsDir, { recursive: true });
+    fs.writeFileSync(path.join(shotsDir, 'b.png'), PNG);
+    fs.writeFileSync(path.join(shotsDir, 'a.png'), PNG);
+    fs.writeFileSync(path.join(shotsDir, 'se.png'), PNG);
+    fs.writeFileSync(path.join(shotsDir, 'design-findings.json'), JSON.stringify([
+      {
+        id: 'DF-1',
+        title: 'Fix button',
+        route: '/dashboard',
+        before: 'b.png',
+        after: 'a.png',
+        regressions: [{ viewport: 'iphone-se', screenshot: 'se.png', note: 'wraps' }],
+        advocate: { position: 'fix-regresses', argument: 'Wraps on 375px.' },
+        judge: { verdict: 'accept-modified', rationale: 'Use hitSlop.' },
+      },
+    ]));
+    const written = writeDesignReviewHtml({
+      runDir,
+      outputDir: shotsDir,
+      outPath: outFile,
+      inlineOutsideRun: true,
+    });
+    assert.equal(written.model.counts.counterCases, 1);
+    assert.equal((written.html.match(/src="data:image\/png;base64,/g) || []).length, 3);
+    assert.match(written.html, /data-verdict="accept-modified"/);
+    assert.match(written.html, /Wraps on 375px\./);
+    assert.match(written.html, /\/dashboard/);
+    assertValidInlineScripts(written.html, 'design-review-inline');
+  } finally {
+    fs.rmSync(runDir, { recursive: true, force: true });
+    fs.rmSync(outFile, { force: true });
+  }
+});
+
 test('reviewImageHref drops remote URLs and parent traversal', () => {
   const runDir = tempDir('ptal-dr-href-');
   const htmlDir = path.join(runDir, 'design-review-shots');
