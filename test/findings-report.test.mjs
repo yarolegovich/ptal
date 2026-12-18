@@ -36,8 +36,13 @@ test('writeFindingsReport renders compact UI, 2-paragraph What/Why, Fix/Risks, d
           title: 'Total stays stale after add',
           what: 'Adding an expense appends the row but leaves the summary card unchanged.',
           why: 'Users see conflicting totals and may submit twice.',
-          fix: 'Use result.summary returned by POST /api/expenses.',
+          fix: ['Use `result.summary` returned by `POST /api/expenses`.', 'Refetch on tab focus.'],
           risks: 'Verify ordering matches the server response.',
+          steps: [
+            { label: 'normal add', steps: ['Submit form in `src/App.jsx:60`.', 'Summary stays stale.'] },
+            { label: 'tab switch', steps: ['Return to Expenses (`src/App.jsx:53`).', 'Still stale.'] },
+          ],
+          caveat: 'Full reload recovers the total.',
           decision: 'fix',
           comment: 'Keep optimistic row order matching server.',
           evidence: ['src/App.jsx:58'],
@@ -68,7 +73,12 @@ test('writeFindingsReport renders compact UI, 2-paragraph What/Why, Fix/Risks, d
     assert.match(html, /Fix &amp; Risks/);
     assert.match(html, /class="p-what"/);
     assert.match(html, /class="p-why"/);
-    assert.match(html, /class="p-fix"/);
+    assert.match(html, /class="fix-list"/);
+    assert.match(html, /<code>result\.summary<\/code>/);
+    assert.match(html, /Steps \(normal add\)/);
+    assert.match(html, /Steps \(tab switch\)/);
+    assert.match(html, /<code>src\/App\.jsx:60<\/code>/);
+    assert.match(html, /Full reload recovers the total\./);
     assert.match(html, /class="p-risks"/);
     assert.match(html, /<option value="fix" selected>fix<\/option>/);
     assert.match(html, /<option value="file issue">file issue<\/option>/);

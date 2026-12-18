@@ -67,6 +67,11 @@ test('design review HTML renders side-by-side preview, comments, copy button, an
         proposal: 'Make Pay 44x44px.',
         rationale: 'Too small on touch screens.',
         risk: 'May wrap on 320px.',
+        steps: [
+          'Open `/cart` on `390x844`.',
+          'Tap near the top edge of `PayButton` (`src/Cart.jsx:42`).',
+        ],
+        caveat: 'Desktop pointer clicks are unaffected.',
         before: 'shots/before.png',
         after: 'shots/after.png',
       },
@@ -99,6 +104,9 @@ test('design review HTML renders side-by-side preview, comments, copy button, an
     assert.match(html, /class="change-comment"/);
     assert.match(html, /class="slider"/);
     assert.match(html, /class="mockup-frame"/);
+    assert.match(html, /class="trace-details"/);
+    assert.match(html, /<code>src\/Cart\.jsx:42<\/code>/);
+    assert.match(html, /Desktop pointer clicks are unaffected\./);
     assert.match(html, /Taste-only default/);
     assert.match(html, /Clean layout\./);
     assert.doesNotMatch(html, /<img src=x onerror=alert\(1\)>/);

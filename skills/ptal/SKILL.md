@@ -58,14 +58,17 @@ capturing, and rendering/serving the final HTML report.
 9. **Generate & serve the HTML report.**
    - Write the final findings as a JSON array to `<runDir>/report-input.json`
      (see [references/report-format.md](./references/report-format.md) — no
-     strict validation; pick any clear fields you have, focusing on `severity`,
-     `title`, `what`, `why`, `fix`, `risks`, `evidence`, `advocate`, `judge`).
+     strict validation; use symptom-first `title`s, 3–6 chronological causal
+     `steps` with inline `` `file:line` `` citations for the drilldown, optional
+     `caveat`, `severity`, `what`, `why`, concise `fix` + `risks`, `evidence`,
+     `advocate`, `judge`).
    - Run `npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> QA" --rejections .ptal/rejections.md`
      (in the background if needed so the server stays up).
    - It writes a **new, non-overwriting** HTML file under `/tmp/ptal-reports/`
      and serves it on a random `127.0.0.1:<port>` URL.
    - Stop the QA harness (`npx ptal stop`) and give the user the clickable
      `http://127.0.0.1:<port>/` link (and `/tmp/...` file path). Note that they
-     can flip each finding's decision (`fix` / `file issue` / `reject`), use
-     **Copy decisions** in the top bar to paste back, and `reject` entries are
-     saved to `.ptal/rejections.md`.
+     can expand any row for the causal trace and evidence, flip each finding's
+     decision (`fix` / `file issue` / `reject`), add optional comments, and use
+     **Copy decisions** in the top bar to paste back (`reject` entries are saved
+     to `.ptal/rejections.md`).

@@ -9,18 +9,31 @@ simply omitted, and extra fields are harmless.
 | Field | Shown as | Notes |
 | :--- | :--- | :--- |
 | `severity` | Severity pill | e.g. `P0`, `P1`, `P2` (or `high`, `med`, `low`) |
-| `title` | Title column | Short, scannable headline |
-| `what` *(or `observed`)* | **What & Why** (paragraph 1) | What happened / what was seen |
+| `title` | Title column | Symptom-first headline naming *what breaks and when* |
+| `what` *(or `observed`)* | **What & Why** (paragraph 1) | What happened / what was seen (backticks render as inline code) |
 | `why` *(or `why_it_matters`)* | **What & Why** (paragraph 2) | Why it matters to the user |
-| `fix` *(or `suggested_fix`)* | **Fix & Risks** (paragraph 1) | Concrete proposed change |
+| `fix` *(or `suggested_fix`)* | **Fix & Risks** (paragraph 1) | Concrete proposed change: 1–2 sentences, or an array of 2–4 short bullets |
 | `risks` *(or `risk`)* | **Fix & Risks** (paragraph 2) | Optional trade-offs or regressions to watch for |
+| `steps` *(or `traces`, `repro`)* | Expandable drilldown (top) | 3–6 short, chronological causal steps with inline `` `file:line` `` citations — either `string[]` or `[{ label, steps }]` when one root cause has two distinct failure modes |
+| `caveat` | Expandable drilldown | Optional single brief parenthetical note after `steps` for secondary caveats |
 | `decision` | Initial Decision dropdown | `""` (undecided), `"fix"`, `"file issue"`, or `"reject"` |
 | `comment` | Optional comment field | Pre-fills the always-visible per-issue comment box (also editable in the UI) |
 | `id` | Optional subtle tag | Any label (`1`, `DF-0001`, `cart-bug`, etc.) |
 | `evidence` | Expandable details | Array of strings (`file:line`, `shots/a.png`, `#1`, `proposals/x.html`) or `{ screenshots, log_refs, netlog_ids }` |
-| `repro` | Expandable details | Optional array of repro steps or single string |
 | `advocate` | Expandable details | Optional plain-text summary (or `{ position, argument }`) |
 | `judge` | Expandable details | Optional plain-text summary (or `{ verdict, rationale }`) |
+
+## Writing the drilldown explanation
+
+Follow these rules so a reviewer can verify each finding in seconds:
+
+- **Symptom-first title:** Name what breaks and when (e.g., ``Total stays stale after adding an expense``). Order findings from highest to lowest impact and drop low-impact nitpicks.
+- **Numbered causal trace (`steps`):** Walk the execution path in 3–6 short, chronological steps from trigger to observable failure, citing `` `path/to/file:line` `` inline at the exact step where each behavior happens.
+- **Multiple failure modes:** If one root cause produces two distinct failures, pass `steps: [{ "label": "scenario A", "steps": [...] }, { "label": "scenario B", "steps": [...] }]`.
+- **Brief caveat (`caveat`):** Keep secondary caveats to a single short line rendered in parentheses after the steps.
+- **Trivial non-behavioral issues:** Skip `steps` for 1-line doc/copy mismatches; 1–2 direct sentences in `what` are enough.
+- **Concrete fix (`fix`):** 1–2 sentences or 2–4 short bullets naming the exact change. When multiple findings share a fix, note the shared fix clearly.
+- **Verify every citation:** Confirm every cited `file:line`, symbol, and behavior before writing.
 
 ## Example
 
@@ -36,6 +49,12 @@ simply omitted, and extra fields are harmless.
       "why": "Users see conflicting numbers on the same screen and may re-submit the expense twice.",
       "fix": "Replace local state with `result.summary` returned by `POST /api/expenses`.",
       "risks": "Minor: ensure `result.summary` always includes the newly created item in order.",
+      "steps": [
+        "User submits the form in `ExpensesTab.jsx:160`, triggering `handleAddExpense` (`src/App.jsx:60`).",
+        "`POST /api/expenses` (`server.mjs:187`) returns `{ expense, summary }`, but `src/App.jsx:64` appends only `result.expense` and discards `result.summary`.",
+        "Switching back to Expenses does not refetch (`src/App.jsx:53-58`), so the hero card keeps showing the pre-add total."
+      ],
+      "caveat": "Reloading the page refreshes `/api/state` and shows the right total.",
       "evidence": ["src/App.jsx:58", "shots/alice/02-after-add.png"]
     }
   ]
