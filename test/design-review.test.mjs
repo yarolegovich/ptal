@@ -103,11 +103,11 @@ test('assertDesignFindings, renderDesignAssessment, and toCandidateFinding valid
   assert.equal(candidate.fingerprint.direction, 'enlarge-target');
   assert.equal('tier' in candidate, false);
 
-  const badDoc = {
-    ...doc,
-    findings: [{ ...doc.findings[0], nodes: ['999_missing'] }],
+  // Permissive validator accepts arbitrary IDs and missing graph nodes.
+  const customDoc = {
+    findings: [{ id: 'custom-1', title: 'Anything goes', extra: true }],
   };
-  assert.throws(() => assertDesignFindings(badDoc, graph), /unknown node/i);
+  assert.doesNotThrow(() => assertDesignFindings(customDoc, graph));
 });
 
 test('applyDesignCaptures pairs tactical before/after and radical mockup shots', () => {

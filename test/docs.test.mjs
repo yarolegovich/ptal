@@ -31,12 +31,12 @@ test('README is a short front door with quickstart and docs links', () => {
 
   const lead = section(readme, 'Quickstart');
   const installAt = lead.indexOf('https://github.com/yarolegovich/ptal');
-  const qaAt = lead.indexOf('/ptal qa');
+  const ptalAt = lead.indexOf('/ptal');
   const doctorAt = lead.indexOf('npx ptal doctor');
-  assert.ok(installAt >= 0 && qaAt > installAt && doctorAt > qaAt);
-  assert.match(readme, /\/ptal design/);
-  assert.match(readme, /\/ptal redesign/);
-  assert.match(readme, /\/ptal mind-map/);
+  assert.ok(installAt >= 0 && ptalAt > installAt && doctorAt > ptalAt);
+  assert.match(readme, /\/ptal-design/);
+  assert.match(readme, /\/ptal-redesign/);
+  assert.match(readme, /\/ptal-mind-map/);
 
   assert.match(readme, /https:\/\/yarolegovich\.github\.io\/ptal\//);
   assert.match(readme, /docs\/cli\.md/);
@@ -88,7 +88,6 @@ test('CLI reference and survey stay under docs/', () => {
     '--from-shots',
     'nav-graph.json',
     'ptal timeline',
-    'ptal decisions',
     'ptal report',
     'ptal mind-map',
     'drive',

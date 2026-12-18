@@ -73,17 +73,17 @@ test('skills install copies every bundled skill and can target one directory', (
     );
 
     for (const target of ALLOWED_SKILL_TARGETS) {
-      for (const name of ['ptal', 'ptal-cuj', 'ptal-design-review', 'ptal-verify']) {
+      for (const name of ['ptal', 'ptal-cuj', 'ptal-design', 'ptal-redesign', 'ptal-mind-map', 'ptal-advocate', 'ptal-adjudicate', 'ptal-verify']) {
         const dest = path.join(project, target, name, 'SKILL.md');
         const src = path.join(repoRoot, 'skills', name, 'SKILL.md');
         assert.equal(fs.readFileSync(dest, 'utf8'), fs.readFileSync(src, 'utf8'));
       }
     }
 
-    const contract = path.join(project, '.claude/skills/ptal/references/artifact-contract.md');
+    const reportRef = path.join(project, '.claude/skills/ptal/references/report-format.md');
     assert.equal(
-      fs.readFileSync(contract, 'utf8'),
-      fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/artifact-contract.md'), 'utf8'),
+      fs.readFileSync(reportRef, 'utf8'),
+      fs.readFileSync(path.join(repoRoot, 'skills/ptal/references/report-format.md'), 'utf8'),
     );
     const rubric = path.join(project, '.claude/skills/ptal-cuj/references/triage-rubric.md');
     assert.equal(
@@ -107,21 +107,23 @@ test('CLI skills install defaults to both targets and honors --target and --dir'
   try {
     const both = runCli(['skills', 'install', '--dir', project], repoRoot);
     assert.equal(both.status, 0, both.stderr);
-    assert.match(both.stdout, /installed 7 skills into \.claude\/skills/);
+    assert.match(both.stdout, /installed 8 skills into \.claude\/skills/);
     assert.match(both.stdout, /\.claude\/skills\/ptal$/m);
     assert.match(both.stdout, /\.claude\/skills\/ptal-cuj/);
+    assert.match(both.stdout, /\.claude\/skills\/ptal-design/);
+    assert.match(both.stdout, /\.claude\/skills\/ptal-redesign/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-advocate/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-adjudicate/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-mind-map/);
-    assert.match(both.stdout, /installed 7 skills into \.agents\/skills/);
+    assert.match(both.stdout, /installed 8 skills into \.agents\/skills/);
     assert.match(both.stdout, /\.agents\/skills\/ptal-verify/);
-    assert.match(both.stdout, /\.agents\/skills\/ptal-design-review/);
+    assert.match(both.stdout, /\.agents\/skills\/ptal-design/);
 
     const only = tempProject();
     try {
       const claude = runCli(['skills', 'install', '--dir', only, '--target', '.claude/skills'], repoRoot);
       assert.equal(claude.status, 0, claude.stderr);
-      assert.equal(fs.existsSync(path.join(only, '.claude/skills/ptal-design-review/SKILL.md')), true);
+      assert.equal(fs.existsSync(path.join(only, '.claude/skills/ptal-design/SKILL.md')), true);
       assert.equal(fs.existsSync(path.join(only, '.agents/skills')), false);
 
       const agents = runCli(
@@ -176,7 +178,7 @@ test('Claude Code plugin manifest bundles the packaged skills', () => {
   const skills = listBundledSkills(path.join(repoRoot, 'skills'));
   assert.deepEqual(
     skills.map((skill) => skill.name),
-    ['ptal', 'ptal-adjudicate', 'ptal-advocate', 'ptal-cuj', 'ptal-design-review', 'ptal-mind-map', 'ptal-verify'],
+    ['ptal', 'ptal-adjudicate', 'ptal-advocate', 'ptal-cuj', 'ptal-design', 'ptal-mind-map', 'ptal-redesign', 'ptal-verify'],
   );
   for (const skill of skills) {
     assert.equal(fs.existsSync(path.join(skill.path, 'SKILL.md')), true);
@@ -206,16 +208,18 @@ test('package metadata installs the CLI, library, skills, and plugin manifest', 
     'src/skills.mjs',
     'src/harness.mjs',
     'skills/ptal/SKILL.md',
-    'skills/ptal/references/artifact-contract.md',
+    'skills/ptal/references/report-format.md',
     'src/constants.mjs',
     'src/findings.mjs',
+    'src/rejections.mjs',
     'skills/ptal-advocate/SKILL.md',
     'skills/ptal-adjudicate/SKILL.md',
     'src/crawl.mjs',
-    'skills/ptal/references/findings-schema.md',
     'skills/ptal-cuj/SKILL.md',
     'skills/ptal-cuj/references/triage-rubric.md',
-    'skills/ptal-design-review/SKILL.md',
+    'skills/ptal-design/SKILL.md',
+    'skills/ptal-design/references/rubric.md',
+    'skills/ptal-redesign/SKILL.md',
     'skills/ptal-mind-map/SKILL.md',
     'skills/ptal-verify/SKILL.md',
     '.claude-plugin/plugin.json',
