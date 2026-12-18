@@ -47,6 +47,40 @@ function escapeHtml(value) {
     .replace(/'/g, '&#39;');
 }
 
+function inlineCode(value) {
+  return String(value ?? '').split(/(`[^`]+`)/g).map((part) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return `<code>${escapeHtml(part.slice(1, -1))}</code>`;
+    }
+    return escapeHtml(part);
+  }).join('');
+}
+
+function normalizeTraces(raw) {
+  const source = raw.traces ?? raw.steps ?? null;
+  if (Array.isArray(source) && source.length) {
+    if (typeof source[0] === 'string') {
+      const steps = source.map((s) => String(s ?? '').trim()).filter(Boolean);
+      return steps.length ? [{ label: '', steps }] : [];
+    }
+    const groups = [];
+    for (const entry of source) {
+      if (!entry || typeof entry !== 'object') continue;
+      const steps = Array.isArray(entry.steps)
+        ? entry.steps.map((s) => String(s ?? '').trim()).filter(Boolean)
+        : [];
+      if (steps.length) groups.push({ label: firstText(entry.label, entry.scenario, entry.title), steps });
+    }
+    if (groups.length) return groups;
+  }
+  const repro = Array.isArray(raw.repro)
+    ? raw.repro.map((s) => String(s ?? '').trim()).filter(Boolean)
+    : typeof raw.repro === 'string' && raw.repro.trim()
+      ? [raw.repro.trim()]
+      : [];
+  return repro.length ? [{ label: '', steps: repro }] : [];
+}
+
 function safeJson(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c');
 }
@@ -117,14 +151,15 @@ function normalizeItem(raw, index, runDir) {
   );
   const what = firstText(raw.what, raw.observed, raw.description, raw.note);
   const why = firstText(raw.why, raw.why_it_matters, raw.impact);
-  const fix = firstText(raw.fix, raw.suggested_fix, raw.proposal, raw.recommendation);
+  const rawFix = raw.fix ?? raw.suggested_fix ?? raw.proposal ?? raw.recommendation;
+  const fixBullets = Array.isArray(rawFix)
+    ? rawFix.map((s) => String(s ?? '').trim()).filter(Boolean)
+    : [];
+  const fix = fixBullets.length ? fixBullets.join('; ') : firstText(rawFix);
   const risks = firstText(raw.risks, raw.risk, raw.tradeoffs);
   const decision = mapInitialDecision(firstText(raw.decision, raw.verdict, raw.status));
-  const repro = Array.isArray(raw.repro)
-    ? raw.repro.map(String).filter(Boolean)
-    : typeof raw.repro === 'string' && raw.repro.trim()
-      ? [raw.repro.trim()]
-      : [];
+  const traces = normalizeTraces(raw);
+  const caveat = firstText(raw.caveat, raw.note_after_steps);
 
   const evidenceRefs = collectEvidence(raw.evidence);
   for (const extra of [raw.before, raw.after, raw.mockup]) {
@@ -173,11 +208,14 @@ function normalizeItem(raw, index, runDir) {
     what,
     why,
     fix,
+    fixBullets,
     risks,
     decision,
     comment: firstText(raw.comment, raw.rejection_reason, raw.reason && decision === 'reject' ? raw.reason : ''),
     reason: firstText(raw.rejection_reason, raw.reason && decision === 'reject' ? raw.reason : ''),
-    repro,
+    traces,
+    caveat,
+    repro: traces.length === 1 && !traces[0].label ? traces[0].steps : [],
     screenshots,
     refs,
     advocate,
@@ -278,20 +316,27 @@ export function renderReportHtml({
   const rowsHtml = items.length === 0
     ? `<tr><td colspan="5" class="empty">No findings in this report.</td></tr>`
     : items.map((item) => {
+        const itemTraces = Array.isArray(item.traces) && item.traces.length
+          ? item.traces
+          : (Array.isArray(item.repro) && item.repro.length ? [{ label: '', steps: item.repro }] : []);
         const hasDetails = Boolean(
-          item.screenshots.length || item.refs.length || item.repro.length || item.advocate || item.judge,
+          itemTraces.length || item.caveat || item.screenshots.length || item.refs.length || item.advocate || item.judge,
         );
         const detailBlocks = [];
+        for (const trace of itemTraces) {
+          const heading = trace.label ? `Steps (${trace.label})` : 'Steps';
+          detailBlocks.push(
+            `<div class="detail-group"><div class="detail-label">${escapeHtml(heading)}</div><ol class="repro">${trace.steps.map((step) => `<li>${inlineCode(step)}</li>`).join('')}</ol></div>`,
+          );
+        }
+        if (item.caveat) {
+          detailBlocks.push(`<p class="trace-caveat">(${inlineCode(item.caveat)})</p>`);
+        }
         if (item.screenshots.length) {
           detailBlocks.push(
             `<div class="detail-group"><div class="detail-label">Screenshots</div><div class="shots">${item.screenshots
               .map((s) => `<button type="button" class="shot-btn" data-shot-src="${escapeHtml(s.src)}" data-shot-label="${escapeHtml(s.label)}"><img src="${escapeHtml(s.src)}" alt="${escapeHtml(s.label)}" /><span>${escapeHtml(s.label)}</span></button>`)
               .join('')}</div></div>`,
-          );
-        }
-        if (item.repro.length) {
-          detailBlocks.push(
-            `<div class="detail-group"><div class="detail-label">Repro</div><ol class="repro">${item.repro.map((step) => `<li>${escapeHtml(step)}</li>`).join('')}</ol></div>`,
           );
         }
         if (item.refs.length) {
@@ -301,23 +346,26 @@ export function renderReportHtml({
         }
         if (item.advocate) {
           detailBlocks.push(
-            `<div class="detail-group"><div class="detail-label">Advocate</div><p class="role-note">${escapeHtml(item.advocate)}</p></div>`,
+            `<div class="detail-group"><div class="detail-label">Advocate</div><p class="role-note">${inlineCode(item.advocate)}</p></div>`,
           );
         }
         if (item.judge) {
           detailBlocks.push(
-            `<div class="detail-group"><div class="detail-label">Judge</div><p class="role-note">${escapeHtml(item.judge)}</p></div>`,
+            `<div class="detail-group"><div class="detail-label">Judge</div><p class="role-note">${inlineCode(item.judge)}</p></div>`,
           );
         }
 
         const whatWhy = [
-          item.what ? `<p class="p-what">${escapeHtml(item.what)}</p>` : '',
-          item.why ? `<p class="p-why">${escapeHtml(item.why)}</p>` : '',
+          item.what ? `<p class="p-what">${inlineCode(item.what)}</p>` : '',
+          item.why ? `<p class="p-why">${inlineCode(item.why)}</p>` : '',
         ].filter(Boolean).join('') || '<p class="muted">—</p>';
 
+        const fixBlock = Array.isArray(item.fixBullets) && item.fixBullets.length
+          ? `<ul class="fix-list">${item.fixBullets.map((b) => `<li>${inlineCode(b)}</li>`).join('')}</ul>`
+          : (item.fix ? `<p class="p-fix">${inlineCode(item.fix)}</p>` : '');
         const fixRisks = [
-          item.fix ? `<p class="p-fix">${escapeHtml(item.fix)}</p>` : '',
-          item.risks ? `<p class="p-risks"><span class="risk-tag">Risk:</span> ${escapeHtml(item.risks)}</p>` : '',
+          fixBlock,
+          item.risks ? `<p class="p-risks"><span class="risk-tag">Risk:</span> ${inlineCode(item.risks)}</p>` : '',
         ].filter(Boolean).join('') || '<p class="muted">—</p>';
 
         const metaTag = [item.id, item.screen, item.category].filter(Boolean).join(' · ');
@@ -567,6 +615,16 @@ export function renderReportHtml({
   .detail-row td { padding: 0 12px 12px 74px; border-bottom: 1px solid var(--border); background: var(--surface-alt); }
   .detail-box { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; }
   .detail-label { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 3px; }
+  .detail-box code, .p-what code, .p-why code, .p-fix code, .p-risks code, .fix-list code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+  .fix-list { margin: 0; padding-left: 16px; display: grid; gap: 3px; }
+  .trace-caveat { margin: 0; font-size: 12px; font-style: italic; color: var(--muted); }
   .refs { display: flex; flex-wrap: wrap; gap: 6px; }
   .ref-pill {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;

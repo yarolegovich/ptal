@@ -606,6 +606,10 @@ export function buildDesignReviewModel({
       proposal: textOrNull(finding.proposal) || textOrNull(finding.fix) || textOrNull(finding.recommendation) || '',
       rationale: textOrNull(finding.rationale) || textOrNull(finding.why) || textOrNull(finding.what),
       risk: textOrNull(finding.risk) || textOrNull(finding.risks),
+      steps: Array.isArray(finding.steps)
+        ? finding.steps.map((s) => (typeof s === 'string' ? s.trim() : '')).filter(Boolean)
+        : [],
+      caveat: textOrNull(finding.caveat),
       verdict,
       verdictSource,
       decisionId: textOrNull(ledgerEntry?.id),
@@ -857,6 +861,9 @@ function findingArticle(item, index = 0) {
   if (item.risk) {
     callouts.push(`<div class="callout"><span class="callout-num">3</span><div><b>Risks &amp; trade-offs</b><p class="risk">Risk: ${inlineMarkdown(item.risk)}</p></div></div>`);
   }
+  const traceHtml = Array.isArray(item.steps) && item.steps.length
+    ? `<details class="trace-details"><summary>Steps (${item.steps.length})</summary><ol class="trace-list">${item.steps.map((s) => `<li>${inlineMarkdown(s)}</li>`).join('')}</ol>${item.caveat ? `<p class="trace-caveat">(${inlineMarkdown(item.caveat)})</p>` : ''}</details>`
+    : '';
   const conceded = item.conceded ? '<p class="advocate-note">Advocate conceded.</p>' : '';
   const initialDecision = item.verdict === 'accept' || item.verdict === 'accept-modified'
     ? 'accept'
@@ -875,6 +882,7 @@ function findingArticle(item, index = 0) {
     </header>
     <div class="views${item.showCounter ? ' has-counter' : ''}">${compare}${counterColumn(item)}</div>
     ${callouts.length ? `<div class="callouts">${callouts.join('')}</div>` : ''}
+    ${traceHtml}
     <div class="feedback-bar">
       <label class="feedback-dec">
         <span>Decision</span>
@@ -1752,6 +1760,25 @@ button:focus-visible, .node:focus-visible, .edge:focus-visible, select:focus-vis
 }
 .callout b { display: block; font: 600 12.5px/1.3 var(--sans); color: var(--ink); margin-bottom: 4px; }
 .callout p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.trace-details {
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  padding: 11px 15px;
+}
+.trace-details summary {
+  cursor: pointer;
+  font: 600 11.5px/1 var(--sans);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.trace-list { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+.trace-list code, .trace-caveat code {
+  font-family: var(--mono); font-size: 12px; background: var(--surface-3);
+  border: 1px solid var(--hairline-inner); border-radius: 4px; padding: 1px 4px; color: var(--ink);
+}
+.trace-caveat { margin: 8px 0 0; font-size: 12.5px; font-style: italic; color: var(--stone); }
 
 /* Per-change decision & comment bar */
 .feedback-bar {
