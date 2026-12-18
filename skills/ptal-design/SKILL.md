@@ -38,10 +38,16 @@ See [references/rubric.md](./references/rubric.md) for the inspection lenses
    [ptal-advocate](../ptal-advocate/SKILL.md) and
    [ptal-adjudicate](../ptal-adjudicate/SKILL.md) subagents in plain Markdown.
    Pure taste disputes with no harm evidence default to `defer-human`.
-5. **Generate & serve the HTML report.** Write `<runDir>/report-input.json`
-   (see [report-format.md](../ptal/references/report-format.md)) and run:
+5. **Generate & serve the side-by-side design preview.** Write
+   `<runDir>/design-review-shots/design-findings.json` (an array of findings or
+   `{ findings: [...] }` with `title`, `tier: "tactical"`, `dimension`, `proposal`,
+   `rationale`, `risk`, `before`, `after`, and optional `nodes`/`regressions` — no
+   strict ID enforcement) and optional `design-assessment.md`, then run:
    ```bash
-   npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> Design Review" --rejections .ptal/rejections.md
+   npx ptal report --design --run-dir <runDir> --title "<app> Design Review" --rejections .ptal/rejections.md
    ```
-   Stop the harness if running (`npx ptal stop`) and share the clickable
-   `http://127.0.0.1:<port>/` link and `/tmp/...` report path.
+   This writes a unique, non-overwriting HTML file under `/tmp/ptal-reports/`
+   (current vs. suggested side by side, optional compare slider, per-change
+   decision + comment box, and a top-bar **Copy feedback** button) and serves it
+   on `http://127.0.0.1:<port>/`. Stop the harness if running (`npx ptal stop`)
+   and share the clickable link and `/tmp/...` report path.

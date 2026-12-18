@@ -20,7 +20,7 @@ Requires **Node.js >= 22**.
 | `ptal faults [status\|<preset>\|fail-next\|clear-rules]` | Inspect or live-switch fault presets (`off`, `flaky`, `transient-503`, `write-500`, `rate-limit-429`, `offline`, `slow`, `hang`, `html-502`, `auth-401`, `custom`) or queue one-shot `fail-next` rules. |
 | `ptal capture [--from-shots] [options]` | GET-only sweep across viewports, themes, font scales, and fault states, emitting `design-review-shots/` and `nav-graph.json`. Pass `--from-shots` to deduplicate and build `nav-graph.json` from existing screenshots without crawling. |
 | `ptal timeline [analyze] [--run-dir <path>] [--slot <id>] [--json]` | Merge driver actions, netlog, console errors, server logs, and `faults.jsonl` into `<runDir>/timeline.jsonl`. `analyze` checks for slow actions, silent failures, and retry storms. |
-| `ptal report [--input <file>] [--run-dir <dir>] [--title <text>] [--out <file>] [--rejections <path>] [--no-serve]` | Render a compact interactive HTML report to a unique file under `/tmp/ptal-reports/` (never overwrites) and serve it on a random `127.0.0.1` port. Includes user-changeable decisions (`fix`, `file issue`, `reject`), **Copy decisions**, and auto-appending rejections to `.ptal/rejections.md`. Pass `--design` for `design-review.html`, or `--review` for example CI. |
+| `ptal report [--input <file>] [--run-dir <dir>] [--title <text>] [--out <file>] [--rejections <path>] [--no-serve]` | Render a compact interactive HTML report to a unique file under `/tmp/ptal-reports/` (never overwrites) and serve it on a random `127.0.0.1` port. Includes user-changeable decisions (`fix`, `file issue`, `reject`), an optional per-issue comment field, **Copy decisions**, and auto-appending rejections to `.ptal/rejections.md`. Pass `--design` for the side-by-side design preview (with per-change decisions/comments and **Copy feedback**), or `--review` for example CI. |
 | `ptal mind-map [build\|summary]` | On-demand build of `.ptal/product-map.{json,md,html}` and `.ptal/product-summary.md`. Never runs automatically. |
 | `ptal help`, `ptal --version` | Print help or the package version. |
 
@@ -46,7 +46,7 @@ ptal mind-map [build] [--dir <path>] [--run-dir <path>] [--nav-graph <path>] [--
 ptal mind-map summary [--dir <path>] [--run-dir <path>]
 ```
 
-The map lives in the target repo and is built **on demand only** (via `/ptal mind-map`). `product-map.json` is the model. `product-map.md` is the generated write-up. `product-summary.md` is the short text a newcomer, a reviewer, the solution advocate, or the judge can read. `product-map.html` is one offline file: zoom, pan, filter by node type, and select a node to see decisions, findings, and screenshots. A decision node uses the ledger id (`D-0001`), not a line number. See `skills/ptal-mind-map/SKILL.md`.
+The map lives in the target repo and is built **on demand only** (via `/ptal-mind-map`). `product-map.json` is the model. `product-map.md` is the generated write-up. `product-summary.md` is the short text a newcomer, a reviewer, the solution advocate, or the judge can read. `product-map.html` is a self-contained offline product overview: interactive concept map (zoom, pan, filter, node inspector), grouped screen map with zoom lightbox, circular loop diagrams, and a decisions/mechanics table. A decision node uses the ledger id (`D-0001`), not a line number. See `skills/ptal-mind-map/SKILL.md`.
 
 ### Per-slot driver commands (`<runDir>/slots/<slot>/drive`)
 

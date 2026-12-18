@@ -18,7 +18,7 @@ to build/refresh the product mind map). It does **not** run automatically during
 | :--- | :--- |
 | `product-map.json` | Committed graph: nodes (`feature`, `screen`, `loop`, `mechanic`, `decision`) and edges (`depends-on`, `part-of`, `decided-by`, `affects`). |
 | `product-map.md` | Markdown rendering of the map and its edges. |
-| `product-map.html` | Self-contained offline page (zoom, pan, filter by node type, inspect decisions/findings/screenshots). |
+| `product-map.html` | Self-contained offline product overview: hero stats, interactive concept map (zoom, pan, filter, node inspector), grouped screen map with zoom lightbox, loop ring diagrams, and a decisions/mechanics ledger. |
 | `product-summary.md` | Concise get-up-to-speed context read optionally by reviewers, advocates, and judges in future runs. |
 
 ## Steps

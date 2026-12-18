@@ -15,6 +15,7 @@ simply omitted, and extra fields are harmless.
 | `fix` *(or `suggested_fix`)* | **Fix & Risks** (paragraph 1) | Concrete proposed change |
 | `risks` *(or `risk`)* | **Fix & Risks** (paragraph 2) | Optional trade-offs or regressions to watch for |
 | `decision` | Initial Decision dropdown | `""` (undecided), `"fix"`, `"file issue"`, or `"reject"` |
+| `comment` | Optional comment field | Pre-fills the always-visible per-issue comment box (also editable in the UI) |
 | `id` | Optional subtle tag | Any label (`1`, `DF-0001`, `cart-bug`, etc.) |
 | `evidence` | Expandable details | Array of strings (`file:line`, `shots/a.png`, `#1`, `proposals/x.html`) or `{ screenshots, log_refs, netlog_ids }` |
 | `repro` | Expandable details | Optional array of repro steps or single string |
@@ -53,4 +54,5 @@ npx ptal report \
 
 - Writes a **new** unique file under `/tmp/ptal-reports/` (never overwrites previous reports or any `report.md`).
 - Serves the HTML on `http://127.0.0.1:<random-port>/` and prints the clickable link.
-- Selecting `reject` in the UI saves the entry to `.ptal/rejections.md` (and **Copy decisions** copies an LLM-ready summary including all `fix`, `file issue`, and `reject` items).
+- Selecting `reject` in the UI saves the entry (with the comment as reason, if provided) to `.ptal/rejections.md`.
+- Every row includes an optional **comment** field; **Copy decisions** copies an LLM-ready Markdown summary associating each decision and comment (including comments on undecided items) with its finding.

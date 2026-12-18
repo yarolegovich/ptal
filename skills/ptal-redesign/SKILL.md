@@ -37,11 +37,16 @@ See [rubric.md](../ptal-design/references/rubric.md) for the inspection lenses.
    cheaper fix works or the redesign regresses an existing flow/invariant. Then
    dispatch a separate fresh-context [ptal-adjudicate](../ptal-adjudicate/SKILL.md)
    subagent. Pure taste/framing calls with no harm evidence default to `defer-human`.
-5. **Generate & serve the HTML report.** Write `<runDir>/report-input.json`
-   (linking mockup files and advocate/judge summaries; see
-   [report-format.md](../ptal/references/report-format.md)) and run:
+5. **Generate & serve the side-by-side design preview.** Write
+   `<runDir>/design-review-shots/design-findings.json` (linking each proposal's
+   `mockup`, e.g. `proposals/<slug>.html` or a rendered PNG, plus `title`,
+   `tier: "radical"`, `proposal`, `rationale`, `risk`, and optional `before`/`nodes`
+   — no strict ID enforcement) and optional `design-assessment.md`, then run:
    ```bash
-   npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> Redesign" --rejections .ptal/rejections.md
+   npx ptal report --design --run-dir <runDir> --title "<app> Redesign" --rejections .ptal/rejections.md
    ```
-   Stop the harness if running (`npx ptal stop`) and share the clickable
-   `http://127.0.0.1:<port>/` link, `/tmp/...` report path, and mockup paths.
+   This writes a unique, non-overwriting HTML file under `/tmp/ptal-reports/`
+   (rendering the current screen beside each suggested mockup, with per-change
+   decision + comment box and a top-bar **Copy feedback** button) and serves it
+   on `http://127.0.0.1:<port>/`. Stop the harness if running (`npx ptal stop`)
+   and share the clickable link, `/tmp/...` report path, and mockup paths.
