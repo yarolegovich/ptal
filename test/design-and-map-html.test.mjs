@@ -83,6 +83,14 @@ test('design review HTML renders side-by-side preview, comments, copy button, an
         mockup: 'proposals/sheet.html',
         tasteOnly: true,
       },
+      {
+        tier: 'tactical',
+        dimension: 'copy',
+        title: 'Improve unknown-command CLI error hint',
+        proposal: 'Print actionable hint to stderr and exit 2.',
+        beforeText: '$ my-cli bogus\nunknown command: bogus (exit 0)',
+        afterText: '$ my-cli bogus\nerror: unknown command "bogus". Run "my-cli --help". (exit 2)',
+      },
     ];
     const findingsPath = path.join(shotsDir, 'design-findings.json');
     fs.mkdirSync(shotsDir, { recursive: true });
@@ -116,6 +124,8 @@ test('design review HTML renders side-by-side preview, comments, copy button, an
     assert.match(html, /Clean layout\./);
     assert.doesNotMatch(html, /<img src=x onerror=alert\(1\)>/);
     assert.match(html, /Move delete into &lt;\/script&gt;&lt;img src=x onerror=alert\(1\)&gt; sheet/);
+    assert.match(html, /class="text-preview"/);
+    assert.match(html, /unknown command: bogus/);
     assert.doesNotMatch(html, /<(?:img|script|link|source|iframe)\b[^>]+(?:src|href)="https?:/i);
 
     // Inline asset verification when writing outside runDir with --no-serve

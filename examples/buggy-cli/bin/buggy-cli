@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+/**
+ * Minimal zero-dependency buggy CLI example for PTAL `target.kind: 'cli'`.
+ *
+ * Planted bugs:
+ *   1. Unknown subcommand prints an error to stdout and exits 0 (should exit non-zero on stderr).
+ *   2. `set <key> <val>` writes config non-atomically (vulnerable under concurrent `drive race`).
+ *   3. `watch` ignores SIGINT cleanup and leaves a stale lockfile in HOME.
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const home = process.env.HOME || os.homedir();
+const cfgDir = path.join(home, '.buggy-cli');
+const cfgFile = path.join(cfgDir, 'config.json');
+const lockFile = path.join(cfgDir, 'watch.lock');
+
+const [cmd = 'help', ...rest] = process.argv.slice(2);
+
+if (cmd === '--version' || cmd === '-v') {
+  console.log('buggy-cli 0.1.0');
+  process.exit(0);
+}
+
+if (cmd === 'help' || cmd === '--help' || cmd === '-h') {
+  console.log('Usage: buggy-cli <set|get|list|watch|--version>');
+  process.exit(0);
+}
+
+if (cmd === 'set') {
+  const [key, val] = rest;
+  if (!key || val === undefined) {
+    console.error('error: usage: buggy-cli set <key> <value>');
+    process.exit(2);
+  }
+  fs.mkdirSync(cfgDir, { recursive: true });
+  const data = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8') || '{}') : {};
+  data[key] = val;
+  fs.writeFileSync(cfgFile, JSON.stringify(data, null, 2) + '\n', 'utf8');
+  console.log(`ok ${key}=${val}`);
+  process.exit(0);
+}
+
+if (cmd === 'get') {
+  const [key] = rest;
+  const data = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8') || '{}') : {};
+  if (!(key in data)) {
+    console.error(`not found: ${key}`);
+    process.exit(1);
+  }
+  console.log(data[key]);
+  process.exit(0);
+}
+
+if (cmd === 'list') {
+  const data = fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, 'utf8') || '{}') : {};
+  console.log(JSON.stringify(data));
+  process.exit(0);
+}
+
+if (cmd === 'watch') {
+  fs.mkdirSync(cfgDir, { recursive: true });
+  fs.writeFileSync(lockFile, String(process.pid), 'utf8');
+  console.log('watching (press Ctrl-C to stop)...');
+  setInterval(() => {}, 1000);
+} else {
+  // Planted bug: prints to stdout and exits 0 on unknown command
+  console.log(`unknown command: ${cmd}`);
+  process.exit(0);
+}

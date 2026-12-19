@@ -21,7 +21,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { writeApiDriveScript } from './api-driver.mjs';
 import { BudgetExceededError, applyRunBudget, budgetFlagsFromArgs, driverBudgetArgs } from './budget.mjs';
+import { stopChaosDaemon } from './chaos.mjs';
+import { initCliSlotSandbox, loadBgRegistry } from './cli-driver.mjs';
 import {
   DIRECT_MODE_PRODUCTION_WARNING,
   directModeAdvisory,
@@ -31,9 +34,11 @@ import {
   resolveSeedFn,
   resolveStateFile,
 } from './config.mjs';
-import { scaffoldRejections } from './rejections.mjs';
 import { formatDoctorReport, runDoctor } from './doctor.mjs';
-import { getArg, hasFlag } from './utils.mjs';
+import { assignRechecksToSlots, discoverOpenIssues, writeRecheckArtifacts } from './recheck.mjs';
+import { scaffoldRejections } from './rejections.mjs';
+import { buildRoundPlan, scaffoldRounds } from './rounds.mjs';
+import { getArg, hasFlag, normalizeSeed } from './utils.mjs';
 
 const BRAND_RUBRIC_TEMPLATE = `# Brand rubric
 
@@ -249,6 +254,20 @@ function normalizeGroups(entries) {
   return groups;
 }
 
+function collectSlotBgGroups(runDir) {
+  if (!runDir) return [];
+  const slotsRoot = path.join(runDir, 'slots');
+  if (!fs.existsSync(slotsRoot)) return [];
+  const groups = [];
+  for (const slotId of fs.readdirSync(slotsRoot)) {
+    const slotDir = path.join(slotsRoot, slotId);
+    for (const entry of loadBgRegistry(slotDir)) {
+      if (entry?.pid) groups.push({ pid: entry.pid, groupPids: entry.groupPids || [entry.pid] });
+    }
+  }
+  return groups;
+}
+
 function groupsFromState(state) {
   if (!state || typeof state !== 'object') return [];
   return normalizeGroups([
@@ -257,6 +276,7 @@ function groupsFromState(state) {
     { pid: state.backendPid, groupPids: state.backendGroupPids },
     { pid: state.frontendPid, groupPids: state.frontendGroupPids },
     ...(state.drivers ?? []).map((driver) => ({ pid: driver.pid, groupPids: driver.groupPids })),
+    ...collectSlotBgGroups(state.runDir),
   ]);
 }
 
@@ -346,9 +366,73 @@ function stopRunning(stateFile) {
     return false;
   }
 
-  const stoppedAny = terminatePids(groupsFromState(state));
+  const stoppedChaos = state.runDir ? stopChaosDaemon(state.runDir) : false;
+  const stoppedAny = terminatePids(groupsFromState(state)) || stoppedChaos;
   fs.rmSync(stateFile, { force: true });
   return stoppedAny;
+}
+
+function cleanSensitiveRunFiles(runDir) {
+  if (!runDir) return;
+  const slotsRoot = path.join(runDir, 'slots');
+  if (!fs.existsSync(slotsRoot)) return;
+  for (const slotId of fs.readdirSync(slotsRoot)) {
+    const slotDir = path.join(slotsRoot, slotId);
+    for (const rel of ['tmp', 'session.json', 'slot-env.json', 'storage-state.json']) {
+      fs.rmSync(path.join(slotDir, rel), { recursive: true, force: true });
+    }
+  }
+}
+
+function runSmokeCheck(config, runDir, args = []) {
+  if (!config.smoke?.cmd || hasFlag(args, '--skip-smoke')) return;
+  console.log(`[ptal] running smoke check: ${config.smoke.cmd}`);
+  const smokeDir = path.join(runDir, 'smoke');
+  const smokeHome = path.join(smokeDir, 'home');
+  const smokeTmp = path.join(smokeDir, 'tmp');
+  fs.mkdirSync(smokeHome, { recursive: true });
+  fs.mkdirSync(smokeTmp, { recursive: true });
+  const pathPrefix = config.target?.binDir ? `${config.target.binDir}${path.delimiter}` : '';
+  try {
+    execSync(config.smoke.cmd, {
+      cwd: config.smoke.cwd || config.baseDir,
+      timeout: config.smoke.timeoutMs || 30_000,
+      env: {
+        ...process.env,
+        ...(config.target?.env || {}),
+        ...(config.smoke.env || {}),
+        HOME: smokeHome,
+        TMPDIR: smokeTmp,
+        PTAL_RUN_DIR: runDir,
+        PATH: `${pathPrefix}${process.env.PATH || ''}`,
+      },
+      stdio: 'pipe',
+    });
+    console.log('[ptal] smoke check passed');
+  } catch (err) {
+    const stderr = String(err?.stderr || err?.stdout || err?.message || '').trim();
+    throw new Error(`Smoke check failed (${config.smoke.cmd}): ${stderr.slice(0, 500)}`);
+  }
+}
+
+function runOptionalRecheck(config, args, slots, runDir, hooks = {}) {
+  const enabled = hasFlag(args, '--recheck') || Boolean(config.recheck?.enabled);
+  if (!enabled) return null;
+  const discovery = discoverOpenIssues({
+    cwd: config.baseDir,
+    query: getArg(args, '--recheck-query', '') || config.recheck?.query,
+    label: getArg(args, '--recheck-label', '') || config.recheck?.label,
+    limit: config.recheck?.limit || 50,
+    execGh: hooks.execGh,
+  });
+  const assignments = assignRechecksToSlots(discovery.issues, slots);
+  const files = writeRecheckArtifacts(runDir, discovery, assignments);
+  if (!discovery.available) {
+    console.log(`[ptal] recheck skipped: ${discovery.reason}`);
+  } else {
+    console.log(`[ptal] recheck found ${discovery.issues.length} open issue(s) (${files.mdPath})`);
+  }
+  return { ...discovery, assignments, ...files };
 }
 
 function releaseStartupProcesses(stateFile, groups) {
@@ -553,12 +637,122 @@ export const INIT_JOURNEYS_TEMPLATE = `# Critical User Journeys & Variability Me
 export async function cmdInit(args = []) {
   const targetDir = path.resolve(getArg(args, '--dir', process.cwd()));
   const force = hasFlag(args, '--force');
+  const kind = (getArg(args, '--kind', 'web') || 'web').trim().toLowerCase();
   const appName = path.basename(targetDir);
 
-  const files = [
+  let configContent;
+  let personasContent = INIT_PERSONAS_TEMPLATE;
+  let journeysContent = INIT_JOURNEYS_TEMPLATE;
+
+  if (kind === 'api') {
+    configContent = `export default {
+  name: ${JSON.stringify(appName)},
+  target: {
+    kind: 'api',
+    backend: {
+      url: 'http://127.0.0.1:8080',
+      health: '/healthz',
+      // cmd: 'npm run dev',
+      logFile: 'server.log',
+    },
+    // Or point at a staging API directly (no proxy):
+    // url: 'https://staging-api.example.com',
+  },
+  proxy: {
+    apiPrefixes: ['/'],
+    healthPaths: ['/healthz', '/health'],
+    authPaths: ['/auth', '/api/auth'],
+    writeMethods: ['POST', 'PUT', 'PATCH', 'DELETE'],
+  },
+  budget: {
+    preset: 'deep',
+  },
+  slots: './.ptal/personas.mjs',
+  docs: {
+    journeys: './.ptal/journeys.md',
+    byDesign: './.ptal/by-design.md',
+  },
+};
+`;
+    personasContent = `export function defaultSlots() {
+  return [
     {
-      rel: 'ptal.config.mjs',
-      content: `export default {
+      id: 'client-primary',
+      port: 8101,
+      role: 'standard',
+      faultInjected: false,
+      journey: 'Core CRUD endpoints, pagination, validation, and error envelopes.',
+    },
+    {
+      id: 'client-secondary',
+      port: 8102,
+      role: 'peer',
+      faultInjected: false,
+      journey: 'Cross-user access boundaries, concurrent writes, and shared-state sync.',
+    },
+    {
+      id: 'chaos-api',
+      port: 8199,
+      role: 'standard',
+      faultInjected: true,
+      journey: 'Fault injection (flaky, write-500, rate-limit-429, hang) and retry idempotency.',
+    },
+  ];
+}
+`;
+    journeysContent = `# API Journeys & Variability Menu
+
+## Charters
+- **client-primary**: Authenticate, create/read/update/delete primary resources, and verify response schemas and status codes.
+- **client-secondary**: Probe cross-user isolation, concurrent mutation races (\`drive race\`), and malformed payloads.
+- **chaos-api**: Exercise retries and error handling under seeded faults and backend restarts.
+`;
+  } else if (kind === 'cli') {
+    configContent = `export default {
+  name: ${JSON.stringify(appName)},
+  target: {
+    kind: 'cli',
+    // buildCmd: 'npm run build',
+    binDir: './bin',
+    stubBrowser: true,
+  },
+  // Optional smoke check run before launching parallel slots:
+  // smoke: { cmd: '${appName} --help' },
+  budget: {
+    preset: 'deep',
+  },
+  slots: './.ptal/personas.mjs',
+  docs: {
+    journeys: './.ptal/journeys.md',
+    byDesign: './.ptal/by-design.md',
+  },
+};
+`;
+    personasContent = `export function defaultSlots() {
+  return [
+    {
+      id: 'cli-primary',
+      role: 'owner',
+      faultInjected: false,
+      journey: 'Follow README getting-started steps, lifecycle commands, and config flows.',
+    },
+    {
+      id: 'cli-peer',
+      role: 'peer',
+      faultInjected: false,
+      journey: 'Edge inputs, wrong directories, exit codes, concurrent invocations, and signals.',
+    },
+  ];
+}
+`;
+    journeysContent = `# CLI Journeys & Variability Menu
+
+## Charters
+- **cli-primary**: Run getting-started commands verbatim, test happy paths, \`--help\`, and docs accuracy.
+- **cli-peer**: Test invalid flags, exit codes, non-TTY piping, \`drive race\` concurrency, and \`drive pty --sigint-after\`.
+`;
+  } else {
+    configContent = `export default {
   name: ${JSON.stringify(appName)},
   target: {
     // Deployed site (direct mode, no proxy). Replace the backend/frontend block with:
@@ -610,12 +804,12 @@ export async function cmdInit(args = []) {
     brandRubric: './.ptal/brand-rubric.md',
   },
 };
-`,
-    },
-    {
-      rel: '.ptal/personas.mjs',
-      content: INIT_PERSONAS_TEMPLATE,
-    },
+`;
+  }
+
+  const files = [
+    { rel: 'ptal.config.mjs', content: configContent },
+    { rel: '.ptal/personas.mjs', content: personasContent },
     {
       rel: '.ptal/by-design.md',
       content: `# Intentional "By Design" Behaviors & Exclusions
@@ -627,18 +821,12 @@ Design Review agents filter them out instead of filing false positives.
 - (Example) Free tier hides premium analytics cards behind an upgrade CTA.
 - (Example) Session tokens expire after 15 minutes of inactivity.
 
-## Local / Web-Preview Limitations
-- (Example) Native payment sheets and biometric prompts are stubbed in headless Chromium.
+## Local / Preview Limitations
+- (Example) External services and OAuth providers are stubbed in local runs.
 `,
     },
-    {
-      rel: '.ptal/brand-rubric.md',
-      content: BRAND_RUBRIC_TEMPLATE,
-    },
-    {
-      rel: '.ptal/journeys.md',
-      content: INIT_JOURNEYS_TEMPLATE,
-    },
+    ...(kind === 'web' ? [{ rel: '.ptal/brand-rubric.md', content: BRAND_RUBRIC_TEMPLATE }] : []),
+    { rel: '.ptal/journeys.md', content: journeysContent },
   ];
 
   const created = [];
@@ -658,7 +846,11 @@ Design Review agents filter them out instead of filing false positives.
   if (rejections.created) created.push(rejections.file);
   else skipped.push(rejections.file);
 
-  console.log('[ptal] init complete');
+  const rounds = scaffoldRounds(targetDir);
+  if (rounds.created) created.push(rounds.file);
+  else skipped.push(rounds.file);
+
+  console.log(`[ptal] init complete (${kind})`);
   for (const p of created) console.log(`  created: ${p}`);
   for (const p of skipped) console.log(`  skipped (exists): ${p}`);
 }
@@ -702,17 +894,20 @@ function assertBudgetOpen(applied) {
 }
 
 async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) {
+  const kind = config.target?.kind || 'web';
   const targetUrl = config.target.url;
   for (const line of directModeAdvisory(targetUrl)) {
     console.log(`[ptal] warning: ${line}`);
   }
 
   const faultPreset = getArg(args, '--fault-preset', 'off');
+  const faultSeed = normalizeSeed(getArg(args, '--fault-seed', '') || config.chaos?.seed);
   const viewport = getArg(args, '--viewport', config.driver.viewport);
   const locale = getArg(args, '--locale', config.driver.locale);
   const colorScheme = getArg(args, '--color-scheme', config.driver.colorScheme);
-  const withBrowsers = !hasFlag(args, '--no-browsers');
+  const withBrowsers = kind === 'web' && !hasFlag(args, '--no-browsers');
   const skipSeed = hasFlag(args, '--skip-seed');
+  const includeWildcard = hasFlag(args, '--no-wildcard') ? false : null;
 
   const { stateFile, runId, runDir } = beginRun(config, args);
   const manifestPath = path.join(runDir, 'manifest.json');
@@ -727,7 +922,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
   let startupCommitted = false;
 
   try {
-    console.log(`[ptal] direct mode target: ${targetUrl}`);
+    console.log(`[ptal] direct mode target (${kind}): ${targetUrl}`);
     const ready = await waitForHttp(targetUrl, config.target.readyTimeoutMs, true);
     if (!ready) {
       throw new Error(
@@ -744,20 +939,25 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     const budgeted = activateBudget(config, args, slots, runDir, hooks.startedAt || new Date());
     slots = budgeted.slots;
     if (!slots.length) throw new Error('Budget left no slots to start.');
+
+    runSmokeCheck(config, runDir, args);
+
     const faultSlots = slots.filter((s) => s.faultInjected);
-    if (faultSlots.length) {
+    if (faultSlots.length && kind === 'web') {
       console.log(
-        `[ptal] in-browser faults on ${faultSlots.map((s) => s.id).join(', ')} (preset ${faultPreset}). Cross-origin API calls are included.`,
+        `[ptal] in-browser faults on ${faultSlots.map((s) => s.id).join(', ')} (preset ${faultPreset}, seed ${faultSeed}). Cross-origin API calls are included.`,
       );
-    } else {
+    } else if (kind === 'web') {
       console.log('[ptal] no fault-injected slots in direct mode; fault presets are not applied to browsers.');
     }
 
     const storageStatePaths = new Map();
-    for (const slot of slots) {
-      const dest = path.join(runDir, 'slots', slot.id, 'storage-state.json');
-      const resolved = materializeStorageState(slot, config.baseDir, dest);
-      if (resolved) storageStatePaths.set(slot.id, resolved);
+    if (kind === 'web') {
+      for (const slot of slots) {
+        const dest = path.join(runDir, 'slots', slot.id, 'storage-state.json');
+        const resolved = materializeStorageState(slot, config.baseDir, dest);
+        if (resolved) storageStatePaths.set(slot.id, resolved);
+      }
     }
 
     let seedSummary = null;
@@ -808,6 +1008,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
           })),
           controlPort: config.proxy.controlPort,
           faultPreset,
+          faultSeed,
           faultsLogPath,
           scenarioLogPath,
           targetUrl,
@@ -844,6 +1045,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
 
     const state = {
       name: config.name,
+      kind,
       mode: 'direct',
       workDir: config.workDir,
       runDir,
@@ -858,6 +1060,7 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
       frontend: null,
       controlUrl,
       faultPreset,
+      faultSeed,
       faultsActive,
       viewport,
       locale,
@@ -876,7 +1079,19 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
 
     assertBudgetOpen(budgeted);
-    if (withBrowsers) {
+    const apiDrivers = new Map();
+    if (kind === 'api') {
+      for (const slot of slots) {
+        const info = writeApiDriveScript(slot, {
+          runDir,
+          origin: targetUrl,
+          controlUrl,
+          deadline: budgeted.deadlineAt.toISOString(),
+          secrets: config.secrets,
+        });
+        apiDrivers.set(slot.id, info);
+      }
+    } else if (withBrowsers) {
       console.log(
         `[ptal] starting ${slots.length} isolated browser context(s) (${viewport}, ${locale}, ${colorScheme})...`,
       );
@@ -903,10 +1118,29 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
       }
     }
 
+    const roundPlan = buildRoundPlan({
+      config,
+      slots,
+      runDir,
+      faultSeed,
+      includeWildcard,
+    });
+    const recheck = runOptionalRecheck(config, args, slots, runDir, hooks);
+
     const manifest = {
       ...state,
       docs: config.docs,
       seedSummary,
+      roundPlan: {
+        roundNumber: roundPlan.roundNumber,
+        commit: roundPlan.git.head,
+        wildcardEnabled: roundPlan.wildcardEnabled,
+        wildcardContextPath: roundPlan.wildcardEnabled ? path.join(runDir, 'wildcard-context.md') : null,
+        personasSummary: roundPlan.personasSummary,
+      },
+      recheck: recheck
+        ? { available: recheck.available, count: recheck.issues.length, mdPath: recheck.mdPath }
+        : null,
       slots: slots.map((s) => ({
         id: s.id,
         url: targetUrl,
@@ -916,29 +1150,39 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
         faultInjected: Boolean(s.faultInjected),
         faultsActive: Boolean(s.faultInjected),
         hasStorageState: storageStatePaths.has(s.id),
+        behavioralPersona: roundPlan.personas?.[s.id]?.id || null,
         journey: s.journey || '',
-        driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
+        driveScript:
+          kind === 'api'
+            ? (apiDrivers.get(s.id)?.script ?? null)
+            : (state.drivers.find((d) => d.id === s.id)?.script ?? null),
         shotsDir: state.drivers.find((d) => d.id === s.id)?.shotsDir ?? null,
-        viewport: state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport,
+        tracesDir: apiDrivers.get(s.id)?.tracesDir ?? null,
+        viewport: kind === 'web' ? (state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport) : null,
       })),
     };
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
-    console.log(`\n[ptal] environment ready (${config.name}) [direct]`);
+    console.log(`\n[ptal] environment ready (${config.name}) [direct/${kind}]`);
     console.log(`  Run dir:  ${runDir}`);
     console.log(`  Target:   ${targetUrl}`);
-    console.log('  Proxy:    none (separate Playwright context per slot)');
+    console.log(`  Proxy:    none (${kind === 'api' ? 'direct API driver per slot' : 'separate Playwright context per slot'})`);
     console.log(
-      `  Faults:   ${faultsActive ? `in-browser (${faultPreset}), including cross-origin APIs` : 'not applied (no fault-injected slots)'}`,
+      `  Faults:   ${faultsActive && kind === 'web' ? `in-browser (${faultPreset}, seed ${faultSeed}), including cross-origin APIs` : `control only (seed ${faultSeed})`}`,
     );
     console.log(`  Control:  ${controlUrl}/_ptal/faults`);
     console.log(`  Sync log: ${scenarioLogPath}`);
     console.log(`  Manifest: ${manifestPath}`);
+    if (roundPlan.personasSummary) console.log(`  Personas: ${roundPlan.personasSummary}`);
     console.log('\n  Isolated slots:');
     for (const s of manifest.slots) {
-      const flags = [s.hasStorageState ? 'storageState' : 'anonymous', s.faultInjected ? `FAULT:${faultPreset}` : 'normal'].join(
-        ', ',
-      );
+      const flags = [
+        kind === 'api' ? 'api' : (s.hasStorageState ? 'storageState' : 'anonymous'),
+        s.behavioralPersona ? `persona:${s.behavioralPersona}` : '',
+        s.faultInjected ? `FAULT:${faultPreset}` : 'normal',
+      ]
+        .filter(Boolean)
+        .join(', ');
       console.log(`    ${s.id.padEnd(16)} ${s.url}  [${flags}]`);
       if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
     }
@@ -957,11 +1201,268 @@ async function startDirect(config, args, slots, resolvedConfigPath, hooks = {}) 
   }
 }
 
+async function startCli(config, args, slots, resolvedConfigPath, hooks = {}) {
+  const faultPreset = getArg(args, '--fault-preset', 'off');
+  const faultSeed = normalizeSeed(getArg(args, '--fault-seed', '') || config.chaos?.seed);
+  const rebuild = hasFlag(args, '--rebuild');
+  const skipSeed = hasFlag(args, '--skip-seed');
+  const includeWildcard = hasFlag(args, '--no-wildcard') ? false : null;
+
+  const { stateFile, runId, runDir } = beginRun(config, args);
+  const serverLogPath = path.join(runDir, config.target.backend?.logFile || 'server.log');
+  const controlLogPath = path.join(runDir, 'control.log');
+  const faultsLogPath = path.join(runDir, 'faults.jsonl');
+  const scenarioLogPath = path.join(runDir, 'scenario.log');
+  const manifestPath = path.join(runDir, 'manifest.json');
+  fs.writeFileSync(faultsLogPath, '', 'utf8');
+
+  let backendPid = null;
+  let backendGroupPids = [];
+  let backendChild = null;
+  let controlPid = null;
+  let controlGroupPids = [];
+  let startupCommitted = false;
+
+  try {
+    const budgeted = activateBudget(config, args, slots, runDir, hooks.startedAt || new Date());
+    slots = budgeted.slots;
+    if (!slots.length) throw new Error('Budget left no slots to start.');
+
+    // 1. Optional CLI build step.
+    if (config.target.buildCmd && (rebuild || !config.target.binDir || !fs.existsSync(config.target.binDir))) {
+      console.log(`[ptal] building cli target: ${config.target.buildCmd}`);
+      execSync(config.target.buildCmd, {
+        cwd: config.target.buildCwd,
+        env: { ...process.env, ...config.target.buildEnv },
+        stdio: 'inherit',
+      });
+    }
+
+    // 2. Optional companion backend.
+    const backendUrl = config.target.backend?.url || '';
+    const backendHealthPath = config.target.backend?.health || '/healthz';
+    if (config.target.backend) {
+      if (config.target.backend.cmd) {
+        console.log(`[ptal] starting backend: ${config.target.backend.cmd}`);
+        backendChild = spawnShellProcess(config.target.backend.cmd, {
+          cwd: config.target.backend.cwd,
+          env: { PTAL_RUN_DIR: runDir, ...config.target.backend.env },
+          logPath: serverLogPath,
+        });
+        backendPid = backendChild.pid;
+      }
+      const healthUrl = `${backendUrl.replace(/\/+$/, '')}${backendHealthPath}`;
+      const ready = await waitForSpawnedHttp(
+        healthUrl,
+        config.target.backend.readyTimeoutMs,
+        false,
+        backendChild,
+      );
+      if (backendPid) backendGroupPids = captureGroupPids(backendPid);
+      if (!ready) {
+        throw startupFailure(`Backend not healthy at ${healthUrl}. Check ${serverLogPath}`, serverLogPath);
+      }
+    }
+
+    // 3. Optional smoke gate before fanning out slots.
+    runSmokeCheck(config, runDir, args);
+
+    // 4. Optional seed hook.
+    let seedSummary = null;
+    const seedFn = await resolveSeedFn(config);
+    if (seedFn && !skipSeed) {
+      console.log('[ptal] running seed hook...');
+      seedSummary = await seedFn(slots, { config, backendUrl, runDir, runId, kind: 'cli' });
+    }
+
+    // 5. Start control server (with optional upstream proxy cluster).
+    const controlPort = config.proxy.controlPort;
+    const controlUrl = `http://127.0.0.1:${controlPort}`;
+    const useUpstreamProxy = Boolean(config.target.upstreamProxy && backendUrl);
+    const controlCfgPath = path.join(runDir, 'control-config.json');
+    fs.writeFileSync(
+      controlCfgPath,
+      JSON.stringify(
+        useUpstreamProxy
+          ? {
+              configPath: resolvedConfigPath,
+              slots,
+              backendUrl,
+              backendHealthPath,
+              frontend: { mode: 'none' },
+              controlPort,
+              faultPreset,
+              faultSeed,
+              faultsLogPath,
+              scenarioLogPath,
+              runId,
+              apiPrefixes: config.proxy.apiPrefixes,
+              healthPaths: config.proxy.healthPaths,
+              authPaths: config.proxy.authPaths,
+              writeMethods: config.proxy.writeMethods,
+            }
+          : {
+              mode: 'direct-faults',
+              configPath: resolvedConfigPath,
+              slots: slots.map((s) => ({
+                id: s.id,
+                role: s.role || '',
+                faultInjected: Boolean(s.faultInjected),
+                journey: s.journey || '',
+                url: '',
+              })),
+              controlPort,
+              faultPreset,
+              faultSeed,
+              faultsLogPath,
+              scenarioLogPath,
+              targetUrl: '',
+            },
+        null,
+        2,
+      ) + '\n',
+      'utf8',
+    );
+
+    const logFd = fs.openSync(controlLogPath, 'a');
+    const ctrlChild = spawn(process.execPath, [PROXY_PATH, controlCfgPath], {
+      cwd: config.baseDir,
+      detached: true,
+      stdio: ['ignore', logFd, logFd],
+    });
+    ctrlChild.unref();
+    fs.closeSync(logFd);
+    controlPid = ctrlChild.pid;
+    if (!(await waitForSpawnedHttp(`${controlUrl}/_ptal/status`, 15_000, false, ctrlChild))) {
+      controlGroupPids = captureGroupPids(controlPid);
+      throw startupFailure(`PTAL control server did not start. Check ${controlLogPath}`, controlLogPath);
+    }
+    controlGroupPids = captureGroupPids(controlPid);
+
+    // 6. Initialize isolated CLI sandboxes per slot.
+    const cliSlots = new Map();
+    for (const slot of slots) {
+      const proxyUrl = useUpstreamProxy && slot.port ? `http://127.0.0.1:${slot.port}` : '';
+      const info = initCliSlotSandbox(slot, {
+        runDir,
+        config,
+        controlUrl,
+        proxyUrl,
+        deadline: budgeted.deadlineAt.toISOString(),
+      });
+      cliSlots.set(slot.id, info);
+    }
+
+    const roundPlan = buildRoundPlan({
+      config,
+      slots,
+      runDir,
+      faultSeed,
+      includeWildcard,
+    });
+    const recheck = runOptionalRecheck(config, args, slots, runDir, hooks);
+
+    const state = {
+      name: config.name,
+      kind: 'cli',
+      mode: 'cli',
+      startedAt: budgeted.startedAt.toISOString(),
+      budget: budgeted.record,
+      workDir: config.workDir,
+      runDir,
+      runId,
+      backendPid,
+      backendGroupPids,
+      backendSpec: config.target.backend?.cmd
+        ? { cmd: config.target.backend.cmd, cwd: config.target.backend.cwd, env: config.target.backend.env }
+        : null,
+      frontendPid: null,
+      proxyPid: useUpstreamProxy ? controlPid : null,
+      proxyGroupPids: useUpstreamProxy ? controlGroupPids : [],
+      faultControlPid: useUpstreamProxy ? null : controlPid,
+      faultControlGroupPids: useUpstreamProxy ? [] : controlGroupPids,
+      backendUrl,
+      frontend: null,
+      controlUrl,
+      faultPreset,
+      faultSeed,
+      serverLogPath: config.target.backend ? serverLogPath : null,
+      faultsLogPath,
+      manifestPath,
+      drivers: [],
+    };
+    fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
+
+    const manifest = {
+      ...state,
+      docs: config.docs,
+      seedSummary,
+      roundPlan: {
+        roundNumber: roundPlan.roundNumber,
+        commit: roundPlan.git.head,
+        wildcardEnabled: roundPlan.wildcardEnabled,
+        wildcardContextPath: roundPlan.wildcardEnabled ? path.join(runDir, 'wildcard-context.md') : null,
+        personasSummary: roundPlan.personasSummary,
+      },
+      recheck: recheck
+        ? { available: recheck.available, count: recheck.issues.length, mdPath: recheck.mdPath }
+        : null,
+      slots: slots.map((s) => {
+        const info = cliSlots.get(s.id);
+        return {
+          id: s.id,
+          role: s.role || '',
+          faultInjected: Boolean(s.faultInjected),
+          behavioralPersona: roundPlan.personas?.[s.id]?.id || null,
+          journey: s.journey || '',
+          driveScript: info?.script ?? null,
+          envScript: info?.envScript ?? null,
+          homeDir: info?.homeDir ?? null,
+          workDir: info?.workDir ?? null,
+          transcriptsDir: info?.transcriptsDir ?? null,
+        };
+      }),
+    };
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
+
+    console.log(`\n[ptal] environment ready (${config.name}) [cli]`);
+    console.log(`  Run dir:  ${runDir}`);
+    if (config.target.binDir) console.log(`  Bin dir:  ${config.target.binDir}`);
+    if (backendUrl) console.log(`  Backend:  ${backendUrl}`);
+    console.log(`  Control:  ${controlUrl}/_ptal/status`);
+    console.log(`  Sync log: ${scenarioLogPath}`);
+    console.log(`  Manifest: ${manifestPath}`);
+    if (roundPlan.personasSummary) console.log(`  Personas: ${roundPlan.personasSummary}`);
+    console.log('\n  Isolated CLI slots:');
+    for (const s of manifest.slots) {
+      const flags = [s.role || 'user', s.behavioralPersona ? `persona:${s.behavioralPersona}` : ''].filter(Boolean).join(', ');
+      console.log(`    ${s.id.padEnd(16)} [${flags}]`);
+      if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
+      if (s.envScript) console.log(`    ${''.padEnd(16)} env:   ${s.envScript}`);
+    }
+    console.log('');
+    startupCommitted = true;
+  } catch (err) {
+    if (!startupCommitted) {
+      rollbackStartup(
+        stateFile,
+        [
+          { pid: controlPid, groupPids: controlGroupPids },
+          { pid: backendPid, groupPids: backendGroupPids },
+        ],
+        err,
+      );
+    }
+    throw err;
+  }
+}
+
 export async function cmdStart(args = [], hooks = {}) {
   const configPathArg = getArg(args, '--config', '');
   const urlArg = getArg(args, '--url', '');
+  const kindArg = getArg(args, '--kind', '');
   const withBrowsers = !hasFlag(args, '--no-browsers');
-  const inline = urlArg ? inlineDirectConfig(urlArg) : null;
+  const inline = urlArg ? inlineDirectConfig(urlArg, { kind: kindArg || 'web' }) : null;
 
   // Release ports held by a previous run before doctor checks that they are free.
   try {
@@ -993,9 +1494,15 @@ export async function cmdStart(args = [], hooks = {}) {
 
   const config = report.config;
   let slots = report.slots;
+  const kind = config.target?.kind || 'web';
   const startedAt = new Date();
   budgetFlagsFromArgs(args);
   const resolvedConfigPath = inline ? '' : path.resolve(config.baseDir, configPathArg || 'ptal.config.mjs');
+
+  if (kind === 'cli') {
+    await startCli(config, args, slots, resolvedConfigPath, { ...hooks, startedAt });
+    return;
+  }
 
   if (config.target.mode === 'direct') {
     await startDirect(config, args, slots, resolvedConfigPath, { ...hooks, startedAt });
@@ -1003,11 +1510,13 @@ export async function cmdStart(args = [], hooks = {}) {
   }
 
   const faultPreset = getArg(args, '--fault-preset', 'flaky');
+  const faultSeed = normalizeSeed(getArg(args, '--fault-seed', '') || config.chaos?.seed);
   const viewport = getArg(args, '--viewport', config.driver.viewport);
   const locale = getArg(args, '--locale', config.driver.locale);
   const colorScheme = getArg(args, '--color-scheme', config.driver.colorScheme);
   const skipSeed = hasFlag(args, '--skip-seed');
   const rebuild = hasFlag(args, '--rebuild');
+  const includeWildcard = hasFlag(args, '--no-wildcard') ? false : null;
 
   const { stateFile, runId, runDir } = beginRun(config, args);
 
@@ -1062,8 +1571,8 @@ export async function cmdStart(args = [], hooks = {}) {
       }
     }
 
-    // 2. Frontend: static build (optional) OR live dev server proxy.
-    if (config.target.frontend.mode === 'static') {
+    // 2. Frontend: static build (optional) OR live dev server proxy (web only).
+    if (kind === 'web' && config.target.frontend?.mode === 'static') {
       const indexHtml = path.join(config.target.frontend.dir, 'index.html');
       if (config.target.frontend.buildCmd && (rebuild || !fs.existsSync(indexHtml))) {
         console.log(`[ptal] building frontend: ${config.target.frontend.buildCmd}`);
@@ -1076,7 +1585,7 @@ export async function cmdStart(args = [], hooks = {}) {
       if (!fs.existsSync(indexHtml)) {
         throw new Error(`Static frontend index.html not found at ${indexHtml}`);
       }
-    } else if (config.target.frontend.mode === 'proxy') {
+    } else if (kind === 'web' && config.target.frontend?.mode === 'proxy') {
       if (config.target.frontend.cmd) {
         console.log(`[ptal] starting frontend dev server: ${config.target.frontend.cmd}`);
         frontendChild = spawnShellProcess(config.target.frontend.cmd, {
@@ -1102,6 +1611,8 @@ export async function cmdStart(args = [], hooks = {}) {
       }
     }
 
+    runSmokeCheck(config, runDir, args);
+
     // 3. Run optional seed hook. Slots were resolved during preflight.
     let seedSummary = null;
     const seedFn = await resolveSeedFn(config);
@@ -1122,9 +1633,10 @@ export async function cmdStart(args = [], hooks = {}) {
           slots,
           backendUrl,
           backendHealthPath,
-          frontend: config.target.frontend,
+          frontend: kind === 'api' ? { mode: 'none' } : config.target.frontend,
           controlPort,
           faultPreset,
+          faultSeed,
           faultsLogPath,
           scenarioLogPath,
           runId,
@@ -1160,12 +1672,16 @@ export async function cmdStart(args = [], hooks = {}) {
 
     const state = {
       name: config.name,
+      kind,
       startedAt: budgeted.startedAt.toISOString(),
       budget: budgeted.record,
       workDir: config.workDir,
       runDir,
       backendPid,
       backendGroupPids,
+      backendSpec: config.target.backend?.cmd
+        ? { cmd: config.target.backend.cmd, cwd: config.target.backend.cwd, env: config.target.backend.env }
+        : null,
       frontendPid,
       frontendGroupPids,
       proxyPid,
@@ -1174,11 +1690,12 @@ export async function cmdStart(args = [], hooks = {}) {
       frontend: config.target.frontend,
       controlUrl,
       faultPreset,
+      faultSeed,
       viewport,
       locale,
       colorScheme,
       serverLogPath,
-      frontendLogPath,
+      frontendLogPath: kind === 'web' ? frontendLogPath : null,
       proxyLogPath,
       faultsLogPath,
       manifestPath,
@@ -1186,9 +1703,21 @@ export async function cmdStart(args = [], hooks = {}) {
     };
     fs.writeFileSync(stateFile, JSON.stringify(state, null, 2) + '\n', 'utf8');
 
-    // 5. Start one isolated Playwright browser driver per slot.
+    // 5. Start per-slot drivers (Playwright for web; stateless API drive scripts for api).
     assertBudgetOpen(budgeted);
-    if (withBrowsers) {
+    const apiDrivers = new Map();
+    if (kind === 'api') {
+      for (const slot of slots) {
+        const info = writeApiDriveScript(slot, {
+          runDir,
+          origin: `http://127.0.0.1:${slot.port}`,
+          controlUrl,
+          deadline: budgeted.deadlineAt.toISOString(),
+          secrets: config.secrets,
+        });
+        apiDrivers.set(slot.id, info);
+      }
+    } else if (withBrowsers) {
       console.log(`[ptal] starting ${slots.length} headless browser(s) (${viewport}, ${locale}, ${colorScheme})...`);
       try {
         state.drivers = await startDrivers(slots, {
@@ -1210,10 +1739,29 @@ export async function cmdStart(args = [], hooks = {}) {
       }
     }
 
+    const roundPlan = buildRoundPlan({
+      config,
+      slots,
+      runDir,
+      faultSeed,
+      includeWildcard,
+    });
+    const recheck = runOptionalRecheck(config, args, slots, runDir, hooks);
+
     const manifest = {
       ...state,
       docs: config.docs,
       seedSummary,
+      roundPlan: {
+        roundNumber: roundPlan.roundNumber,
+        commit: roundPlan.git.head,
+        wildcardEnabled: roundPlan.wildcardEnabled,
+        wildcardContextPath: roundPlan.wildcardEnabled ? path.join(runDir, 'wildcard-context.md') : null,
+        personasSummary: roundPlan.personasSummary,
+      },
+      recheck: recheck
+        ? { available: recheck.available, count: recheck.issues.length, mdPath: recheck.mdPath }
+        : null,
       slots: slots.map((s) => ({
         id: s.id,
         url: `http://127.0.0.1:${s.port}`,
@@ -1221,24 +1769,38 @@ export async function cmdStart(args = [], hooks = {}) {
         role: s.role || '',
         seeded: Boolean(s.seeded),
         faultInjected: Boolean(s.faultInjected),
+        behavioralPersona: roundPlan.personas?.[s.id]?.id || null,
         journey: s.journey || '',
-        driveScript: state.drivers.find((d) => d.id === s.id)?.script ?? null,
+        driveScript:
+          kind === 'api'
+            ? (apiDrivers.get(s.id)?.script ?? null)
+            : (state.drivers.find((d) => d.id === s.id)?.script ?? null),
         shotsDir: state.drivers.find((d) => d.id === s.id)?.shotsDir ?? null,
-        viewport: state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport,
+        tracesDir: apiDrivers.get(s.id)?.tracesDir ?? null,
+        viewport: kind === 'web' ? (state.drivers.find((d) => d.id === s.id)?.viewport ?? viewport) : null,
       })),
     };
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 
-    console.log(`\n[ptal] environment ready (${config.name})`);
+    console.log(`\n[ptal] environment ready (${config.name})${kind !== 'web' ? ` [${kind}]` : ''}`);
     console.log(`  Run dir:  ${runDir}`);
     if (backendUrl) console.log(`  Backend:  ${backendUrl}`);
-    console.log(`  Frontend: ${config.target.frontend.mode} (${config.target.frontend.dir || config.target.frontend.url})`);
-    console.log(`  Control:  ${controlUrl}/_ptal/status`);
+    if (kind === 'web' && config.target.frontend) {
+      console.log(`  Frontend: ${config.target.frontend.mode} (${config.target.frontend.dir || config.target.frontend.url})`);
+    }
+    console.log(`  Control:  ${controlUrl}/_ptal/status (fault seed: ${faultSeed})`);
     console.log(`  Sync log: ${scenarioLogPath}`);
     console.log(`  Manifest: ${manifestPath}`);
+    if (roundPlan.personasSummary) console.log(`  Personas: ${roundPlan.personasSummary}`);
     console.log('\n  Isolated Slots:');
     for (const s of manifest.slots) {
-      const flags = [s.role || 'user', s.faultInjected ? `FAULT:${faultPreset}` : 'normal'].join(', ');
+      const flags = [
+        s.role || 'user',
+        s.behavioralPersona ? `persona:${s.behavioralPersona}` : '',
+        s.faultInjected ? `FAULT:${faultPreset}` : 'normal',
+      ]
+        .filter(Boolean)
+        .join(', ');
       console.log(`    ${s.id.padEnd(16)} ${s.url.padEnd(24)} [${flags}]`);
       if (s.driveScript) console.log(`    ${''.padEnd(16)} drive: ${s.driveScript}`);
     }
@@ -1268,14 +1830,50 @@ export async function cmdStatus(args = []) {
     process.exit(1);
   }
   const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (state.mode === 'direct') {
+  if (state.mode === 'cli') {
+    const controlAlive = state.proxyPid
+      ? isGroupAlive(state.proxyPid, state.proxyGroupPids)
+      : isGroupAlive(state.faultControlPid, state.faultControlGroupPids);
+    const backendAlive = state.backendPid ? isGroupAlive(state.backendPid, state.backendGroupPids) : true;
+    let liveStatus = null;
+    if (controlAlive && state.controlUrl) {
+      try {
+        const r = await fetch(`${state.controlUrl}/_ptal/status`);
+        if (r.ok) liveStatus = await r.json();
+      } catch {
+        // ignore
+      }
+    }
+    const running = controlAlive && backendAlive;
+    console.log(
+      JSON.stringify(
+        {
+          running,
+          kind: 'cli',
+          mode: 'cli',
+          controlAlive,
+          backendAlive,
+          faultSeed: state.faultSeed ?? null,
+          runDir: state.runDir,
+          manifestPath: state.manifestPath,
+          liveStatus,
+        },
+        null,
+        2,
+      ),
+    );
+    if (!running) process.exit(1);
+    return;
+  }
+  if (state.mode === 'direct') {
+    const kind = state.kind || 'web';
     const browsers = (state.drivers ?? []).map((d) => ({
       slot: d.id,
       alive: isGroupAlive(d.pid, d.groupPids),
       script: d.script,
       viewport: d.viewport,
     }));
-    const browsersOk = state.withBrowsers === true && browsers.length > 0 && browsers.every((b) => b.alive);
+    const browsersOk = kind !== 'web' || (state.withBrowsers === true && browsers.length > 0 && browsers.every((b) => b.alive));
     const controlAlive = isGroupAlive(state.faultControlPid, state.faultControlGroupPids);
     let liveStatus = null;
     if (controlAlive && state.controlUrl) {
@@ -1291,12 +1889,14 @@ export async function cmdStatus(args = []) {
       JSON.stringify(
         {
           running,
+          kind,
           mode: 'direct',
           targetUrl: state.targetUrl,
           proxyAlive: false,
           controlAlive,
           faultsActive: Boolean(state.faultsActive),
           faultPreset: liveStatus?.faults?.config?.preset ?? state.faultPreset ?? null,
+          faultSeed: liveStatus?.faults?.seed ?? state.faultSeed ?? null,
           browsers,
           runDir: state.runDir,
           manifestPath: state.manifestPath,
@@ -1391,12 +1991,14 @@ export async function cmdFaults(args = []) {
       const parsed = JSON.parse(text);
       const status = parsed?.faults ?? parsed;
       const preset = parsed?.config?.preset ?? status?.config?.preset ?? parsed?.preset ?? 'unknown';
+      const seed = parsed?.seed ?? status?.seed ?? null;
       const injected = status?.injectedCount ?? 0;
       const passed = status?.passedCount ?? 0;
       const pending = Array.isArray(status?.pendingRules)
         ? status.pendingRules.length
         : (typeof parsed?.config?.pendingRules === 'number' ? parsed.config.pendingRules : 0);
-      console.log(`[ptal] faults: preset=${preset} injected=${injected} passed=${passed} pending=${pending}`);
+      const seedSuffix = seed != null ? ` seed=${seed}` : '';
+      console.log(`[ptal] faults: preset=${preset}${seedSuffix} injected=${injected} passed=${passed} pending=${pending}`);
     } catch {
       console.log(text);
     }
@@ -1443,6 +2045,8 @@ export async function cmdFaults(args = []) {
     if (delayMs) body.delayMs = Number(delayMs);
   } else if (sub === 'clear-rules') {
     body = { action: 'clear-rules' };
+  } else if (sub === 'seed') {
+    body = { seed: Number(filtered[1]) };
   } else {
     body = { preset: sub };
     const rate = getArg(filtered, '--rate', '');
@@ -1450,11 +2054,13 @@ export async function cmdFaults(args = []) {
     const delayMs = getArg(filtered, '--delay', '');
     const pathPrefix = getArg(filtered, '--path', '');
     const methods = getArg(filtered, '--methods', '');
+    const seed = getArg(filtered, '--seed', '');
     if (rate) body.rate = Number(rate);
     if (status) body.status = Number(status);
     if (delayMs) body.delayMs = Number(delayMs);
     if (pathPrefix) body.pathPrefix = pathPrefix;
     if (methods) body.methods = methods.split(',').map((m) => m.trim().toUpperCase());
+    if (seed) body.seed = Number(seed);
     if (hasFlag(filtered, '--drop')) body.drop = true;
     if (hasFlag(filtered, '--hang')) body.hang = true;
     if (hasFlag(filtered, '--html')) body.html = true;
@@ -1526,10 +2132,17 @@ export async function cmdLogs(args = []) {
     console.log(`\n=== ${faultsLog} (${flines.length} injected faults, showing last ${Math.min(20, flines.length)}) ===`);
     console.log(flines.slice(-20).join('\n'));
   }
+  const chaosLog = path.join(runDir, 'chaos.jsonl');
+  if (fs.existsSync(chaosLog)) {
+    const clines = fs.readFileSync(chaosLog, 'utf8').trim().split('\n').filter(Boolean);
+    console.log(`\n=== ${chaosLog} (${clines.length} process chaos events, showing last ${Math.min(20, clines.length)}) ===`);
+    console.log(clines.slice(-20).join('\n'));
+  }
 }
 
 export async function cmdStop(args = []) {
-  const { stateFile } = await resolveStateFile(args);
+  const { config, stateFile } = await resolveStateFile(args);
+  const clean = hasFlag(args, '--clean');
   let runDir = '';
   if (fs.existsSync(stateFile)) {
     try {
@@ -1539,5 +2152,24 @@ export async function cmdStop(args = []) {
     }
   }
   const stopped = stopRunning(stateFile);
-  console.log(stopped ? `[ptal] stopped harness (artifacts preserved at ${runDir})` : '[ptal] harness was not running');
+  if (config.teardown?.cmd) {
+    try {
+      execSync(config.teardown.cmd, {
+        cwd: config.teardown.cwd || config.baseDir,
+        timeout: config.teardown.timeoutMs || 15_000,
+        env: { ...process.env, PTAL_RUN_DIR: runDir, ...(config.teardown.env || {}) },
+        stdio: 'pipe',
+      });
+    } catch (err) {
+      console.error(`[ptal] teardown hook warning: ${err.message}`);
+    }
+  }
+  if (clean && runDir) {
+    cleanSensitiveRunFiles(runDir);
+  }
+  console.log(
+    stopped
+      ? `[ptal] stopped harness (artifacts preserved at ${runDir}${clean ? ', temp/secrets cleaned' : ''})`
+      : '[ptal] harness was not running',
+  );
 }

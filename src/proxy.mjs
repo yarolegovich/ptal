@@ -33,7 +33,7 @@ import { pathToFileURL } from 'node:url';
 
 import { isControlApiPath } from './config.mjs';
 import { MAX_SYNC_TIMEOUT_MS, createSyncHub, handleSyncHttp } from './sync.mjs';
-import { isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson } from './utils.mjs';
+import { isAllowedLocalOrigin, mulberry32, normalizeSeed, readBody, resolveContainedFile, safeJson } from './utils.mjs';
 
 const MAX_CONTROL_BODY_BYTES = 1_048_576;
 const MAX_PROXY_BODY_BYTES = 50 * 1_048_576;
@@ -231,6 +231,8 @@ export function createFaultEngine(initialPreset = 'off', options = {}) {
   );
 
   let config = { preset: VALID_PRESETS.has(initialPreset) ? initialPreset : 'off' };
+  let seed = normalizeSeed(typeof options === 'object' ? options.seed : null);
+  let rng = mulberry32(seed);
   let requestSeq = 0;
   let injectedCount = 0;
   let passedCount = 0;
@@ -241,7 +243,7 @@ export function createFaultEngine(initialPreset = 'off', options = {}) {
 
   function recordFault(entry) {
     injectedCount++;
-    const line = { ts: new Date().toISOString(), ...entry };
+    const line = { ts: new Date().toISOString(), seed, ...entry };
     recentFaults.push(line);
     if (recentFaults.length > 200) recentFaults.shift();
     if (faultsLogPath) {
@@ -283,14 +285,21 @@ export function createFaultEngine(initialPreset = 'off', options = {}) {
   }
 
   function setConfig(next) {
+    if (next?.seed != null && next.seed !== '') {
+      seed = normalizeSeed(next.seed);
+      rng = mulberry32(seed);
+      if (!next?.action && !next?.preset && !next?.mode) {
+        return { ...config, seed };
+      }
+    }
     if (next?.action === 'fail-next') {
       const added = addFailNextRule(next);
-      return { ...config, addedRule: added, pendingRules: pendingRules.length };
+      return { ...config, seed, addedRule: added, pendingRules: pendingRules.length };
     }
     if (next?.action === 'clear-rules' || next?.clearRules) {
       clearRules();
       if (!next?.preset && !next?.mode) {
-        return { ...config, pendingRules: 0 };
+        return { ...config, seed, pendingRules: 0 };
       }
     }
     const preset = next?.preset || (next?.mode === 'custom' ? 'custom' : null);
@@ -299,11 +308,12 @@ export function createFaultEngine(initialPreset = 'off', options = {}) {
     }
     config = { ...next, preset };
     transientSeen.clear();
-    return config;
+    return { ...config, seed };
   }
 
   function getStatus() {
     return {
+      seed,
       config,
       injectedCount,
       passedCount,
@@ -517,7 +527,7 @@ export function createFaultEngine(initialPreset = 'off', options = {}) {
         return null;
       }
       const rate = typeof config.rate === 'number' ? config.rate : 1.0;
-      if (rate < 1 && Math.random() > rate) {
+      if (rate < 1 && rng() > rate) {
         passedCount++;
         return null;
       }
@@ -672,7 +682,9 @@ export function createSlotServer({
   hangingSockets = new Set(),
 }) {
   const normalizedFrontend =
-    frontend || { mode: 'static', dir: '' };
+    !frontend || frontend.mode === 'none'
+      ? { mode: 'none' }
+      : frontend;
   const isStatic = normalizedFrontend.mode === 'static';
   const absStaticDir = isStatic ? path.resolve(normalizedFrontend.dir) : '';
   const staticIndexHtml = isStatic
@@ -684,7 +696,10 @@ export function createSlotServer({
   };
   const backendOrigin = backendUrl ? new URL(backendUrl).origin : '';
 
-  const isApiPath = (urlPath) => isProxyApiPath(urlPath, { apiPrefixes, healthPaths, rewriteOriginPrefixes });
+  const isApiPath = (urlPath) =>
+    normalizedFrontend.mode === 'none'
+      ? true
+      : isProxyApiPath(urlPath, { apiPrefixes, healthPaths, rewriteOriginPrefixes });
 
   const buildErrorPayload = (status, code, message) => faultErrorBody(status, code, message, errorEnvelope);
 
@@ -776,6 +791,13 @@ export function createSlotServer({
         res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
         res.end(buildErrorPayload(502, 'upstream_error', `Upstream error: ${err.message}`));
       }
+      return;
+    }
+
+    // API-only proxy mode (no frontend configured)
+    if (normalizedFrontend.mode === 'none') {
+      res.writeHead(404, { 'Content-Type': 'application/json; charset=utf-8' });
+      res.end(buildErrorPayload(404, 'not_found', 'No backend configured for this proxy slot'));
       return;
     }
 
@@ -1075,6 +1097,7 @@ export async function startProxyCluster({
   frontend,
   controlPort = 8100,
   faultPreset = 'off',
+  faultSeed = null,
   faultsLogPath = '',
   runId = '',
   scenarioLogPath = '',
@@ -1086,22 +1109,25 @@ export async function startProxyCluster({
   bootstrapStorage = DEFAULT_PROXY_OPTIONS.bootstrapStorage,
   errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope,
 }) {
-  if (!frontend) {
-    throw new Error('startProxyCluster requires frontend ({ mode: "static", dir } or { mode: "proxy", url })');
-  }
-  if (frontend.mode === 'static') {
-    const indexHtmlPath = path.join(path.resolve(frontend.dir), 'index.html');
+  const effectiveFrontend = !frontend || frontend.mode === 'none' ? { mode: 'none' } : frontend;
+  if (effectiveFrontend.mode === 'none') {
+    if (!backendUrl) {
+      throw new Error('startProxyCluster with no frontend requires backendUrl');
+    }
+  } else if (effectiveFrontend.mode === 'static') {
+    const indexHtmlPath = path.join(path.resolve(effectiveFrontend.dir), 'index.html');
     if (!fs.existsSync(indexHtmlPath)) {
       throw new Error(`Static frontend index.html not found at ${indexHtmlPath}`);
     }
-  } else if (frontend.mode === 'proxy') {
-    if (!frontend.url) throw new Error('frontend.mode "proxy" requires frontend.url');
+  } else if (effectiveFrontend.mode === 'proxy') {
+    if (!effectiveFrontend.url) throw new Error('frontend.mode "proxy" requires frontend.url');
   } else {
-    throw new Error(`Unsupported frontend.mode "${frontend.mode}". Use "static" or "proxy".`);
+    throw new Error(`Unsupported frontend.mode "${effectiveFrontend.mode}". Use "static", "proxy", or "none".`);
   }
 
   const faultEngine = createFaultEngine(faultPreset, {
     faultsLogPath,
+    seed: faultSeed,
     apiPrefixes,
     healthPaths,
     authPaths,
@@ -1133,7 +1159,7 @@ export async function startProxyCluster({
     const srv = createSlotServer({
       slot,
       backendUrl,
-      frontend,
+      frontend: effectiveFrontend,
       apiPrefixes,
       healthPaths,
       rewriteOriginPrefixes,
@@ -1184,6 +1210,7 @@ export async function startDirectFaultControl({
   slots,
   controlPort = 8100,
   faultPreset = 'off',
+  faultSeed = null,
   faultsLogPath = '',
   scenarioLogPath = '',
   targetUrl = '',
@@ -1195,6 +1222,7 @@ export async function startDirectFaultControl({
 }) {
   const faultEngine = createFaultEngine(faultPreset, {
     faultsLogPath,
+    seed: faultSeed,
     apiPrefixes,
     healthPaths,
     authPaths,
@@ -1243,8 +1271,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
     console.log(
       `PTAL proxy cluster listening: control=${cluster.controlUrl}, slots=${cluster.slots
         .map((s) => `${s.id}:${s.port}`)
-        .join(', ')} -> backend=${cfg.backendUrl || '(none)'}, frontend=${cfg.frontend.mode}:${
-        cfg.frontend.dir || cfg.frontend.url
+        .join(', ')} -> backend=${cfg.backendUrl || '(none)'}, frontend=${
+        cfg.frontend ? `${cfg.frontend.mode}:${cfg.frontend.dir || cfg.frontend.url || ''}` : 'none'
       }`,
     );
   }

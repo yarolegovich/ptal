@@ -1,9 +1,9 @@
 # PTAL — Please Take Agentic Look
 
 PTAL (Please Take Agentic Look) is a skill-driven QA, design review, redesign,
-and product mind-map toolkit for real web apps. Skills teach your coding agent
-the workflow and role rubrics; isolated localhost browser slots, a live
-fault-injection proxy, and an interactive HTML report server run underneath.
+and product mind-map toolkit for real web apps, HTTP APIs, and CLIs. Skills
+teach your coding agent the workflow and role rubrics; isolated slots, seeded
+HTTP and process chaos, and an interactive HTML report server run underneath.
 
 ## Quickstart
 
@@ -53,7 +53,7 @@ Site: [https://yarolegovich.github.io/ptal/](https://yarolegovich.github.io/ptal
 | [Design](https://yarolegovich.github.io/ptal/design.html) | Tactical design review & radical redesign |
 | [Advocate](https://yarolegovich.github.io/ptal/advocate.html) | Pushback / solution advocate |
 | [Decisions](https://yarolegovich.github.io/ptal/decisions.html) / [review-rounds.md](docs/review-rounds.md) | Rejection log, mind map, adjudication |
-| [cli.md](docs/cli.md) | Internal utility CLI (invoked by skills) |
+| [cli.md](docs/cli.md) / [non-visual.md](docs/non-visual.md) | Internal utility CLI, API/CLI targets, process chaos, rounds & rechecks |
 | [vite-api.md](docs/vite-api.md) / [direct-mode.md](docs/direct-mode.md) | Vite + API and deployed targets |
 | [layout.md](docs/layout.md) / [budget.md](docs/budget.md) | Repository layout and run budgets |
 | [history](docs/history/SURVEY-AND-ARCHITECTURE.md) / [rename.md](docs/rename.md) | Original survey and rename note |

@@ -162,13 +162,30 @@ function hasCommand(cmd) {
   return typeof cmd === 'string' && cmd.trim() !== '';
 }
 
+function targetKindOf(config) {
+  return config?.target?.kind || 'web';
+}
+
+function needsSlotPorts(config) {
+  const kind = targetKindOf(config);
+  if (kind === 'cli') return Boolean(config.target?.upstreamProxy);
+  return config.target?.mode !== 'direct';
+}
+
+function needsDriverPorts(config) {
+  return targetKindOf(config) === 'web';
+}
+
 function validateStructure(config, slots) {
   const problems = [];
+  const kind = targetKindOf(config);
+  const slotPortsNeeded = needsSlotPorts(config);
+  const driverPortsNeeded = needsDriverPorts(config);
+
   if (!Array.isArray(slots) || slots.length === 0) {
     problems.push('at least one slot is required');
   } else {
     const ids = new Set();
-    const direct = config.target?.mode === 'direct';
     for (const slot of slots) {
       if (!slot || typeof slot !== 'object' || typeof slot.id !== 'string' || !slot.id.trim()) {
         problems.push('every slot needs a non-empty id');
@@ -176,7 +193,7 @@ function validateStructure(config, slots) {
       }
       if (ids.has(slot.id)) problems.push(`duplicate slot id "${slot.id}"`);
       ids.add(slot.id);
-      if (direct) continue;
+      if (!slotPortsNeeded) continue;
       const port = Number(slot.port);
       if (!Number.isInteger(port) || port < 1 || port > 65535) {
         problems.push(`slot "${slot.id}" has invalid port ${slot.port}`);
@@ -184,16 +201,15 @@ function validateStructure(config, slots) {
     }
   }
 
-  for (const [label, port] of [
-    ['control', config.proxy.controlPort],
-    ['driver base', config.proxy.driverBasePort],
-  ]) {
+  const portFields = [['control', config.proxy.controlPort]];
+  if (driverPortsNeeded) portFields.push(['driver base', config.proxy.driverBasePort]);
+  for (const [label, port] of portFields) {
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
       problems.push(`${label} port ${port} is invalid`);
     }
   }
 
-  if (Array.isArray(slots) && slots.length > 0 && Number.isInteger(config.proxy.driverBasePort)) {
+  if (driverPortsNeeded && Array.isArray(slots) && slots.length > 0 && Number.isInteger(config.proxy.driverBasePort)) {
     const lastDriver = config.proxy.driverBasePort + slots.length - 1;
     if (lastDriver > 65535) {
       problems.push(
@@ -202,12 +218,31 @@ function validateStructure(config, slots) {
     }
   }
 
+  if (kind === 'cli') {
+    if (config.target.backend && !isHttpUrl(config.target.backend.url)) {
+      problems.push(`backend url is invalid: ${config.target.backend?.url}`);
+    }
+    if (config.target.binDir && !hasCommand(config.target.buildCmd) && !fs.existsSync(config.target.binDir)) {
+      problems.push(`cli binDir not found at ${config.target.binDir}`);
+    }
+    return problems;
+  }
+
   if (config.target?.mode === 'direct') {
     if (!isHttpUrl(config.target.url)) problems.push(`target.url is invalid: ${config.target?.url}`);
     return problems;
   }
 
   const backend = config.target.backend;
+  if (kind === 'api') {
+    if (!backend) {
+      problems.push('api target requires target.backend (or target.url for direct mode)');
+    } else if (!isHttpUrl(backend.url)) {
+      problems.push(`backend url is invalid: ${backend?.url}`);
+    }
+    return problems;
+  }
+
   if (backend && !isHttpUrl(backend.url)) {
     problems.push(`backend url is invalid: ${backend?.url}`);
   }
@@ -234,14 +269,17 @@ function validateSeed(config) {
 }
 
 function portBindings(config, slots) {
-  const direct = config.target?.mode === 'direct';
+  const slotPortsNeeded = needsSlotPorts(config);
+  const driverPortsNeeded = needsDriverPorts(config);
   const bindings = [{ port: config.proxy.controlPort, label: 'control' }];
   slots.forEach((slot, index) => {
-    if (!direct) bindings.push({ port: Number(slot.port), label: `slot:${slot.id}` });
-    bindings.push({
-      port: config.proxy.driverBasePort + index,
-      label: `driver:${slot.id}`,
-    });
+    if (slotPortsNeeded) bindings.push({ port: Number(slot.port), label: `slot:${slot.id}` });
+    if (driverPortsNeeded) {
+      bindings.push({
+        port: config.proxy.driverBasePort + index,
+        label: `driver:${slot.id}`,
+      });
+    }
   });
   return bindings;
 }
@@ -308,14 +346,17 @@ async function checkPorts(config, slots, probePort) {
     return check('ports', 'fail', detail);
   }
 
-  const driverStart = config.proxy.driverBasePort;
-  const driverEnd = driverStart + slots.length - 1;
-  const drivers = slots.length === 1 ? String(driverStart) : `${driverStart}-${driverEnd}`;
-  if (config.target?.mode === 'direct') {
-    return check('ports', 'pass', `control ${config.proxy.controlPort}, drivers ${drivers} are free`);
+  const parts = [`control ${config.proxy.controlPort}`];
+  if (needsSlotPorts(config)) {
+    parts.push(`slots ${slots.map((slot) => slot.port).join(', ')}`);
   }
-  const slotPorts = slots.map((slot) => slot.port).join(', ');
-  return check('ports', 'pass', `control ${config.proxy.controlPort}, slots ${slotPorts}, drivers ${drivers} are free`);
+  if (needsDriverPorts(config)) {
+    const driverStart = config.proxy.driverBasePort;
+    const driverEnd = driverStart + slots.length - 1;
+    const drivers = slots.length === 1 ? String(driverStart) : `${driverStart}-${driverEnd}`;
+    parts.push(`drivers ${drivers}`);
+  }
+  return check('ports', 'pass', `${parts.join(', ')} are free`);
 }
 
 function joinHealth(base, healthPath) {
@@ -346,7 +387,12 @@ async function probeHttp(url, { timeoutMs, acceptAnyStatus, fetchImpl }) {
 
 async function checkBackend(config, options) {
   const backend = config.target.backend;
-  if (!backend) return check('backend', 'pass', 'not configured');
+  if (!backend) {
+    if (targetKindOf(config) === 'cli') {
+      return check('backend', 'skip', 'skipped (not configured for cli target)');
+    }
+    return check('backend', 'pass', 'not configured');
+  }
 
   const url = joinHealth(backend.url, backend.health);
   const probe = await probeHttp(url, { ...options, acceptAnyStatus: false });
@@ -360,6 +406,22 @@ async function checkBackend(config, options) {
 }
 
 async function checkFrontend(config, options) {
+  const kind = targetKindOf(config);
+  if (kind === 'cli') {
+    return check('frontend', 'skip', 'skipped (not used for cli target)');
+  }
+  if (kind === 'api') {
+    if (config.target?.mode === 'direct') {
+      const url = config.target.url;
+      const probe = await probeHttp(url, { ...options, acceptAnyStatus: true });
+      if (probe.reachable) {
+        return check('frontend', 'pass', `direct api target reachable at ${url} (${probe.status})`);
+      }
+      return check('frontend', 'fail', `direct api target unreachable at ${url}${probe.error ? ` (${probe.error})` : ''}`);
+    }
+    return check('frontend', 'skip', 'skipped (not used for api target)');
+  }
+
   if (config.target?.mode === 'direct') {
     const url = config.target.url;
     const probe = await probeHttp(url, { ...options, acceptAnyStatus: true });
@@ -476,19 +538,23 @@ export async function runDoctor(options = {}) {
   const probeTimeoutMs = options.probeTimeoutMs ?? 2000;
   const httpOptions = { timeoutMs: probeTimeoutMs, fetchImpl };
 
-  const [nodeCheck, playwrightCheck, loaded] = await Promise.all([
+  const [nodeCheck, loaded] = await Promise.all([
     Promise.resolve(checkNodeVersion(options.nodeVersion, options.nodeRange)),
-    withBrowsers
-      ? checkPlaywright(launchChromium)
-      : Promise.resolve(check('playwright', 'skip', 'skipped (--no-browsers)')),
     options.config
       ? Promise.resolve({
           config: options.config,
           slots: Array.isArray(options.slots) ? options.slots : [],
-          check: check('config', 'ok', `inline (--url ${options.config.target?.url || ''}, ${(options.slots || []).length} slot(s))`),
+          check: check('config', 'pass', `inline (--url ${options.config.target?.url || ''}, ${(options.slots || []).length} slot(s))`),
         })
       : loadAndValidate(options.configPath, cwd),
   ]);
+
+  const kind = loaded.config ? targetKindOf(loaded.config) : 'web';
+  const playwrightCheck = !withBrowsers
+    ? check('playwright', 'skip', 'skipped (--no-browsers)')
+    : kind !== 'web'
+      ? check('playwright', 'skip', `skipped (not required for ${kind} target)`)
+      : await checkPlaywright(launchChromium);
 
   if (!loaded.config) {
     return finishReport(

@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 
 import { cmdCapture } from '../src/capture.mjs';
+import { cmdChaos } from '../src/chaos.mjs';
 import { cmdDoctor } from '../src/doctor.mjs';
 import {
   cmdFaults,
@@ -17,7 +18,9 @@ import {
   cmdStop,
 } from '../src/harness.mjs';
 import { cmdProductMap } from '../src/product-map.mjs';
+import { cmdRecheck } from '../src/recheck.mjs';
 import { cmdReport } from '../src/report.mjs';
+import { cmdRounds } from '../src/rounds.mjs';
 import { cmdSkills } from '../src/skills.mjs';
 
 const HELP = `ptal — internal utilities for PTAL skills.
@@ -27,19 +30,24 @@ Usage:
   ptal <command> [options]
 
 Setup:
-  init [--dir <path>] [--force]       Scaffold ptal.config.mjs, .ptal/*, and rejections.md
-  doctor [--config <path>]            Preflight Node, Playwright Chromium, ports, and config
+  init [--kind web|api|cli] [--dir <path>] [--force]
+                                      Scaffold ptal.config.mjs, .ptal/*, rejections.md, and rounds.md
+  doctor [--config <path>]            Preflight Node, target prerequisites, ports, and config
   skills install [--target ...]       Install bundled PTAL skills into .claude/ and .agents/
 
 Harness:
-  start [--config <path>] [--url <url>] [--wall-clock <Ns|Nm>] [options]
-                                      Start proxy cluster (or attach to running --url) and slot browsers
-  stop [--config <path>] [--url <url>] Stop running PTAL processes; preserve run artifacts
+  start [--config <path>] [--url <url>] [--kind web|api|cli] [--wall-clock <Ns|Nm>] [--fault-seed <n>] [--recheck] [options]
+                                      Start harness and per-slot drivers (web, api, or cli)
+  stop [--config <path>] [--url <url>] [--clean]
+                                      Stop running PTAL processes; preserve run artifacts
   status [--config <path>] [--url <url>] Check health of backend, proxy, fault engine, and drivers
-  logs [--config <path>] [--errors]   Inspect backend logs and injected faults.jsonl
-  faults <preset|fail-next|...>       Live-switch fault profiles (--verbose/--json for full payload)
+  logs [--config <path>] [--errors]   Inspect backend logs, faults.jsonl, and chaos.jsonl
+  faults <preset|fail-next|seed|...>  Live-switch HTTP fault profiles (--seed, --verbose/--json)
+  chaos <start|once|status|stop>      Seeded process-level chaos (freeze, kill, restart)
 
 Utilities:
+  rounds <list|plan|record>           Cross-round history, behavioral personas, and wildcard context
+  recheck list [--run-dir <dir>]      Optional open-issue discovery for regression rechecking
   capture [--from-shots] [options]    GET-only sweep (or --from-shots dedup + nav-graph.json)
   report [--input <file>] [--stop]    Render interactive HTML report to <tmpdir>/ptal-reports & serve
   mind-map [build|summary]            Build/print .ptal/product-map.* (on-demand only)
@@ -76,6 +84,15 @@ try {
       break;
     case 'faults':
       await cmdFaults(rest);
+      break;
+    case 'chaos':
+      await cmdChaos(rest);
+      break;
+    case 'rounds':
+      await cmdRounds(rest);
+      break;
+    case 'recheck':
+      await cmdRecheck(rest);
       break;
     case 'capture':
       await cmdCapture(rest);

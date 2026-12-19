@@ -105,7 +105,7 @@ function collectEvidence(raw) {
   if (Array.isArray(raw)) {
     for (const item of raw) push(item);
   } else if (raw && typeof raw === 'object') {
-    for (const key of ['screenshots', 'netlog_ids', 'log_refs', 'code_refs', 'files', 'links']) {
+    for (const key of ['screenshots', 'transcripts', 'traces', 'netlog_ids', 'log_refs', 'code_refs', 'files', 'links']) {
       if (Array.isArray(raw[key])) raw[key].forEach(push);
     }
   }
@@ -163,9 +163,11 @@ function normalizeItem(raw, index, runDir) {
   }
 
   const screenshots = [];
+  const artifacts = [];
   const refs = [];
   for (const ref of evidenceRefs) {
-    const ext = path.extname(ref.split('?')[0].split('#')[0]).toLowerCase();
+    const cleanRef = ref.split('?')[0].split('#')[0];
+    const ext = path.extname(cleanRef).toLowerCase();
     if (IMAGE_MIME[ext]) {
       let src = '';
       if (runDir) {
@@ -180,6 +182,28 @@ function normalizeItem(raw, index, runDir) {
       }
       if (src) screenshots.push({ label: ref, src });
       else refs.push(ref);
+    } else if ((cleanRef.endsWith('.transcript.json') || cleanRef.endsWith('.trace.json')) && runDir) {
+      const rel = path.isAbsolute(ref) ? path.relative(path.resolve(runDir), ref) : ref;
+      const candidate = resolveContainedFile(runDir, rel);
+      let loaded = null;
+      if (candidate) {
+        try {
+          if (fs.statSync(candidate).size <= 512 * 1024) {
+            loaded = JSON.parse(fs.readFileSync(candidate, 'utf8'));
+          }
+        } catch {
+          loaded = null;
+        }
+      }
+      if (loaded) {
+        artifacts.push({
+          kind: cleanRef.endsWith('.transcript.json') ? 'transcript' : 'trace',
+          label: ref,
+          data: loaded,
+        });
+      } else {
+        refs.push(ref);
+      }
     } else {
       refs.push(ref);
     }
@@ -207,6 +231,7 @@ function normalizeItem(raw, index, runDir) {
     caveat,
     repro: traces.length === 1 && !traces[0].label ? traces[0].steps : [],
     screenshots,
+    artifacts,
     refs,
     advocate,
     judge,
@@ -261,6 +286,8 @@ export function loadReportInput({ inputFile = '', runDir = '' } = {}) {
   let metaTitle = '';
   let metaNote = '';
   let rawCujs = [];
+  let rawRechecks = [];
+  let rawRoundMeta = null;
   if (text.trim().startsWith('{')) {
     try {
       const parsed = JSON.parse(text);
@@ -268,12 +295,14 @@ export function loadReportInput({ inputFile = '', runDir = '' } = {}) {
       if (typeof parsed.note === 'string') metaNote = parsed.note.trim();
       const cujList = parsed.cujs ?? parsed.journeys ?? parsed.scenarios;
       if (Array.isArray(cujList)) rawCujs = cujList;
+      if (Array.isArray(parsed.rechecks)) rawRechecks = parsed.rechecks;
+      if (parsed.roundMeta && typeof parsed.roundMeta === 'object') rawRoundMeta = parsed.roundMeta;
     } catch {
       // JSONL
     }
   }
   const rawItems = parseFindingsText(text);
-  return { file, rawItems, metaTitle, metaNote, rawCujs };
+  return { file, rawItems, metaTitle, metaNote, rawCujs, rawRechecks, rawRoundMeta };
 }
 
 function normalizeCujs(rawCujs = [], runDir = '') {
@@ -336,11 +365,36 @@ function renderRefLink(ref, hasRunDir) {
   return `<code class="ref-pill">${safe}</code>`;
 }
 
+function renderArtifactCard(art) {
+  const d = art.data || {};
+  if (art.kind === 'transcript') {
+    const cmdStr = Array.isArray(d.command) ? d.command.join(' ') : String(d.command || art.label);
+    const exitCode = d.exitCode ?? (Array.isArray(d.results) ? `race(${d.results.length})` : '?');
+    const exitCls = exitCode === 0 ? 'ok' : 'bad';
+    const parts = [];
+    if (d.stdout) parts.push(`<div class="art-sub">stdout</div><pre class="art-pre">${escapeHtml(String(d.stdout).slice(0, 4000))}</pre>`);
+    if (d.stderr) parts.push(`<div class="art-sub">stderr</div><pre class="art-pre">${escapeHtml(String(d.stderr).slice(0, 4000))}</pre>`);
+    if (Array.isArray(d.results)) {
+      parts.push(`<pre class="art-pre">${escapeHtml(JSON.stringify(d.results.map((r) => ({ exitCode: r.exitCode, durationMs: r.durationMs, stderr: r.stderr?.slice(0, 200) })), null, 2))}</pre>`);
+    }
+    return `<details class="art-card"><summary><span class="art-badge ${exitCls}">exit ${escapeHtml(String(exitCode))}</span> <code>${escapeHtml(cmdStr)}</code> <span class="art-meta">${escapeHtml(art.label)}${d.durationMs != null ? ` · ${d.durationMs}ms` : ''}</span></summary><div class="art-body">${parts.join('') || '<p class="muted">(no output)</p>'}</div></details>`;
+  }
+  const reqMethod = d.request?.method || d.method || 'HTTP';
+  const reqUrl = d.request?.url || d.url || d.path || art.label;
+  const status = d.status ?? d.response?.status ?? (d.networkError ? 'ERR' : (Array.isArray(d.results) ? `race(${d.results.length})` : '?'));
+  const statusCls = typeof status === 'number' && status >= 200 && status < 400 ? 'ok' : 'bad';
+  const faultTag = d.injected ? ` <span class="art-badge warn">fault:${escapeHtml(d.faultReason || 'injected')}</span>` : '';
+  const body = d.response?.body || (d.networkError ? d.networkError : '') || (Array.isArray(d.events) ? d.events.join('\n') : '') || (Array.isArray(d.results) ? JSON.stringify(d.results.map((r) => ({ status: r.status, durationMs: r.durationMs, error: r.networkError })), null, 2) : '');
+  return `<details class="art-card"><summary><span class="art-badge ${statusCls}">${escapeHtml(String(status))}</span>${faultTag} <code>${escapeHtml(`${reqMethod} ${reqUrl}`)}</code> <span class="art-meta">${escapeHtml(art.label)}${d.durationMs != null ? ` · ${d.durationMs}ms` : ''}</span></summary><div class="art-body">${body ? `<pre class="art-pre">${escapeHtml(String(body).slice(0, 4000))}</pre>` : '<p class="muted">(empty body)</p>'}</div></details>`;
+}
+
 export function renderReportHtml({
   title = 'PTAL Report',
   note = '',
   items = [],
   cujs = [],
+  rechecks = [],
+  roundMeta = null,
   reportId = crypto.randomBytes(6).toString('hex'),
   generatedAt = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
   rejectionsPath = '.ptal/rejections.md',
@@ -354,8 +408,9 @@ export function renderReportHtml({
         const itemTraces = Array.isArray(item.traces) && item.traces.length
           ? item.traces
           : (Array.isArray(item.repro) && item.repro.length ? [{ label: '', steps: item.repro }] : []);
+        const itemArtifacts = Array.isArray(item.artifacts) ? item.artifacts : [];
         const hasDetails = Boolean(
-          itemTraces.length || item.caveat || item.screenshots.length || item.refs.length || item.advocate || item.judge,
+          itemTraces.length || item.caveat || item.screenshots.length || itemArtifacts.length || item.refs.length || item.advocate || item.judge,
         );
         const detailBlocks = [];
         for (const trace of itemTraces) {
@@ -372,6 +427,11 @@ export function renderReportHtml({
             `<div class="detail-group"><div class="detail-label">Screenshots</div><div class="shots">${item.screenshots
               .map((s) => `<button type="button" class="shot-btn" data-shot-src="${escapeHtml(s.src)}" data-shot-label="${escapeHtml(s.label)}"><img src="${escapeHtml(s.src)}" alt="${escapeHtml(s.label)}" /><span>${escapeHtml(s.label)}</span></button>`)
               .join('')}</div></div>`,
+          );
+        }
+        if (itemArtifacts.length) {
+          detailBlocks.push(
+            `<div class="detail-group"><div class="detail-label">Transcripts &amp; Traces</div><div class="art-list">${itemArtifacts.map(renderArtifactCard).join('')}</div></div>`,
           );
         }
         if (item.refs.length) {
@@ -477,11 +537,50 @@ export function renderReportHtml({
       </div>
     </section>`;
 
+  const recheckList = Array.isArray(rechecks) ? rechecks : [];
+  const recheckPanelHtml = recheckList.length === 0 ? '' : `
+    <section class="cuj-panel" id="recheck-panel" aria-label="Open-issue rechecks">
+      <div class="cuj-head">
+        <div class="cuj-head-left">
+          <h2>Open-issue rechecks</h2>
+          <span class="cuj-counts">${recheckList.length} issue(s)</span>
+        </div>
+      </div>
+      <div class="cuj-grid">
+        ${recheckList.map((rc) => {
+          const st = String(rc.status || 'open').toLowerCase();
+          const cls = st === 'fixed' ? 'ok' : st === 'still-reproduces' ? 'bad' : 'info';
+          const num = rc.number ? `#${rc.number}` : '';
+          const titleHtml = rc.url
+            ? `<a href="${escapeHtml(rc.url)}" target="_blank" rel="noopener">${escapeHtml(`${num} ${rc.title || ''}`.trim())}</a>`
+            : escapeHtml(`${num} ${rc.title || ''}`.trim());
+          return `<div class="cuj-card"><div class="cuj-top"><span class="cuj-title">${titleHtml}</span><span class="cuj-pill ${cls}">${escapeHtml(st)}</span></div>${rc.notes ? `<div class="cuj-notes">${inlineCode(rc.notes)}</div>` : ''}</div>`;
+        }).join('\n        ')}
+      </div>
+    </section>`;
+
+  const roundChips = [];
+  if (roundMeta?.kind) roundChips.push(`kind: ${roundMeta.kind}`);
+  if (roundMeta?.commit) roundChips.push(`commit: ${roundMeta.commit}`);
+  if (roundMeta?.faultSeed) roundChips.push(`fault-seed: ${roundMeta.faultSeed}`);
+  if (roundMeta?.chaosSeed) roundChips.push(`chaos-seed: ${roundMeta.chaosSeed}`);
+  if (roundMeta?.personasSummary) roundChips.push(`personas: ${roundMeta.personasSummary}`);
+  const roundMetaHtml = roundChips.length
+    ? `<div class="round-meta-bar">${roundChips.map((c) => `<span class="cuj-pill slot">${escapeHtml(c)}</span>`).join(' ')}</div>`
+    : '';
+
   const clientData = {
     reportId,
     title,
     rejectionsPath,
     served,
+    commit: roundMeta?.commit || '',
+    rechecks: recheckList.map((rc) => ({
+      number: rc.number || null,
+      title: rc.title || '',
+      status: rc.status || 'open',
+      url: rc.url || '',
+    })),
     cujs: cujList.map((c, idx) => ({ index: idx, id: c.id || `cuj-${idx + 1}`, title: c.title, checked: Boolean(c.checked) })),
     items: items.map(({ index, id, severity, title: t, fix, decision, comment, reason }) => ({
       index,
@@ -842,6 +941,18 @@ export function renderReportHtml({
   .cuj-more summary { cursor: pointer; font-size: 11px; font-weight: 600; color: var(--accent); }
   .cuj-more-body { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
   .cuj-steps { margin: 0; padding-left: 16px; font-size: 11.5px; color: var(--muted); display: grid; gap: 2px; }
+  .round-meta-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 20px 0; }
+  .art-list { display: grid; gap: 6px; }
+  .art-card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+  .art-card summary { cursor: pointer; font-size: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .art-badge { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+  .art-badge.ok { background: var(--fix-bg); color: var(--fix-ink); }
+  .art-badge.bad { background: var(--p0-bg); color: var(--p0-ink); }
+  .art-badge.warn { background: var(--note-bg); color: var(--note-ink); }
+  .art-meta { font-size: 11px; color: var(--muted); margin-left: auto; }
+  .art-body { margin-top: 8px; }
+  .art-sub { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 4px 0 2px; }
+  .art-pre { margin: 0; padding: 8px; background: var(--surface-alt); border: 1px solid var(--border); border-radius: 4px; font-size: 11.5px; overflow-x: auto; max-height: 280px; white-space: pre-wrap; word-break: break-word; }
 </style>
 </head>
 <body>
@@ -870,8 +981,10 @@ export function renderReportHtml({
   </header>
 
   ${note ? `<div class="note-banner">${escapeHtml(note)}</div>` : ''}
+  ${roundMetaHtml}
 
   <main>
+    ${recheckPanelHtml}
     ${cujPanelHtml}
     <div class="table-wrap">
       <table>
@@ -1151,6 +1264,17 @@ export function renderReportHtml({
         lines.push(fmt(item) + (item.fix ? ' — ' + item.fix : ''));
         pushComment(item, 'Comment');
       }
+      if (data.commit) {
+        lines.push('  - Footer tag for future rechecks: \`Found by PTAL at ' + data.commit + '.\`');
+      }
+      lines.push('');
+    }
+    const fixedRechecks = (data.rechecks || []).filter((r) => String(r.status || '').toLowerCase() === 'fixed' && r.number);
+    if (fixedRechecks.length) {
+      lines.push('### Rechecks verified fixed (' + fixedRechecks.length + ')');
+      for (const rc of fixedRechecks) {
+        lines.push('- Close #' + rc.number + (rc.title ? ' (' + rc.title + ')' : '') + (data.commit ? ' — verified fixed at \`' + data.commit + '\`' : ''));
+      }
       lines.push('');
     }
     if (groups.reject.length) {
@@ -1239,12 +1363,44 @@ export function writeFindingsReport({
   const resolvedNote = note || loaded.metaNote || '';
   const items = loaded.rawItems.map((raw, idx) => normalizeItem(raw, idx, effectiveRunDir));
   const cujs = normalizeCujs(loaded.rawCujs, effectiveRunDir);
+  let rechecks = Array.isArray(loaded.rawRechecks) ? loaded.rawRechecks : [];
+  if (!rechecks.length && effectiveRunDir) {
+    const rcFile = path.join(effectiveRunDir, 'rechecks.json');
+    if (fs.existsSync(rcFile)) {
+      try {
+        const parsedRc = JSON.parse(fs.readFileSync(rcFile, 'utf8'));
+        if (Array.isArray(parsedRc.issues)) rechecks = parsedRc.issues;
+      } catch {
+        // ignore
+      }
+    }
+  }
+  let roundMeta = loaded.rawRoundMeta || null;
+  if (!roundMeta && effectiveRunDir) {
+    const mFile = path.join(effectiveRunDir, 'manifest.json');
+    if (fs.existsSync(mFile)) {
+      try {
+        const m = JSON.parse(fs.readFileSync(mFile, 'utf8'));
+        roundMeta = {
+          kind: m.kind || '',
+          commit: m.roundPlan?.commit || '',
+          faultSeed: m.faultSeed || null,
+          chaosSeed: m.chaosSeed || null,
+          personasSummary: m.roundPlan?.personasSummary || '',
+        };
+      } catch {
+        // ignore
+      }
+    }
+  }
   const htmlPath = uniqueReportPath({ title: resolvedTitle, out });
   const html = renderReportHtml({
     title: resolvedTitle,
     note: resolvedNote,
     items,
     cujs,
+    rechecks,
+    roundMeta,
     rejectionsPath,
     hasRunDir: Boolean(effectiveRunDir && fs.existsSync(effectiveRunDir)),
     served,

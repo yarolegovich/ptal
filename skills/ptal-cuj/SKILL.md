@@ -1,195 +1,99 @@
 ---
 name: ptal-cuj
 description: >-
-  Orchestrates multi-user end-to-end Critical User Journey (CUJ) UI testing and
-  live chaos/fault-injection testing against a real backend using PTAL's
-  isolated multi-origin proxy, per-slot Playwright drivers, DOM layout linter,
-  and screenshot curator. Use when asked to run E2E UI testing, CUJ testing,
-  multi-user QA, or network resilience testing on any web or hybrid app.
+  Orchestrates multi-user end-to-end Critical User Journey (CUJ) and chaos
+  testing across web apps, HTTP APIs, and CLIs using PTAL's isolated per-slot
+  drivers, seeded HTTP fault proxy, process chaos engine, and cross-slot sync.
 ---
 
-# PTAL Multi-User CUJ & Chaos UI Testing
+# PTAL Multi-User Journey & Chaos Testing
 
 This skill is the **execute** phase of [ptal](../ptal/SKILL.md) (`/ptal`).
 It is not the entry point. Testers report evidence back to the orchestrator in
-plain Markdown (or via `drive note`). They do not advocate or adjudicate.
+plain Markdown and append each confirmed finding live via `drive note`. They do
+not advocate or adjudicate.
 
-Run realistic, concurrent multi-user UI testing by launching parallel tester
-subagents, each driving its own isolated headless browser on its own localhost
-origin (`127.0.0.1:8101..8199`), against **one shared real backend**. Dedicated
-chaos slots sit behind PTAL's live fault-injection proxy so resilience is
-verified without restarting tabs or losing in-memory state.
+## Target Kinds
+
+Check `manifest.json` (`kind: "web" | "api" | "cli"`):
+
+- **`web`**: Isolated per-slot Playwright browsers (`open`, `inspect`, `click`,
+  `fill`, `double-click`, `click-then`, `batch`, `shot`, `netlog`, `errors --all`).
+- **`api`**: Isolated per-slot stateful HTTP clients (`req`, `auth`, `race`,
+  `stream`, `batch`, `netlog`, `errors --all`), writing `.trace.json` under
+  `<runDir>/traces/<slot>/`.
+- **`cli`**: Isolated per-slot sandboxes (`HOME`, `XDG_*`, `TMPDIR`, `work/`,
+  `env.sh`, stub browser opener) driven via `drive run`, `drive pty`,
+  `drive bg`, `drive fs-snapshot`/`fs-diff`, and `drive race`, writing
+  `.transcript.json` under `<runDir>/transcripts/<slot>/`. Never run commands
+  against the user's real `HOME`.
+
+All three kinds share `drive sync signal <name>`, `drive sync wait <name>`, and
+`drive note`.
 
 ## Deployed targets (direct mode)
 
-When `ptal.config.mjs` sets `target: { url }`, PTAL does not start the proxy.
-`ptal start` opens that URL in a separate Playwright context per slot. Auth
-comes from the slot's `storageState` (omit it for an anonymous session).
+When `ptal.config.mjs` sets `target: { url }` (for `web` or `api`), PTAL skips
+the local proxy. Web slots get isolated Playwright contexts with auth from each
+slot's `storageState`; API slots send requests directly to `target.url`.
+**Do not run writes against production.** Prefer a staging URL and read-only
+journeys unless the user explicitly asked for production writes.
 
-Slots with `faultInjected: true` apply the same presets and `fail-next` rules
-in the browser, including cross-origin APIs such as `https://api.example/...`.
-`ptal faults` switches them live. Injected responses carry `X-PTAL-Fault`
-and are appended to `faults.jsonl`. Slots without `faultInjected` are unchanged.
-The direct-mode default preset is `off`.
+## Brief Every Parallel Tester Subagent
 
-**Do not run writes against production.** Clicks that submit, delete, or check
-out mutate that deployed host when the request is not faulted. Prefer a staging
-URL and read-only journeys unless the user explicitly asked for production writes.
+Launch one subagent per slot listed in `<runDir>/manifest.json` concurrently:
 
-Smoke-test with `<runDir>/slots/<slot>/drive open /`. Direct mode exposes
-`/_ptal/faults` on its fault-control port (not a proxy).
+1. **Exact assignment:** Give the slot its `drive` script path, charter (from
+   `.ptal/journeys.md` or `<runDir>/wildcard-context.md` for a wildcard slot),
+   its rotated **behavioral persona** from `<runDir>/round-plan.json`, and any
+   assigned open issues from `<runDir>/rechecks.md` to recheck **first**.
+2. **Adopt the behavioral persona:**
+   - `newcomer`: follow README/docs verbatim; flag doc/output drift.
+   - `impatient`: double-submit (`double-click` / `race`), cancel/reload/`Ctrl-C` (`pty --sigint-after`) mid-flight, retry immediately.
+   - `careless`: bad flags, stale IDs, wrong dirs, empty/long/Unicode inputs.
+   - `scripter`: strict JSON output, exit codes, non-TTY pipes, headers, pagination.
+   - `adversary`: probe cross-user reads/writes/cancels, bad/expired tokens, and secret leaks in logs/errors.
+   - `long-session`: multi-turn state across reloads, token refreshes, and restarts.
+   - `keyboard-a11y` *(web)*: keyboard-only navigation, focus traps, tap targets, narrow viewports.
+3. **Flush findings incrementally:** Run `drive note --json '<object>'` (or
+   `drive note "<text>"`) as soon as a bug is confirmed so a wall-clock cutoff
+   never loses findings. Always attach exact evidence paths (PNG, `.trace.json`,
+   `.transcript.json`, `netlog` IDs, `file:line`, and `chaos.jsonl`/`faults.jsonl`
+   lines when chaos was active).
+4. **Coordinate multi-user flows directly:** Use `drive sync signal <name>`
+   (for example, `invited`) and `drive sync wait <name>` rather than routing
+   signals through the orchestrator. The control server appends both events to
+   `<runDir>/scenario.log`.
 
-## Prerequisites & Project References
+## Seeded HTTP & Process Chaos
 
-Before dispatching tester subagents, read the target repository's PTAL files
-(configured in `ptal.config.mjs`):
+- **HTTP faults (`web` and `api` chaos slots, or `cli` with `upstreamProxy`):**
+  Switch presets live with `npx ptal faults flaky|write-500|html-502|auth-401|offline|off`
+  or `npx ptal faults fail-next POST /api/items 503`. Replay probabilistic runs
+  with `--fault-seed <n>` or `npx ptal faults seed <n>`.
+- **Process chaos (local managed backends and CLI `bg` daemons):**
+  Run clean rechecks first, then start seeded process chaos:
+  ```bash
+  npx ptal chaos start --seed 4242 --interval 60:180 --hold 5:20 --minutes 20
+  # Or trigger one deterministic fault:
+  npx ptal chaos once server-kill --hold 3
+  ```
+  Tell slots that chaos is active so they check `chaos.jsonl` / `faults.jsonl`
+  before filing: an injected fault is expected; the finding is poor handling
+  (stuck state, corrupted data, leaked secrets, unhelpful error, or no recovery).
 
-- `ptal.config.mjs` — target backend/frontend, API prefixes, viewport/locale
-- `<runDir>/scenarios.md` — journey charters for this run, when the orchestrator
-  has written them; otherwise use `.ptal/journeys.md`. A scenario can name
-  several actors, the ordered steps for each actor, sync points, and the effect
-  the other actor should observe. Follow the steps for your slot in that order.
-- `.ptal/journeys.md` — journey charters and action variability menu
-- `.ptal/by-design.md` — intentional behaviors & local-preview exclusions
-- [Triage, Deduplication & Report Template](./references/triage-rubric.md)
+## Wrap Up Execution
 
-## Workflow
-
-### 1. Start the Multi-Origin Harness
-
-From the target repo root:
-
-```bash
-npx ptal start                      # preflight (doctor) runs automatically
-# Or attach to an already-running server without a config file:
-npx ptal start --url http://localhost:3000
-```
-
-Optional overrides: `--viewport iphone-se|iphone-15|pixel-8|desktop-1440`,
-`--locale en-US`, `--color-scheme dark`, `--fault-preset flaky`, `--skip-seed`.
-
-Verify the output prints:
-- The run directory and `manifest.json` path
-- The backend and frontend endpoints
-- The control endpoint (`/_ptal/status`)
-- One isolated slot URL and token-scoped `drive` script per persona (`<runDir>/slots/<slot>/drive`)
-
-Smoke-test one slot before dispatching subagents:
-
-```bash
-<runDir>/slots/<slot>/drive open /
-<runDir>/slots/<slot>/drive inspect
-```
-
-### 2. Dispatch Parallel CUJ Tester Subagents
-
-Launch one subagent per slot listed in `<runDir>/manifest.json` concurrently.
-
-For **every** subagent brief:
-1. Give it its exact slot URL, its `drive` script path, and its charter from
-   `.ptal/journeys.md`. Instruct it to use **only** its assigned `drive`
-   script.
-2. **Enforce UI action variability**: pick a fresh combination of inputs, tab
-   navigation order, back-navigation detours, reloads, and edge values so
-   consecutive runs explore different code paths.
-3. **Require survey-hardened driver primitives**:
-   - Use `inspect` first to discover visible active-layer interactive controls
-     (`@1`, `@2`, …) and check `disabled`/`selected` states, then `click @N` or
-     `fill @N "<value>"`. `@N` refs refresh on their own after `open`, `back`,
-     `reload`, and clicks that navigate, so `open /` then `fill @1 "..."` works
-     without another `inspect`. A stale ref prints the current list.
-   - Prefer `batch` for multi-step chains (JSON argv list, or stdin as JSON or
-     one command per line) so five steps stay one round trip.
-   - For chaos races, use `double-click @N --gap-ms 50` and
-     `click-then @N --after-ms 150 @M` instead of timing clicks with `eval`.
-   - Use `shot <step-name>` on every meaningful state transition — each shot
-     automatically writes `<step-name>.meta.json` with route, scroll metrics,
-     recent network calls, and passive DOM layout audit warnings. Stop when
-     `shot` reports the slot's screenshot cap from `budget.json`.
-   - Use `netlog --errors` to inspect failed HTTP responses (including response
-     error previews and `[injected:<reason>]` tags from `X-PTAL-Fault`).
-   - Use `errors --all` at the end of the session (non-draining) to capture the
-     complete console/page/network error ledger.
-   - At a sync point, the slot that acts runs `sync signal <name>` (an invite
-     signals `invited`). Each slot that observes runs `sync wait <name>` and
-     only then opens the screen that should show the other user's change.
-     The control server appends both to `<runDir>/scenario.log`. Do not ask
-     the orchestrator to relay the signal.
-4. Record findings in plain Markdown to return to the orchestrator (or log them
-   live with `drive note "<text>"` / `drive note --json '<object>'`). Cover four
-   lenses — correctness, network resilience, UX/usability, and clarity/copy —
-   and always cite screenshot paths, netlog ids, and log refs.
-
-Wait for all tester subagents to report evidence back to the orchestrator.
-The orchestrator records findings and continues with the parent phases.
-
-### 3. Drive Multi-Phase Fault Injection on Chaos Slots
-
-Keep the chaos subagent's live browser tab open across phases (resume the same
-subagent conversation so in-memory client state persists):
-
-1. **Phase A — `flaky` (mixed transient errors)**: Verify browsing, auth, and
-   retry flows recover cleanly with no blank screens or raw error objects.
-2. **Phase B — `write-500` (mutation failures)**:
+1. Inspect `npx ptal logs --errors --tail 100` (includes backend logs,
+   `faults.jsonl`, and `chaos.jsonl`).
+2. For `web` targets, deduplicate screenshots and emit `nav-graph.json`:
    ```bash
-   npx ptal faults write-500
+   npx ptal capture --from-shots --run-dir <runDir>
    ```
-   Submit form mutations. Verify user input is preserved, spinners/disabled
-   buttons reset, and actionable error messages appear.
-3. **Phase C — Deterministic edge faults (`html-502`, `auth-401`, `fail-next`, `hang`)**:
-   ```bash
-   npx ptal faults fail-next POST /api/items html-502
-   ```
-   Verify non-JSON gateway HTML responses do not crash JSON parsers, expired
-   sessions (`auth-401`) prompt re-auth cleanly, and slow/hanging requests do
-   not leave stuck buttons.
-4. **Phase D — `offline` -> `off` (offline & in-place recovery)**:
-   ```bash
-   npx ptal faults offline
-   ```
-   Navigate cached screens and attempt a refresh/save. Verify cached data stays
-   visible and offline feedback is clear. Then restore connectivity:
-   ```bash
-   npx ptal faults off
-   ```
-   Retry the failed action and confirm full recovery without reloading or
-   re-authenticating.
-
-### 4. Inspect Backend Logs & Curate Screenshots
-
-Correlate non-injected server errors against the fault ledger:
-
-```bash
-npx ptal logs --errors --tail 100
-```
-
-Deduplicate screenshots across all slots and build the route-grouped review
-bundle (`design-review-shots/INDEX.md`):
-
-```bash
-npx ptal capture --from-shots --run-dir <runDir>
-```
-
-`nav-graph.json` sits next to that bundle: one node per unique screen, edges labelled with the transition action and its frequency, plus entry points and dead ends.
-
-### 5. Stop the Harness
-
-Tear down all spawned processes cleanly (logs, `faults.jsonl`, screenshots,
-`manifest.json`, and `design-review-shots/` stay preserved):
-
-```bash
-npx ptal stop
-```
-
-### 6. Hand findings back to the orchestrator
-
-Testers return candidate findings in plain Markdown (or log them with
-`drive note`). Always include screenshot paths, sidecar audit warnings,
-`netlog` lines, `errors --all`, and backend log refs. The orchestrator then runs
-[ptal-verify](../ptal-verify/SKILL.md), triages against `.ptal/by-design.md`
-and `.ptal/rejections.md`, and dispatches [ptal-advocate](../ptal-advocate/SKILL.md)
-and [ptal-adjudicate](../ptal-adjudicate/SKILL.md).
-
-Use [triage-rubric.md](./references/triage-rubric.md) and `.ptal/by-design.md`
-as the evidence checklist for what testers must attach. Filtering,
-adjudication, and `report.md` / `report.html` belong to the parent skill.
+3. Stop any running chaos worker (`npx ptal chaos stop`) and stop the harness
+   once verification/advocate retests finish (`npx ptal stop`, or
+   `npx ptal stop --clean` to wipe slot temp/secret files).
+4. Hand findings and evidence paths back to the orchestrator for
+   [ptal-verify](../ptal-verify/SKILL.md), triage ([triage-rubric.md](./references/triage-rubric.md)),
+   [ptal-advocate](../ptal-advocate/SKILL.md), and
+   [ptal-adjudicate](../ptal-adjudicate/SKILL.md).

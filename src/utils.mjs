@@ -111,3 +111,71 @@ export function resolveContainedFile(rootDir, relPath) {
     return null;
   }
 }
+
+/** Deterministic 32-bit PRNG (Mulberry32) for replayable fault and chaos schedules. */
+export function mulberry32(seed) {
+  let state = (Number(seed) >>> 0) || 1;
+  return function next() {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Coerce an explicit seed or generate a fresh 32-bit positive integer seed. */
+export function normalizeSeed(raw) {
+  if (raw != null && raw !== '') {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return (Math.trunc(n) >>> 0) || 1;
+  }
+  return ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1;
+}
+
+const SECRET_ENV_RE = /(?:^|_)(?:API_KEY|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|AUTH_KEY)$/i;
+
+/**
+ * Collect non-empty secret values from `env` whose variable name is listed in
+ * `extraNames` or matches common secret naming conventions.
+ */
+export function collectSecretValues(env = process.env, extraNames = []) {
+  const names = new Set((extraNames || []).map((n) => String(n).trim()).filter(Boolean));
+  const values = new Set();
+  for (const [key, val] of Object.entries(env || {})) {
+    if (typeof val !== 'string' || val.length < 4) continue;
+    if (names.has(key) || SECRET_ENV_RE.test(key)) {
+      values.add(val);
+    }
+  }
+  // Longest first so partial substrings do not leave fragments unredacted.
+  return [...values].sort((a, b) => b.length - a.length);
+}
+
+/** Replace secret values and sensitive header values with `[REDACTED]`. */
+export function scrubSecrets(text, secretValues = []) {
+  let out = String(text ?? '');
+  if (!out) return out;
+  for (const secret of secretValues) {
+    if (secret && out.includes(secret)) {
+      out = out.split(secret).join('[REDACTED]');
+    }
+  }
+  return out;
+}
+
+const SENSITIVE_HEADER_RE = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)$/i;
+
+/** Return a copy of `headers` with sensitive header values masked. */
+export function scrubHeaders(headers = {}, secretValues = []) {
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    if (SENSITIVE_HEADER_RE.test(k)) {
+      out[k] = '[REDACTED]';
+    } else if (Array.isArray(v)) {
+      out[k] = v.map((item) => scrubSecrets(String(item), secretValues));
+    } else {
+      out[k] = scrubSecrets(String(v ?? ''), secretValues);
+    }
+  }
+  return out;
+}

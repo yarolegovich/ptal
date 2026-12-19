@@ -1,18 +1,20 @@
 ---
 name: ptal-design
 description: >-
-  Run a tactical PTAL design review (`/ptal-design`). Captures screens across
-  viewports, themes, and states, critiques local ergonomics/hierarchy/copy/layout,
-  captures live CSS/DOM before/after pairs, runs advocate/judge debate, and
-  serves an interactive HTML report on a random port.
+  Run a tactical PTAL design & ergonomics review (`/ptal-design`). For web apps,
+  captures screens and live CSS/DOM before/after pairs; for CLIs and APIs,
+  captures terminal/JSON before/after diffs (help text, error copy, exit codes,
+  envelopes). Runs fresh advocate/judge debate and serves an interactive HTML report.
 ---
 
-# PTAL — Tactical Design Review (`/ptal-design`)
+# PTAL — Tactical Design & Ergonomics Review (`/ptal-design`)
 
-Focus on **tactical, local** improvements to existing screens: spacing,
-typography, hierarchy, tap targets (≥44×44px on touch), occlusion, contrast,
-affordance, and copy. (For structural flow or information-architecture rewrites,
-use `/ptal-redesign`.)
+Focus on **tactical, local** improvements:
+- **Web (`target.kind: 'web'`)**: spacing, typography, hierarchy, tap targets (≥44×44px on touch), occlusion, contrast, affordance, and copy—with live CSS/DOM before/after PNGs.
+- **CLI (`target.kind: 'cli'`)**: `--help` clarity, error messages, actionable next-command hints, exit-code consistency, `-o json` shape, stdout/stderr split, and README-vs-output drift—with `beforeText` / `afterText` terminal diffs.
+- **API (`target.kind: 'api'`)**: error envelopes, HTTP status semantics, pagination/filter consistency, header ergonomics, and OpenAPI/docs drift—with `beforeText` / `afterText` JSON diffs.
+
+(For structural flow, IA, command-tree, or API-resource rewrites, use `/ptal-redesign`.)
 
 See [references/rubric.md](./references/rubric.md) for the inspection lenses
 (surprise, consistency, ergonomics) and six dimensions.
@@ -22,40 +24,25 @@ See [references/rubric.md](./references/rubric.md) for the inspection lenses
 1. **Read the baseline.** Check `.ptal/by-design.md`, **`.ptal/rejections.md`**
    (do not re-raise rejected items unless something changed), `.ptal/brand-rubric.md`,
    and optional `.ptal/product-summary.md` (do not rebuild it).
-2. **Capture screens.** Run the read-only GET sweep across viewports, themes,
-   font scales, and empty/loading/error states (without QA testers):
-   ```bash
-   npx ptal capture
-   ```
-   *(If screenshots already exist from a prior run, run `npx ptal capture --from-shots --run-dir <runDir>`. If browser capture is unavailable, state that clearly and inspect the source code directly — never fabricate PNGs.)*
-3. **Critique & capture before/after pairs.** Inspect every unique PNG in
-   `design-review-shots/` and its `.meta.json` (`layoutAudit`, `viewport`,
-   `route`). For each tactical finding:
-   - Apply the proposed CSS/DOM tweak live with `drive inject-css` or `drive patch --css <file> --dom <file>`,
-     then capture the after shot with `drive shot` on the same route & viewport.
-     `--dom` takes a JSON array of operations (`selector`, `text`, `attributes`, `style`, `hidden`), e.g.:
-     ```json
-     [{ "selector": "h1", "text": "Settings" }, { "selector": ".row", "style": { "opacity": "0.4" } }]
-     ```
-   - Check neighboring viewports (e.g. `iphone-se`) for regressions.
-   - *(Note: if the user pasted a running URL, attach with `npx ptal start --url <url>` instead of requiring `ptal.config.mjs`.)*
+2. **Capture current state.**
+   - **Web:** Run `npx ptal capture` (or `npx ptal capture --from-shots --run-dir <runDir>`).
+   - **CLI / API:** Inspect captured `.transcript.json` / `.trace.json` artifacts
+     from the latest run (or run `npx ptal start` and capture `--help`, error
+     paths, and sample responses via slot `drive`).
+3. **Critique & produce before/after pairs.**
+   - **Web:** Apply CSS/DOM tweaks live with `drive inject-css` or `drive patch --css <file> --dom <file>`, capture the after shot on the same route & viewport, and check neighboring viewports for regressions.
+   - **CLI / API:** Populate `beforeText` (exact captured output) and `afterText` (proposed improved output/envelope) on each finding in `design-findings.json`.
 4. **Advocate & adjudicate.** Dispatch fresh-context
    [ptal-advocate](../ptal-advocate/SKILL.md) and
    [ptal-adjudicate](../ptal-adjudicate/SKILL.md) subagents in plain Markdown.
    Pure taste disputes with no harm evidence default to `defer-human`.
-   *(If chaining with `/ptal`, reuse a single combined Advocate + Judge pass so
-   overlapping findings aren't debated twice.)*
-5. **Generate & serve the side-by-side design preview.** Write
+5. **Generate & serve the side-by-side preview.** Write
    `<runDir>/design-review-shots/design-findings.json` (see
-   [references/report-format.md](./references/report-format.md) — no strict ID
-   enforcement; `before`/`after`/`mockup` resolve relative to either `<runDir>`
-   or `design-review-shots/`) and optional `design-assessment.md`, then run:
+   [references/report-format.md](./references/report-format.md)) and run:
    ```bash
    npx ptal report --design --run-dir <runDir> --title "<app> Design Review" --rejections .ptal/rejections.md
    ```
-   This writes a unique, non-overwriting HTML file under your OS temp directory
-   (`<tmpdir>/ptal-reports/`, i.e. `os.tmpdir()`) with light/dark mode, current
-   vs. suggested side-by-side, draggable compare slider, per-change decision +
-   comment box, and **Copy feedback** button, and serves it on
-   `http://127.0.0.1:<port>/`. Stop the harness if running (`npx ptal stop`) and
-   share the clickable link and saved HTML path.
+   This renders side-by-side PNGs (with compare slider) or terminal/JSON text
+   diffs, with per-change decision + comment box and **Copy feedback**, and
+   serves it on `http://127.0.0.1:<port>/`. Stop the harness if running
+   (`npx ptal stop`) and share the link and saved HTML path.

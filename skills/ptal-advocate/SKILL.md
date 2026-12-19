@@ -32,7 +32,8 @@ cheaply when a bug is real.
 
 - Pick **exactly one** position per finding (one pass; no second rebuttal).
 - Back every claim with a concrete, checkable pointer: `file:line`, commit SHA,
-  screenshot path, `drive` command sequence, ledger id (`D-0001`), or netlog id.
+  screenshot path, `.trace.json` / `.transcript.json` path, `chaos.jsonl` /
+  `faults.jsonl` line, `drive` command sequence, ledger id (`D-0001`), or netlog id.
 - Keep each argument crisp and concise (a short paragraph, roughly ≤150 words).
 - If you cannot find real evidence defending the behavior, **concede** and cite
   the finding's own evidence. Unsupported defenses hurt your credibility.

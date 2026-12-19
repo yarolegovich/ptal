@@ -605,9 +605,18 @@ export function buildDesignReviewModel({
     const currentAsset = nodeImage(byNode.get(firstNode), scope)
       ? resolveAsset(byNode.get(firstNode)?.shot, { runDir, htmlDir: safeGraph.outputDir || htmlDir, served, inlineOutsideRun }) || { href: nodeImage(byNode.get(firstNode), scope), kind: 'image', srcdoc: null }
       : null;
-    const beforeAsset = resolveAsset(finding.before, scope);
-    const afterAsset = resolveAsset(finding.after, scope);
-    const mockupAsset = resolveAsset(finding.mockup, scope);
+    const beforeAsset = resolveAsset(finding.before, scope)
+      || (typeof finding.beforeText === 'string' && finding.beforeText.trim()
+        ? { kind: 'text', text: finding.beforeText, href: null, srcdoc: null }
+        : null);
+    const afterAsset = resolveAsset(finding.after, scope)
+      || (typeof finding.afterText === 'string' && finding.afterText.trim()
+        ? { kind: 'text', text: finding.afterText, href: null, srcdoc: null }
+        : null);
+    const mockupAsset = resolveAsset(finding.mockup, scope)
+      || (typeof finding.mockupText === 'string' && finding.mockupText.trim()
+        ? { kind: 'text', text: finding.mockupText, href: null, srcdoc: null }
+        : null);
     const showCounter = hrefs.length > 0 || Boolean(advocate.argument && advocate.position && advocate.position !== 'concede');
     const id = textOrNull(finding.id) || `DF-${String(index + 1).padStart(4, '0')}`;
     const tier = textOrNull(finding.tier) || (mockupAsset ? 'radical' : 'tactical');
@@ -762,8 +771,11 @@ function paneMarkup(className, label, asset, alt, emptyText, { isAfter = false }
     ? `<a class="open-link" href="${escapeHtml(asset.href)}" target="_blank" rel="noopener">Open ↗</a>`
     : '';
   const head = `<div class="col-head"><span class="col-label${isAfter ? ' after' : ''}"><span class="dot"></span>${escapeHtml(label)}</span>${openLink}</div>`;
-  if (!asset || (!asset.href && !asset.srcdoc)) {
+  if (!asset || (!asset.href && !asset.srcdoc && !asset.text)) {
     return `<figure class="pane ${className}">${head}<div class="frame-shell${isAfter ? ' after-shell' : ''} is-empty"><p class="missing">${escapeHtml(emptyText)}</p></div></figure>`;
+  }
+  if (asset.kind === 'text') {
+    return `<figure class="pane ${className}">${head}<div class="frame-shell${isAfter ? ' after-shell' : ''} is-text"><pre class="text-preview">${escapeHtml(asset.text)}</pre></div></figure>`;
   }
   if (asset.kind === 'html') {
     const srcAttr = asset.srcdoc != null
@@ -1660,6 +1672,8 @@ button:focus-visible, select:focus-visible, textarea:focus-visible {
 }
 .col-label .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--stone); }
 .col-label.after { color: var(--accent); }
+.frame-shell.is-text { padding: 14px; align-items: stretch; justify-content: flex-start; overflow: auto; }
+.text-preview { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; color: inherit; width: 100%; }
 .col-label.after .dot { background: var(--accent); }
 .open-link {
   font: 600 11px/1 var(--sans);

@@ -9,9 +9,9 @@ description: >-
 
 # PTAL — Radical Redesign Review (`/ptal-redesign`)
 
-Focus on **radical, structural** improvements: multi-screen flows, navigation
-and information architecture, mental models, eliminating dead ends, and
-simplifying complex tasks. (For local pixel/copy polish, use `/ptal-design`.)
+Focus on **radical, structural** improvements: multi-screen flows and IA (web),
+command hierarchies and config/workflow models (CLI), or resource/auth/streaming
+ergonomics (API). (For local pixel, copy, or envelope polish, use `/ptal-design`.)
 
 See [rubric.md](../ptal-design/references/rubric.md) for the inspection lenses.
 
@@ -20,15 +20,15 @@ See [rubric.md](../ptal-design/references/rubric.md) for the inspection lenses.
 1. **Read the baseline.** Check `.ptal/by-design.md`, **`.ptal/rejections.md`**
    (do not re-raise rejected items unless something changed), `.ptal/brand-rubric.md`,
    and optional `.ptal/product-summary.md` (do not rebuild it).
-2. **Understand & capture.** Read the repo (README, routes, screens, API) and
-   run `npx ptal capture` (or `npx ptal capture --from-shots --run-dir <runDir>`).
-   *(If browser capture is unavailable, state that clearly at the top of the
-   report and inspect source directly — never fabricate PNGs.)*
+2. **Understand & capture.** Read the repo (README, routes/commands/endpoints)
+   and capture current state (`npx ptal capture` for web, or captured
+   `.transcript.json` / `.trace.json` for CLI/API).
 3. **Propose & mock up.** For each radical proposal, state:
    - What is broken or overly complex today, and why it matters
-   - The proposed flow/IA change and concrete risks/trade-offs
-   - A standalone, polished HTML/CSS mockup under `<runDir>/proposals/<slug>.html`
-     (and when the harness is running, render it via `drive mockup`).
+   - The proposed structural change and concrete risks/trade-offs
+   - A standalone mockup: HTML/CSS under `<runDir>/proposals/<slug>.html` for
+     web, or `beforeText` + `mockupText` (proposed CLI session / OpenAPI diff)
+     for CLI/API.
    - Use Mermaid diagrams in your notes/write-up when comparing current vs.
      proposed flows.
 4. **Advocate & adjudicate (required for every radical item).** Dispatch a

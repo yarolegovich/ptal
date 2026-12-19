@@ -15,3 +15,5 @@ The optional `.ptal/decisions.jsonl` ledger is append-only. The next round adds 
 `report.html` keeps accepted findings in the main table, with their screenshots, a decision column, and a contested badge. Each row drills into the advocate's case and the judge's rationale. Rejected, deferred, and previously decided items go in their own sections with the reason.
 
 For everyday workflows, the orchestrator skips `.ptal/decisions.jsonl` ceremony: it checks `.ptal/rejections.md` and `.ptal/by-design.md`, and selecting `reject` in the served HTML report appends directly to `.ptal/rejections.md`.
+
+Each completed round appends one summary row to `.ptal/rounds.md` (`npx ptal rounds record --run-dir <dir>`). Subsequent rounds read `.ptal/rounds.md` to rotate behavioral personas across slots and build `<runDir>/wildcard-context.md` from recent `git log` commits. When `--recheck` is enabled, open issues matching `"Found by PTAL"` are assigned to non-chaos slots before chaos begins.

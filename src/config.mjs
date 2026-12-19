@@ -14,6 +14,7 @@ export const CLI_NAME = 'ptal';
 export const DEFAULT_CONFIG_FILE = 'ptal.config.mjs';
 export const DOCS_DIR = '.ptal';
 export const CONTROL_API_PREFIX = '/_ptal';
+export const VALID_TARGET_KINDS = new Set(['web', 'api', 'cli']);
 
 /** Resolve the project config path (defaults to `ptal.config.mjs` under `cwd`). */
 export function resolveConfigPath(configPath, cwd = process.cwd()) {
@@ -161,8 +162,67 @@ export function materializeStorageState(slot, baseDir, destPath) {
   );
 }
 
+function normalizeCommandHook(raw, baseDir, defaultTimeoutMs = 30_000) {
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    const cmd = raw.trim();
+    return cmd ? { cmd, cwd: baseDir, env: {}, timeoutMs: defaultTimeoutMs } : null;
+  }
+  if (typeof raw === 'object' && typeof raw.cmd === 'string' && raw.cmd.trim()) {
+    return {
+      cmd: raw.cmd.trim(),
+      cwd: raw.cwd ? path.resolve(baseDir, raw.cwd) : baseDir,
+      env: raw.env && typeof raw.env === 'object' ? { ...raw.env } : {},
+      timeoutMs: Number(raw.timeoutMs) || defaultTimeoutMs,
+    };
+  }
+  return null;
+}
+
+function normalizeBackend(rawBackend, baseDir) {
+  if (!rawBackend) return null;
+  return {
+    url: rawBackend.url || 'http://127.0.0.1:18080',
+    health: rawBackend.health ?? '/healthz',
+    cmd: rawBackend.cmd || '',
+    cwd: rawBackend.cwd ? path.resolve(baseDir, rawBackend.cwd) : baseDir,
+    env: rawBackend.env || {},
+    logFile: rawBackend.logFile || 'server.log',
+    readyTimeoutMs: Number(rawBackend.readyTimeoutMs) || 30_000,
+  };
+}
+
+function normalizeTargetKind(rawKind) {
+  if (rawKind == null || rawKind === '') return 'web';
+  const kind = String(rawKind).trim().toLowerCase();
+  if (!VALID_TARGET_KINDS.has(kind)) {
+    throw new Error(`Unsupported target.kind "${rawKind}". Expected one of: web, api, cli`);
+  }
+  return kind;
+}
+
 function normalizeTarget(rawTarget, baseDir) {
+  const kind = normalizeTargetKind(rawTarget.kind);
   const directUrl = rawTarget.url;
+
+  if (kind === 'cli') {
+    const backend = normalizeBackend(rawTarget.backend, baseDir);
+    return {
+      kind: 'cli',
+      mode: 'cli',
+      buildCmd: rawTarget.buildCmd || '',
+      buildCwd: rawTarget.buildCwd ? path.resolve(baseDir, rawTarget.buildCwd) : baseDir,
+      buildEnv: rawTarget.buildEnv || {},
+      binDir: rawTarget.binDir ? path.resolve(baseDir, rawTarget.binDir) : '',
+      cwd: rawTarget.cwd ? path.resolve(baseDir, rawTarget.cwd) : baseDir,
+      env: rawTarget.env && typeof rawTarget.env === 'object' ? { ...rawTarget.env } : {},
+      stubBrowser: rawTarget.stubBrowser !== false,
+      upstreamProxy: Boolean(rawTarget.upstreamProxy),
+      backend,
+      frontend: null,
+    };
+  }
+
   if (directUrl != null && directUrl !== '') {
     if (typeof directUrl !== 'string') {
       throw new Error('target.url must be a string');
@@ -174,6 +234,7 @@ function normalizeTarget(rawTarget, baseDir) {
         );
       }
       return {
+        kind,
         mode: 'direct',
         url: normalizeDirectUrl(directUrl),
         readyTimeoutMs: Number(rawTarget.readyTimeoutMs) || 20_000,
@@ -183,17 +244,16 @@ function normalizeTarget(rawTarget, baseDir) {
     }
   }
 
-  const backend = rawTarget.backend
-    ? {
-        url: rawTarget.backend.url || 'http://127.0.0.1:18080',
-        health: rawTarget.backend.health ?? '/healthz',
-        cmd: rawTarget.backend.cmd || '',
-        cwd: rawTarget.backend.cwd ? path.resolve(baseDir, rawTarget.backend.cwd) : baseDir,
-        env: rawTarget.backend.env || {},
-        logFile: rawTarget.backend.logFile || 'server.log',
-        readyTimeoutMs: Number(rawTarget.backend.readyTimeoutMs) || 30_000,
-      }
-    : null;
+  const backend = normalizeBackend(rawTarget.backend, baseDir);
+
+  if (kind === 'api') {
+    return {
+      kind: 'api',
+      mode: 'local',
+      backend,
+      frontend: null,
+    };
+  }
 
   const rawFrontend = rawTarget.frontend || { mode: 'proxy', url: 'http://127.0.0.1:3000' };
   const frontend =
@@ -216,7 +276,7 @@ function normalizeTarget(rawTarget, baseDir) {
           readyTimeoutMs: Number(rawFrontend.readyTimeoutMs) || 30_000,
         };
 
-  return { mode: 'local', backend, frontend };
+  return { kind: 'web', mode: 'local', backend, frontend };
 }
 
 function sanitizeName(name) {
@@ -235,12 +295,13 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
 
   const target = normalizeTarget(raw.target || {}, baseDir);
 
+  const defaultApiPrefixes = target.kind === 'api' ? ['/'] : DEFAULT_PROXY_CONFIG.apiPrefixes;
   const proxy = {
     controlPort: Number(raw.proxy?.controlPort || process.env.PTAL_CONTROL_PORT || 8100),
     driverBasePort: Number(raw.proxy?.driverBasePort || process.env.PTAL_DRIVER_BASE_PORT || 9701),
     apiPrefixes: Array.isArray(raw.proxy?.apiPrefixes)
       ? raw.proxy.apiPrefixes
-      : DEFAULT_PROXY_CONFIG.apiPrefixes,
+      : defaultApiPrefixes,
     healthPaths: Array.isArray(raw.proxy?.healthPaths)
       ? raw.proxy.healthPaths
       : DEFAULT_PROXY_CONFIG.healthPaths,
@@ -272,6 +333,31 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     journeys: raw.docs?.journeys ? path.resolve(baseDir, raw.docs.journeys) : null,
     byDesign: raw.docs?.byDesign ? path.resolve(baseDir, raw.docs.byDesign) : null,
     brandRubric: raw.docs?.brandRubric ? path.resolve(baseDir, raw.docs.brandRubric) : null,
+    rounds: raw.docs?.rounds ? path.resolve(baseDir, raw.docs.rounds) : docsPath(baseDir, 'rounds.md'),
+  };
+
+  const smoke = normalizeCommandHook(raw.smoke, baseDir, 30_000);
+  const teardown = normalizeCommandHook(raw.teardown, baseDir, 15_000);
+  const secrets = Array.isArray(raw.secrets) ? raw.secrets.map((s) => String(s)).filter(Boolean) : [];
+  const chaos = {
+    enabled: Boolean(raw.chaos?.enabled),
+    seed: raw.chaos?.seed != null ? Number(raw.chaos.seed) : null,
+    interval: raw.chaos?.interval || '60:180',
+    hold: raw.chaos?.hold || '5:30',
+    faults: Array.isArray(raw.chaos?.faults) ? raw.chaos.faults : null,
+    custom: raw.chaos?.custom && typeof raw.chaos.custom === 'object' ? raw.chaos.custom : {},
+  };
+  const recheck = {
+    enabled: Boolean(raw.recheck?.enabled),
+    provider: raw.recheck?.provider || 'gh',
+    query: raw.recheck?.query || '"Found by PTAL" in:body',
+    label: raw.recheck?.label || '',
+    limit: Number(raw.recheck?.limit) || 50,
+  };
+  const rounds = {
+    file: raw.rounds?.file ? path.resolve(baseDir, raw.rounds.file) : docs.rounds,
+    wildcard: raw.rounds?.wildcard !== false,
+    personas: raw.rounds?.personas !== false,
   };
 
   return {
@@ -285,6 +371,12 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     budget: normalizeBudget(raw.budget),
     slots: raw.slots ?? null,
     seed: raw.seed ?? null,
+    smoke,
+    teardown,
+    secrets,
+    chaos,
+    recheck,
+    rounds,
     docs,
   };
 }
@@ -341,7 +433,8 @@ export async function resolveSeedFn(config) {
 }
 
 /** Build an ephemeral direct-mode config when invoked with `--url <url>`. */
-export function inlineDirectConfig(url) {
+export function inlineDirectConfig(url, opts = {}) {
+  const kind = normalizeTargetKind(opts.kind || 'web');
   let host = 'target';
   try {
     host = new URL(url).host.replace(/[^a-z0-9._-]+/gi, '-');
@@ -361,7 +454,7 @@ export function inlineDirectConfig(url) {
   ];
   const config = normalizeConfig({
     name: `url-${host}`,
-    target: { url },
+    target: { kind, url },
     slots,
   }, process.cwd());
   return { config, slots };
