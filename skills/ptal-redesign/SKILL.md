@@ -17,9 +17,10 @@ See [rubric.md](../ptal-design/references/rubric.md) for the inspection lenses.
 
 ## Workflow
 
-1. **Read the baseline.** Check `.ptal/by-design.md`, **`.ptal/rejections.md`**
-   (do not re-raise rejected items unless something changed), `.ptal/brand-rubric.md`,
-   and optional `.ptal/product-summary.md` (do not rebuild it).
+1. **Read the baseline.** Check `.ptal/by-design.md`, `.ptal/decisions.jsonl`,
+   **`.ptal/rejections.md`** (do not re-raise rejected items unless something
+   changed), `.ptal/brand-rubric.md`, and optional `.ptal/product-summary.md`
+   (do not rebuild it).
 2. **Understand & capture.** Read the repo (README, routes/commands/endpoints)
    and capture current state (`npx ptal capture` for web, or captured
    `.transcript.json` / `.trace.json` for CLI/API).

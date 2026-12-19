@@ -279,6 +279,96 @@ test('product mind-map HTML renders offline overview with preserved inspector ho
   assert.match(xssHtml, /\\u003c\/script>/);
 });
 
+test('product mind-map renders full Product Book sections from .ptal/product-book.json offline', () => {
+  const dir = tempDir('ptal-product-book-');
+  try {
+    fs.mkdirSync(path.join(dir, '.ptal'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, '.ptal/product-book.json'),
+      JSON.stringify(
+        {
+          headline: 'Fast team budgets\nwithout spreadsheets',
+          lede: 'Add expenses in seconds. Shared balances, reminders, and guardrails stay in sync.',
+          stats: [
+            { value: '2', label: 'plans: Free, Pro' },
+            { value: '0', label: 'sign-ins before first split' },
+          ],
+          conceptFlow: {
+            title: 'What goes in, what comes out',
+            columns: [
+              { heading: 'YOU ENTER', nodes: [{ title: 'Expenses', sub: 'amount, split', tier: 'free' }] },
+              {
+                heading: 'ENGINE',
+                nodes: [{ title: 'Balance solver', sub: 'min transfers', tier: 'core' }],
+                rails: { title: 'Safety rails', sub: 'no double charges' },
+              },
+              { heading: 'YOU GET', nodes: [{ title: 'Settlement plan', sub: '1-tap settle', tier: 'prem' }] },
+              { heading: 'DAILY USE', nodes: [{ title: 'Today', sub: 'who owes whom', tier: 'core' }] },
+            ],
+            feedback: 'monthly reminders · settled receipts',
+          },
+          firstRun: [
+            { title: 'Welcome', caption: 'free to start', tier: 'free' },
+            { title: 'First split', caption: 'add 1 expense', tier: 'free' },
+          ],
+          surfaces: [
+            {
+              group: 'Today',
+              subtitle: 'daily balances',
+              items: [{ title: 'Overview', caption: 'net balance', tier: 'free', badge: 'Free', route: '/' }],
+            },
+          ],
+          loops: [
+            {
+              name: 'Weekly settle',
+              tier: 'prem',
+              when: 'weekly',
+              steps: ['Add expenses', 'Review balance', { t: 'Auto-remind', gap: true }, 'Settle up'],
+              note: 'Core settlement loop. Gap: no automatic reminder yet.',
+            },
+          ],
+          cadence: [
+            { when: 'Day 0', chips: [{ text: 'First expense', tier: 'free' }] },
+            { when: 'Weekly', chips: [{ text: 'Balance digest', tier: 'prem' }, { text: 'No push nudge', gap: true }] },
+          ],
+          mechanics: {
+            plans: {
+              tiers: ['Free', 'Pro'],
+              rows: [{ feature: 'Basic splits', values: ['●', '●'] }, { feature: 'Auto-settle', values: ['lock', '●'] }],
+              footnote: 'Server enforces plan checks.',
+            },
+            pipeline: {
+              title: 'How a balance gets made',
+              stages: [{ title: 'App', detail: 'POST /expense' }, { title: 'Server', detail: 'recomputes ledger' }],
+            },
+            invariants: { title: 'Idempotency', items: ['Duplicate POST keys are ignored'] },
+            limits: [{ value: '50', label: 'expenses / day (Free)' }],
+            neverDoes: { title: 'Hard guardrails', items: ['Never initiates bank transfers without explicit confirmation'] },
+          },
+        },
+        null,
+        2,
+      ),
+    );
+    const written = writeProductMap(dir);
+    const html = fs.readFileSync(written.htmlPath, 'utf8');
+    assertValidInlineScripts(html, 'product-book');
+    assert.match(html, /Fast team budgets<br>without spreadsheets/);
+    assert.match(html, /class="cmap"/);
+    assert.match(html, /Safety rails/);
+    assert.match(html, /monthly reminders/);
+    assert.match(html, /class="flow"/);
+    assert.match(html, /id="cadence"/);
+    assert.match(html, /Return triggers on one timeline/);
+    assert.match(html, /How a balance gets made/);
+    assert.match(html, /Hard guardrails/);
+    assert.match(html, /Gap today/);
+    assert.doesNotMatch(html, /<(?:script|link|img)\b[^>]+(?:src|href)="https?:/i);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('writeProductMap generates all four files cleanly on a minimal repo', () => {
   const dir = tempDir('ptal-pm-unit-');
   try {

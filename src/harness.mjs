@@ -22,6 +22,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { writeApiDriveScript } from './api-driver.mjs';
+import { UNBOOTSTRAPPED_MARKER, inspectProject } from './bootstrap.mjs';
 import { BudgetExceededError, applyRunBudget, budgetFlagsFromArgs, driverBudgetArgs } from './budget.mjs';
 import { stopChaosDaemon } from './chaos.mjs';
 import { initCliSlotSandbox, loadBgRegistry } from './cli-driver.mjs';
@@ -589,7 +590,8 @@ async function startDrivers(slots, {
   return drivers;
 }
 
-export const INIT_PERSONAS_TEMPLATE = `export function defaultSlots() {
+export const INIT_PERSONAS_TEMPLATE = `${UNBOOTSTRAPPED_MARKER}
+export function defaultSlots() {
   return [
     {
       id: 'user-primary',
@@ -636,6 +638,11 @@ export const INIT_JOURNEYS_TEMPLATE = `# Critical User Journeys & Variability Me
 
 export async function cmdInit(args = []) {
   const targetDir = path.resolve(getArg(args, '--dir', process.cwd()));
+  if (hasFlag(args, '--inspect')) {
+    const info = inspectProject(targetDir);
+    console.log(JSON.stringify(info, null, 2));
+    return info;
+  }
   const force = hasFlag(args, '--force');
   const kind = (getArg(args, '--kind', 'web') || 'web').trim().toLowerCase();
   const appName = path.basename(targetDir);
@@ -674,7 +681,8 @@ export async function cmdInit(args = []) {
   },
 };
 `;
-    personasContent = `export function defaultSlots() {
+    personasContent = `${UNBOOTSTRAPPED_MARKER}
+export function defaultSlots() {
   return [
     {
       id: 'client-primary',
@@ -728,7 +736,8 @@ export async function cmdInit(args = []) {
   },
 };
 `;
-    personasContent = `export function defaultSlots() {
+    personasContent = `${UNBOOTSTRAPPED_MARKER}
+export function defaultSlots() {
   return [
     {
       id: 'cli-primary',
@@ -853,6 +862,9 @@ Design Review agents filter them out instead of filing false positives.
   console.log(`[ptal] init complete (${kind})`);
   for (const p of created) console.log(`  created: ${p}`);
   for (const p of skipped) console.log(`  skipped (exists): ${p}`);
+  console.log(
+    '[ptal] next: analyze the repo (`ptal init --inspect`), propose tailored personas & journeys to the user, and update .ptal/personas.mjs (removing the unbootstrapped marker) once confirmed.',
+  );
 }
 
 function beginRun(config, args) {

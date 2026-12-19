@@ -16,9 +16,9 @@ and you did not write the advocate's case.
 ## Inputs
 
 The open findings (with evidence), the advocate's Markdown response,
-`.ptal/by-design.md`, `.ptal/rejections.md`, and `.ptal/product-summary.md`
-(if it exists — context, not a verdict). You may inspect cited files or
-screenshots directly. Do not invent new findings.
+`.ptal/by-design.md`, `.ptal/decisions.jsonl`, `.ptal/rejections.md`, and
+`.ptal/product-summary.md` (if it exists — context, not a verdict). You may
+inspect cited files or screenshots directly. Do not invent new findings.
 
 ## Verdicts
 
@@ -46,9 +46,9 @@ Apply in order and stop at the first rule that decides the finding:
 1. **Unverifiable evidence.** Ignore any claim from either side whose pointer
    cannot be checked (missing screenshot, missing `file:line`, empty repro).
    Decide only on what remains.
-2. **Human rejections & by-design win.** Anything covered by `.ptal/by-design.md`
-   or previously rejected in `.ptal/rejections.md` (with no material change)
-   yields `reject`.
+2. **Human rejections & by-design win.** Anything covered by `.ptal/by-design.md`,
+   a final `human:*` line in `.ptal/decisions.jsonl`, or `.ptal/rejections.md`
+   (with no material change) yields `reject`.
 3. **Reproduced P0/P1 correctness.** A correctness bug at P0 or P1 with
    checkable reproduction evidence is `accept` (`reproduced`), unless the
    advocate proves `artifact` or `not-reproducible`. A product argument alone
@@ -60,7 +60,7 @@ Apply in order and stop at the first rule that decides the finding:
    loss, mis-tap, crash, blocked flow, security/privacy), return `defer-human`
    (`intentional-harm`).
 6. **Taste or brand.** A preference dispute with no harm evidence on either side
-   is `defer-human` (`taste`). On `/ptal redesign` (radical), default to
+   is `defer-human` (`taste`). On `/ptal-redesign` (radical), default to
    `defer-human` unless there is concrete harm evidence.
 
 If the advocate conceded and no earlier rule fired, return `accept` (`concede`).
@@ -72,8 +72,9 @@ checkable remains.
 ## Output
 
 Reply directly in **plain Markdown** (one short block per finding). The
-orchestrator will generate the HTML report (and `.ptal/rejections.md` records
-any rejected items) — no CLI command is needed from you:
+orchestrator will generate the HTML report (and human rejections in the UI
+record to both `.ptal/decisions.jsonl` and `.ptal/rejections.md`) — no CLI
+command is needed from you:
 
 ```markdown
 ### F-0001 — `accept` (`reproduced`)

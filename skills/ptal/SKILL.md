@@ -18,8 +18,11 @@ For other workflows, invoke them directly:
 - `/ptal-redesign` — radical flow, IA, command-tree, or API exploration (HTML/terminal/spec mockups)
 - `/ptal-mind-map` — on-demand product mind map (never auto-run)
 
-End users **never** invoke `ptal` CLI commands directly. Communicate between
-subagents in plain Markdown, and call `npx ptal` utilities only for actions,
+End users run workflows via `/ptal*` skills and run `npx ptal ui` directly in
+the project directory to browse reports, the Product Book, the mind map, and
+`.ptal/` knowledge files — they do not need to run internal harness commands
+(`start`, `stop`, `faults`, `chaos`, `report`, etc.). Communicate between
+subagents in plain Markdown, and call `npx ptal` utilities for actions,
 capturing, round logging, and rendering/serving the final HTML report.
 
 ## Workflow
@@ -28,16 +31,41 @@ Adapt the steps below to the target kind (`web`, `api`, or `cli`) and the user's
 request — skip ceremony that doesn't fit (e.g., single-user apps don't need
 multi-user sync, and a pasted URL doesn't need a new `ptal.config.mjs`).
 
+0. **First-time bootstrap (interactive — run once per project).**
+   - Skip this step if the user pasted a one-off URL (`--url`) or if
+     `ptal.config.mjs` exists and `.ptal/personas.mjs` no longer contains
+     `// ptal:unbootstrapped` (unless the user explicitly asks to re-bootstrap).
+   - Run `npx ptal init --inspect` and read the repo's README, manifests,
+     routes/screens/endpoints/commands, auth/plan/billing logic, rate limits,
+     and safety guardrails.
+   - Run `npx ptal init --kind <web|api|cli>` if `ptal.config.mjs` does not
+     exist yet.
+   - **Propose a tailored setup to the user before running QA:** present a short
+     summary of:
+     1. Detected target kind (`web` / `api` / `cli`) and startup/build/health commands
+     2. Proposed **slot personas** (slot ID, tier/role, seeded vs. fresh,
+        fault-injected, and specific journey/edge cases each slot covers)
+     3. Proposed core **journeys** (`.ptal/journeys.md`) and detected
+        **by-design / guardrail rules** (`.ptal/by-design.md`)
+   - **Ask the user** if any personas, user tiers, critical flows, guardrails,
+     or by-design behaviors are missing or should be changed.
+   - Once the user confirms or adjusts the proposal, write the customized
+     `ptal.config.mjs`, `.ptal/personas.mjs` (**removing** the
+     `// ptal:unbootstrapped` marker), `.ptal/journeys.md`, and
+     `.ptal/by-design.md` (plus `.ptal/seed.mjs` if seeded slots need fixtures),
+     then proceed.
+
 1. **Check the target & baseline.**
    - **Already-running server / pasted URL:** Attach directly with
      `npx ptal start --url <url>` (add `--kind api` for an HTTP API without a
      frontend; no `ptal.config.mjs` needed). Otherwise use `ptal.config.mjs`
      (which declares `target.kind: 'web' | 'api' | 'cli'`).
-   - Read `.ptal/by-design.md`, **`.ptal/rejections.md`**, and
-     **`.ptal/rounds.md`** (if they exist). Treat `.ptal/rejections.md` as the
-     baseline of what the team already decided is **not** an issue. Also read
-     `.ptal/product-summary.md` or `.ptal/journeys.md` as optional context (do
-     not rebuild the mind map automatically).
+   - Read `.ptal/by-design.md`, **`.ptal/decisions.jsonl`** (canonical decision
+     ledger), **`.ptal/rejections.md`** (human-readable rejections baseline), and
+     **`.ptal/rounds.md`** (if they exist). Never re-raise items already rejected
+     or covered by a final `human:*` ledger decision unless something changed.
+     Also read `.ptal/product-summary.md` or `.ptal/journeys.md` as optional
+     context (do not rebuild the mind map automatically).
 2. **Start the harness (with round plan & optional recheck).**
    - Run `npx ptal start` (or `npx ptal start --url <url>`). `start` runs
      preflight checks (skipping Chromium for `api`/`cli`), executes any
@@ -75,16 +103,17 @@ multi-user sync, and a pasted URL doesn't need a new `ptal.config.mjs`).
    codes + `fs-diff` (`cli`), and return candidate findings in plain Markdown.
 6. **Triage.** Deduplicate candidates across slots. Drop graceful fault/chaos
    handling, items lacking evidence, low-impact nitpicks, and anything already
-   covered by `.ptal/by-design.md` or `.ptal/rejections.md`.
+   covered by `.ptal/by-design.md`, `.ptal/decisions.jsonl`, or `.ptal/rejections.md`.
 7. **Advocate.** If open findings remain, dispatch a **fresh-context** advocate
    subagent with [ptal-advocate](../ptal-advocate/SKILL.md), passing only the
    open findings and evidence (not your private notes).
 8. **Adjudicate.** Dispatch a **fresh-context** judge subagent (separate from
    reviewers and advocate) with [ptal-adjudicate](../ptal-adjudicate/SKILL.md),
-   the open findings, the advocate's reply, `.ptal/by-design.md`, and
-   `.ptal/rejections.md`. Map `accept`/`accept-modified` → `fix` (or
-   `file issue`), `reject` → `reject`, and `defer-human` → `""` (undecided).
-   Allow at most one `needs-evidence` retest per finding.
+   the open findings, the advocate's reply, `.ptal/by-design.md`,
+   `.ptal/decisions.jsonl`, and `.ptal/rejections.md`. Map
+   `accept`/`accept-modified` → `fix` (or `file issue`), `reject` → `reject`,
+   and `defer-human` → `""` (undecided). Allow at most one `needs-evidence`
+   retest per finding.
 9. **Record the round, generate & serve the HTML report.**
    - Write `<runDir>/report-input.json` (see
      [references/report-format.md](./references/report-format.md) — include
@@ -96,5 +125,7 @@ multi-user sync, and a pasted URL doesn't need a new `ptal.config.mjs`).
      `npx ptal rounds record --run-dir <runDir> --notes "<wildcard area & highlights>"`.
    - Stop the harness (`npx ptal stop`, adding `--clean` for CLI/API runs to
      scrub temp secrets while preserving artifacts) and share the clickable
-     report URL and saved HTML path. Never auto-close GitHub issues without user
-     confirmation.
+     report URL and saved HTML path (the user can also run `npx ptal ui` in the
+     project directory anytime to browse all saved reports, the Product Book,
+     the mind map, and `.ptal/` knowledge files). Never auto-close GitHub issues
+     without user confirmation.

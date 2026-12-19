@@ -30,20 +30,20 @@ import { docsPath, loadConfig, resolveOptionalConfigPath, resolveRunDir } from '
 import { serveReport, uniqueReportPath } from './findings-report.mjs';
 import { NAV_GRAPH_FILENAME } from './graph.mjs';
 import { VERDICTS } from './constants.mjs';
+import {
+  IMAGE_MIME,
+  REPORT_DARK_TOKENS_CSS,
+  REPORT_LIGHT_TOKENS_CSS,
+  buildThemeToggleJs,
+  buildToastJs,
+  renderReportMetaTags,
+} from './ui-shared.mjs';
 import { escapeHtml, getArg, hasFlag, safeJson } from './utils.mjs';
 
 export const DESIGN_REVIEW_HTML_FILENAME = 'design-review.html';
 
 const IMAGE_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
 const HTML_RE = /\.(html?|htm)$/i;
-const IMAGE_MIME = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
-};
 const NODE_W = 176;
 const NODE_H = 66;
 const GAP_X = 88;
@@ -552,6 +552,7 @@ export function buildDesignReviewModel({
   htmlDir,
   assetDirs = [],
   title = '',
+  project = '',
   reportId = crypto.randomBytes(6).toString('hex'),
   rejectionsPath = '.ptal/rejections.md',
   served = false,
@@ -687,6 +688,10 @@ export function buildDesignReviewModel({
 
   return {
     title: textOrNull(title) || textOrNull(doc?.title) || 'Design review',
+    project: project || (rejectionsPath && path.basename(path.dirname(path.resolve(rejectionsPath))) === '.ptal'
+      ? path.basename(path.dirname(path.dirname(path.resolve(rejectionsPath))))
+      : ''),
+    runDir: path.resolve(runDir),
     reportId,
     rejectionsPath,
     served,
@@ -942,50 +947,15 @@ function buildClientScript(clientData) {
 (function () {
   var DATA = ${safeJson(clientData)};
   var storageKey = 'ptal.designFeedback.' + DATA.reportId;
-  var themeKey = 'ptal.theme';
   var saved = {};
   try { saved = JSON.parse(localStorage.getItem(storageKey) || '{}') || {}; } catch (e) { saved = {}; }
-
-  // Theme toggle (light / dark), defaulting to OS prefers-color-scheme
-  var root = document.documentElement;
-  var themeBtn = document.getElementById('theme-toggle');
-  function preferredTheme() {
-    try {
-      var stored = localStorage.getItem(themeKey);
-      if (stored === 'light' || stored === 'dark') return stored;
-    } catch (e) {}
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-  function applyTheme(theme) {
-    root.setAttribute('data-theme', theme);
-    if (themeBtn) {
-      themeBtn.setAttribute('aria-pressed', theme === 'dark' ? 'true' : 'false');
-      themeBtn.textContent = theme === 'dark' ? 'Light mode' : 'Dark mode';
-    }
-  }
-  applyTheme(preferredTheme());
-  if (themeBtn) {
-    themeBtn.addEventListener('click', function () {
-      var next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      applyTheme(next);
-      try { localStorage.setItem(themeKey, next); } catch (e) {}
-    });
-  }
+  ${buildThemeToggleJs({ storageKey: 'ptal.theme', buttonId: 'theme-toggle', preferSystem: true, useAriaPressed: true })}
 
   var state = { tier: 'all', dimension: 'all', verdict: 'all', compare: 'side' };
   var findings = Array.prototype.slice.call(document.querySelectorAll('.finding'));
   var empty = document.getElementById('empty');
   var feedbackCount = document.getElementById('feedback-count');
-  var toast = document.getElementById('toast');
-  var toastTimer = null;
-
-  function showToast(msg) {
-    if (!toast) return;
-    toast.textContent = msg;
-    toast.hidden = false;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toast.hidden = true; }, 2400);
-  }
+  ${buildToastJs({ toastId: 'toast', mode: 'attr', durationMs: 2400 })}
 
   function persistFeedback() {
     var out = {};
@@ -1258,81 +1228,36 @@ function buildClientScript(clientData) {
 `;
 }
 
-const PAGE_STYLE = `
-:root {
-  color-scheme: light;
-  --bg: #f4f5f7;
-  --surface: #ffffff;
-  --surface-2: #f8f9fb;
-  --surface-3: #eef0f4;
-  --ink: #111827;
-  --muted: #4b5563;
-  --stone: #6b7280;
-  --border: #e2e6ee;
-  --border-strong: #cbd2df;
-  --topbar-bg: rgba(255, 255, 255, 0.88);
-  --nav-bg: rgba(248, 249, 251, 0.85);
-  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
-  --shadow-frame: 0 16px 40px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.08);
-  --accent: #0f766e;
-  --accent-ink: #ffffff;
-  --accent-bg: rgba(15, 118, 110, 0.08);
-  --accent-border: rgba(15, 118, 110, 0.34);
-  --ok: #15803d; --ok-bg: #dcfce7; --ok-border: #86efac;
-  --warn: #b45309; --warn-bg: #fef3c7; --warn-border: #fcd34d;
-  --bad: #be123c; --bad-bg: #ffe4e6; --bad-border: #fda4af;
-  --info: #1d4ed8; --info-bg: #dbeafe; --info-border: #93c5fd;
-  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0b0e14;
-  --surface: #12161f;
-  --surface-2: #181d28;
-  --surface-3: #222938;
-  --ink: #f1f5f9;
-  --muted: #94a3b8;
-  --stone: #7c8aa0;
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.18);
+const DESIGN_DARK_OVERRIDES = `
+  ${REPORT_DARK_TOKENS_CSS}
   --topbar-bg: rgba(11, 14, 20, 0.88);
   --nav-bg: rgba(18, 22, 31, 0.78);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.28);
   --shadow-frame: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.12);
-  --accent: #2dd4bf;
-  --accent-ink: #042f2e;
-  --accent-bg: rgba(45, 212, 191, 0.11);
-  --accent-border: rgba(45, 212, 191, 0.38);
   --ok: #4ade80; --ok-bg: rgba(34, 197, 94, 0.12); --ok-border: rgba(74, 222, 128, 0.32);
   --warn: #fbbf24; --warn-bg: rgba(245, 158, 11, 0.12); --warn-border: rgba(251, 191, 36, 0.32);
   --bad: #fb7185; --bad-bg: rgba(244, 63, 94, 0.12); --bad-border: rgba(251, 113, 133, 0.32);
   --info: #60a5fa; --info-bg: rgba(59, 130, 246, 0.14); --info-border: rgba(96, 165, 250, 0.34);
+`;
+
+const PAGE_STYLE = `
+:root {
+  ${REPORT_LIGHT_TOKENS_CSS}
+  --topbar-bg: rgba(255, 255, 255, 0.88);
+  --nav-bg: rgba(248, 249, 251, 0.85);
+  --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.05), 0 8px 24px rgba(15, 23, 42, 0.04);
+  --shadow-frame: 0 16px 40px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.08);
+  --ok: #15803d; --ok-bg: #dcfce7; --ok-border: #86efac;
+  --warn: #b45309; --warn-bg: #fef3c7; --warn-border: #fcd34d;
+  --bad: #be123c; --bad-bg: #ffe4e6; --bad-border: #fda4af;
+  --info: #1d4ed8; --info-bg: #dbeafe; --info-border: #93c5fd;
+}
+:root[data-theme="dark"] {
+  ${DESIGN_DARK_OVERRIDES}
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #0b0e14;
-    --surface: #12161f;
-    --surface-2: #181d28;
-    --surface-3: #222938;
-    --ink: #f1f5f9;
-    --muted: #94a3b8;
-    --stone: #7c8aa0;
-    --border: rgba(255, 255, 255, 0.09);
-    --border-strong: rgba(255, 255, 255, 0.18);
-    --topbar-bg: rgba(11, 14, 20, 0.88);
-    --nav-bg: rgba(18, 22, 31, 0.78);
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.28);
-    --shadow-frame: 0 20px 50px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.12);
-    --accent: #2dd4bf;
-    --accent-ink: #042f2e;
-    --accent-bg: rgba(45, 212, 191, 0.11);
-    --accent-border: rgba(45, 212, 191, 0.38);
-    --ok: #4ade80; --ok-bg: rgba(34, 197, 94, 0.12); --ok-border: rgba(74, 222, 128, 0.32);
-    --warn: #fbbf24; --warn-bg: rgba(245, 158, 11, 0.12); --warn-border: rgba(251, 191, 36, 0.32);
-    --bad: #fb7185; --bad-bg: rgba(244, 63, 94, 0.12); --bad-border: rgba(251, 113, 133, 0.32);
-    --info: #60a5fa; --info-bg: rgba(59, 130, 246, 0.14); --info-border: rgba(96, 165, 250, 0.34);
+    ${DESIGN_DARK_OVERRIDES}
   }
 }
 
@@ -2014,6 +1939,7 @@ export function renderDesignReviewHtml(model) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  ${renderReportMetaTags({ kind: 'design', project: model.project || '', runDir: model.runDir || '' })}
   <title>${escapeHtml(pageTitle)}</title>
   <style>${PAGE_STYLE}</style>
 </head>

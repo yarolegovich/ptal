@@ -63,21 +63,21 @@
       <li><code>reopen_if</code> triggers (for example <code>code_refs_changed</code>)
         can bring a covered item back.</li>
       <li>A line whose <code>decided_by</code> starts with <code>human:</code> is
-        never overturned.</li>
+        never overturned. Selecting <strong>Reject</strong> in a served HTML report
+        or in <code>npx ptal ui</code> appends a <code>human:ui</code> rejection to
+        <code>.ptal/decisions.jsonl</code> and mirrors it to
+        <code>.ptal/rejections.md</code>.</li>
     </ul>
-    <pre><code>npx ptal decisions show &lt;id&gt;
-npx ptal decisions override &lt;id&gt; &lt;verdict&gt; --reason "…"
-npx ptal decisions reopen &lt;id&gt;
-npx ptal decisions export</code></pre>
 
-    <h2>Product mind map</h2>
-    <p><code>ptal mind-map</code> (on-demand via <code>/ptal mind-map</code>) writes <code>.ptal/product-map.json</code>,
+    <h2>Product Book &amp; mind map</h2>
+    <p><code>ptal mind-map</code> (on-demand via <code>/ptal-mind-map</code>) writes <code>.ptal/product-map.json</code>,
       <code>product-map.md</code>, offline <code>product-map.html</code> (zoom,
       filter, select a node), and <code>product-summary.md</code> for a newcomer,
       a reviewer, the advocate, and the judge.</p>
-    <p>Discover seeds it from <code>app-model.md</code>. The navigation graph and
-      each new ledger line refresh it — features, screens, loops, mechanics, and
-      decision ids stay in one place.</p>
+    <p>It combines <code>.ptal/product-book.json</code>, <code>.ptal/app-model.md</code>,
+      <code>nav-graph.json</code>, and <code>.ptal/decisions.jsonl</code> on demand —
+      features, screens, loops, mechanics, and decision ids stay in one place, and can be
+      browsed together via <code>npx ptal ui</code>.</p>
   </main>
 
   <footer class="site-footer">

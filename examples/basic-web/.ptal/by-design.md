@@ -1,7 +1,7 @@
 # Intentional "By Design" Behaviors & Exclusions
 
 Document deliberate product behaviors and local test-environment limitations here
-so `ptal-cuj` and `ptal-design-review` agents exclude them cleanly during triage.
+so `ptal-cuj` and `ptal-design` agents exclude them cleanly during triage.
 
 ## Intentional Product Decisions
 - Guest users can browse the public catalog but are prompted to sign in before saving items.

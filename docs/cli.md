@@ -1,8 +1,10 @@
-# PTAL Internal Utility CLI
+# PTAL CLI
 
-Reference for the internal `ptal` binary invoked by PTAL skills. End users do
-not need to run these commands directly — see the [README](../README.md) for the
-`/ptal`, `/ptal-design`, `/ptal-redesign`, and `/ptal-mind-map` workflows.
+Reference for the `ptal` binary. Run **`npx ptal ui`** directly in your project
+directory to browse saved reports, the Product Book, the mind map, and `.ptal/`
+knowledge files. The remaining commands are internal utilities invoked by the
+`/ptal`, `/ptal-design`, `/ptal-redesign`, and `/ptal-mind-map` skills — see
+the [README](../README.md) for those workflows.
 
 Requires **Node.js >= 22**.
 
@@ -10,7 +12,7 @@ Requires **Node.js >= 22**.
 
 | Command | Description |
 | :--- | :--- |
-| `ptal init [--kind web\|api\|cli] [--dir <path>] [--force]` | Scaffold `ptal.config.mjs`, `.ptal/{personas.mjs,by-design.md,journeys.md,rounds.md}`, and `.ptal/rejections.md`. |
+| `ptal init [--kind web\|api\|cli] [--inspect] [--dir <path>] [--force]` | Analyze repo (`--inspect`) for interactive first-time persona bootstrapping, or scaffold `ptal.config.mjs`, `.ptal/{personas.mjs,by-design.md,journeys.md,rounds.md}`, and `.ptal/rejections.md`. |
 | `ptal doctor [--config <path>]` | Preflight Node.js, Playwright Chromium (`web` targets only), free ports, config, and backend/frontend reachability. |
 | `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the bundled skills (`ptal`, `ptal-design`, `ptal-redesign`, `ptal-mind-map`, `ptal-cuj`, `ptal-verify`, `ptal-advocate`, `ptal-adjudicate`) into `.claude/skills` and `.agents/skills`. |
 | `ptal start [--config <path>] [--url <url>] [--kind web\|api\|cli] [--fault-seed <n>] [--recheck] [--no-wildcard] [--wall-clock <Ns\|Nm>] [options]` | Run `doctor`, optional `smoke` check, start backend/frontend/proxy (or `api`/`cli` sandboxes), compute `<runDir>/round-plan.json` (behavioral personas + git-diff wildcard context), and optionally discover open issues (`--recheck`). **Do not run writes against production.** |
@@ -23,6 +25,7 @@ Requires **Node.js >= 22**.
 | `ptal recheck list [--run-dir <dir>] [--query <search>] [--label <name>]` | Optional discovery of open PTAL-filed issues via `gh` for regression rechecking. |
 | `ptal capture [--from-shots] [options]` | GET-only sweep across viewports, themes, font scales, and fault states, emitting `design-review-shots/` and `nav-graph.json`. Pass `--from-shots` to deduplicate and build `nav-graph.json` from existing screenshots without crawling. |
 | `ptal report [--input <file>] [--run-dir <dir>] [--title <text>] [--out <file>] [--rejections <path>] [--no-serve\|--stop]` | Render a compact interactive HTML report to a unique file under `<tmpdir>/ptal-reports/` (`os.tmpdir()`, never overwrites) and serve it on a random `127.0.0.1` port. Includes light/dark mode, a **CUJs tested** clicker checklist, user-changeable decisions (`fix`, `file issue`, `reject`), an optional per-issue comment field, **Copy decisions**, and auto-appending rejections to `.ptal/rejections.md`. Pass `--design` for the side-by-side design preview (with draggable compare slider, per-change decisions/comments, and **Copy feedback**), `--review` for example CI, or `--stop` to stop tracked background report servers. |
+| `ptal ui [--dir <path>] [--port <n>] [--open] [--stop]` | Start a single local hub (default port `4820`, falling back to any free port) in the project directory providing the **Reports browser** (`<tmpdir>/ptal-reports/`), **Product Book**, interactive **Mind Map**, and **Knowledge Base** (`.ptal/rounds.md`, `rejections.md`, `by-design.md`, `journeys.md`, `decisions.jsonl`), with live `/api/reject` and on-demand mind-map building. |
 | `ptal mind-map [build\|summary]` | On-demand build of `.ptal/product-map.{json,md,html}` and `.ptal/product-summary.md`. Never runs automatically. |
 | `ptal help`, `ptal --version` | Print help or the package version. |
 
@@ -39,7 +42,7 @@ ptal mind-map [build] [--dir <path>] [--run-dir <path>] [--nav-graph <path>] [--
 ptal mind-map summary [--dir <path>] [--run-dir <path>]
 ```
 
-The map lives in the target repo and is built **on demand only** (via `/ptal-mind-map`). `product-map.json` is the model. `product-map.md` is the generated write-up. `product-summary.md` is the short text a newcomer, a reviewer, the solution advocate, or the judge can read. `product-map.html` is a self-contained offline product overview: interactive concept map (zoom, pan, filter, node inspector), grouped screen map with zoom lightbox, circular loop diagrams, and a decisions/mechanics table. A decision node uses the ledger id (`D-0001`), not a line number. See `skills/ptal-mind-map/SKILL.md`.
+The map lives in the target repo and is built **on demand only** (via `/ptal-mind-map`). `product-map.json` is the model (embedding optional `.ptal/product-book.json` editorial sections when present). `product-map.md` is the generated write-up. `product-summary.md` is the short text a newcomer, a reviewer, the solution advocate, or the judge can read. `product-map.html` is a self-contained offline Product Book: hero KPI stats, optional 4-column value-flow concept map + interactive node/decision graph (zoom, pan, filter, node inspector), horizontal first-run strip + area-grouped surface cards with zoom lightbox, gap-annotated circular loop diagrams, optional return-trigger cadence timeline, and plans/pipeline/limits/guardrails + decisions ledger. A decision node uses the ledger id (`D-0001`), not a line number. See `skills/ptal-mind-map/SKILL.md`.
 
 ### Per-slot driver commands (`<runDir>/slots/<slot>/drive`)
 

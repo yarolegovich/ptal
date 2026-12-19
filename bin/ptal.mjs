@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * PTAL internal utility CLI (invoked by PTAL skills).
- * End users run `/ptal` (QA), `/ptal-design`, `/ptal-redesign`, or `/ptal-mind-map`.
+ * PTAL CLI: user-facing `ptal ui` hub plus internal utilities invoked by PTAL skills.
+ * Workflows run via `/ptal` (QA), `/ptal-design`, `/ptal-redesign`, or `/ptal-mind-map`.
  */
 
 import fs from 'node:fs';
@@ -22,20 +22,27 @@ import { cmdRecheck } from '../src/recheck.mjs';
 import { cmdReport } from '../src/report.mjs';
 import { cmdRounds } from '../src/rounds.mjs';
 import { cmdSkills } from '../src/skills.mjs';
+import { cmdUi } from '../src/ui-hub.mjs';
 
-const HELP = `ptal — internal utilities for PTAL skills.
-End users run /ptal (QA), /ptal-design, /ptal-redesign, or /ptal-mind-map.
+const HELP = `ptal — local project UI hub and internal utilities for PTAL skills.
+Run "npx ptal ui" in your project dir to browse reports, the Product Book,
+the mind map, and .ptal/ knowledge. Workflows run via /ptal, /ptal-design,
+/ptal-redesign, or /ptal-mind-map.
 
 Usage:
   ptal <command> [options]
 
+User UI:
+  ui [--dir <path>] [--port <n>] [--open] [--stop]
+                                      Start single project hub (reports browser, Product Book, mind map, knowledge)
+
 Setup:
-  init [--kind web|api|cli] [--dir <path>] [--force]
-                                      Scaffold ptal.config.mjs, .ptal/*, rejections.md, and rounds.md
+  init [--kind web|api|cli] [--inspect] [--dir <path>] [--force]
+                                      Analyze repo (--inspect) or scaffold ptal.config.mjs, .ptal/*, rejections.md, rounds.md
   doctor [--config <path>]            Preflight Node, target prerequisites, ports, and config
   skills install [--target ...]       Install bundled PTAL skills into .claude/ and .agents/
 
-Harness:
+Harness (internal, invoked by skills):
   start [--config <path>] [--url <url>] [--kind web|api|cli] [--wall-clock <Ns|Nm>] [--fault-seed <n>] [--recheck] [options]
                                       Start harness and per-slot drivers (web, api, or cli)
   stop [--config <path>] [--url <url>] [--clean]
@@ -45,7 +52,7 @@ Harness:
   faults <preset|fail-next|seed|...>  Live-switch HTTP fault profiles (--seed, --verbose/--json)
   chaos <start|once|status|stop>      Seeded process-level chaos (freeze, kill, restart)
 
-Utilities:
+Utilities (internal, invoked by skills):
   rounds <list|plan|record>           Cross-round history, behavioral personas, and wildcard context
   recheck list [--run-dir <dir>]      Optional open-issue discovery for regression rechecking
   capture [--from-shots] [options]    GET-only sweep (or --from-shots dedup + nav-graph.json)
@@ -99,6 +106,9 @@ try {
       break;
     case 'report':
       await cmdReport(rest);
+      break;
+    case 'ui':
+      await cmdUi(rest);
       break;
     case 'mind-map':
       await cmdProductMap(rest);

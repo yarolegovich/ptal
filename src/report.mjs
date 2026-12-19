@@ -740,6 +740,7 @@ Options:
       inputFile: inputArg,
       runDir: resolvedRun,
       title: getArg(args, '--title', '') || (config?.name ? `${config.name} report` : ''),
+      project: config?.slug || config?.name || path.basename(config?.baseDir || process.cwd()),
       note: getArg(args, '--note', ''),
       out: getArg(args, '--out', ''),
       rejectionsPath,

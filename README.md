@@ -16,7 +16,9 @@ reload, and run:
 ```
 
 Workflows: `/ptal` (QA, default), `/ptal-design`, `/ptal-redesign`, and
-`/ptal-mind-map` (on-demand). You do not need to invoke `ptal` CLI commands.
+`/ptal-mind-map` (on-demand). Run `npx ptal ui` in your project directory to
+browse saved reports, the Product Book, the mind map, and `.ptal/` knowledge
+files; the remaining `ptal` commands are internal utilities invoked by skills.
 
 **Agent install steps** (Node.js ≥ 22):
 
@@ -37,10 +39,11 @@ npx ptal doctor        # run `npx playwright install chromium` if missing
   HTML/CSS mockups; every proposal is debated by the advocate and judge.
 - **`/ptal-mind-map`** — explicit, on-demand build/update of
   `.ptal/product-map.{json,md,html}` and `product-summary.md` (never auto-run).
-- **Interactive HTML report & rejection log** — each run writes a new report
-  under `/tmp/ptal-reports/` and serves it on a random port. Flip decisions
-  (`fix`, `file issue`, `reject`), click **Copy decisions** to paste back to
-  your LLM, and rejected items append to `.ptal/rejections.md` as a baseline.
+- **Interactive HTML report, UI hub & rejection log** — each run writes a new
+  report under `/tmp/ptal-reports/` and serves it locally; run `npx ptal ui` in
+  your project dir for a single hub with the reports browser, Product Book, mind
+  map, and `.ptal/` knowledge base. Flip decisions (`fix`, `file issue`,
+  `reject`), click **Copy decisions**, and rejections append to `.ptal/rejections.md`.
 
 ## Docs
 
@@ -53,7 +56,7 @@ Site: [https://yarolegovich.github.io/ptal/](https://yarolegovich.github.io/ptal
 | [Design](https://yarolegovich.github.io/ptal/design.html) | Tactical design review & radical redesign |
 | [Advocate](https://yarolegovich.github.io/ptal/advocate.html) | Pushback / solution advocate |
 | [Decisions](https://yarolegovich.github.io/ptal/decisions.html) / [review-rounds.md](docs/review-rounds.md) | Rejection log, mind map, adjudication |
-| [cli.md](docs/cli.md) / [non-visual.md](docs/non-visual.md) | Internal utility CLI, API/CLI targets, process chaos, rounds & rechecks |
+| [cli.md](docs/cli.md) / [non-visual.md](docs/non-visual.md) | `ptal ui` hub, internal utility CLI, API/CLI targets, chaos, rounds & rechecks |
 | [vite-api.md](docs/vite-api.md) / [direct-mode.md](docs/direct-mode.md) | Vite + API and deployed targets |
 | [layout.md](docs/layout.md) / [budget.md](docs/budget.md) | Repository layout and run budgets |
 | [history](docs/history/SURVEY-AND-ARCHITECTURE.md) / [rename.md](docs/rename.md) | Original survey and rename note |

@@ -42,12 +42,13 @@ npx ptal doctor</code></pre>
       <code>npx playwright install --with-deps chromium</code>.</p>
 
     <h2>Start a round</h2>
-    <pre><code>/ptal qa
+    <pre><code>/ptal
 # or
-/ptal design</code></pre>
+/ptal-design</code></pre>
     <p><code>npx ptal init</code> writes <code>ptal.config.mjs</code> and
-      <code>.ptal/{personas.mjs,journeys.md,by-design.md,brand-rubric.md}</code>
-      plus an empty decisions ledger.</p>
+      <code>.ptal/{personas.mjs,journeys.md,by-design.md,brand-rubric.md,rejections.md,rounds.md}</code>.
+      Run <code>npx ptal ui</code> anytime in your project directory to open the
+      local hub (reports browser, Product Book, mind map, and <code>.ptal/</code> knowledge base).</p>
 
     <h2>Vite + API (proxy mode)</h2>
     <p>Point <code>target.backend</code> and <code>target.frontend</code> at local

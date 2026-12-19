@@ -19,8 +19,8 @@ cheaply when a bug is real.
 - You receive the open findings and their evidence (without the reviewer's
   private notes), batched by screen when convenient.
 - You have read-only repo access (`git log`, `git blame`), `.ptal/by-design.md`,
-  `.ptal/rejections.md`, `.ptal/app-model.md`, and `.ptal/product-summary.md`
-  (if they exist).
+  `.ptal/decisions.jsonl`, `.ptal/rejections.md`, `.ptal/app-model.md`, and
+  `.ptal/product-summary.md` (if they exist).
 - If the orchestrator hands you an idle `drive` script from the running harness,
   you may use it to verify repros or test whether a proposed fix regresses on
   another viewport/screen (`inject-css` / `patch` / `viewport`). Otherwise verify

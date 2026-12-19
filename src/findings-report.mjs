@@ -17,27 +17,19 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { parseFindingsText } from './findings.mjs';
-import { appendRejection } from './rejections.mjs';
+import { recordHumanRejection } from './rejections.mjs';
+import {
+  IMAGE_MIME,
+  REPORT_ASSET_MIME,
+  REPORT_DARK_TOKENS_CSS,
+  REPORT_LIGHT_TOKENS_CSS,
+  buildThemeToggleJs,
+  buildToastJs,
+  renderReportMetaTags,
+} from './ui-shared.mjs';
 import { escapeHtml, isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson } from './utils.mjs';
 
-const IMAGE_MIME = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.svg': 'image/svg+xml',
-};
-
-const FILE_MIME = {
-  ...IMAGE_MIME,
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.md': 'text/markdown; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8',
-};
+const FILE_MIME = REPORT_ASSET_MIME;
 
 function inlineCode(value) {
   return String(value ?? '').split(/(`[^`]+`)/g).map((part) => {
@@ -395,6 +387,8 @@ export function renderReportHtml({
   cujs = [],
   rechecks = [],
   roundMeta = null,
+  project = '',
+  runDir = '',
   reportId = crypto.randomBytes(6).toString('hex'),
   generatedAt = new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
   rejectionsPath = '.ptal/rejections.md',
@@ -598,17 +592,15 @@ export function renderReportHtml({
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+${renderReportMetaTags({ kind: 'qa', project, runDir })}
 <title>${escapeHtml(title)}</title>
 <style>
   :root {
+    ${REPORT_LIGHT_TOKENS_CSS}
     --bg: #f6f6f3;
-    --surface: #ffffff;
-    --surface-alt: #f0efe9;
     --border: #e2e0d8;
     --ink: #16181d;
     --muted: #5c6270;
-    --accent: #0f766e;
-    --accent-ink: #ffffff;
     --p0-bg: #fee2e2; --p0-ink: #991b1b;
     --p1-bg: #ffedd5; --p1-ink: #9a3412;
     --p2-bg: #fef9c3; --p2-ink: #854d0e;
@@ -619,33 +611,19 @@ export function renderReportHtml({
     --note-bg: #fef3c7; --note-ink: #78350f; --note-bd: #fcd34d;
   }
   :root[data-theme="dark"] {
-      --bg: #111317;
-      --surface: #181b21;
-      --surface-alt: #21252d;
-      --border: #2c313c;
-      --ink: #eef0f4;
-      --muted: #9aa1b0;
-      --accent: #2dd4bf;
-      --accent-ink: #08201e;
-      --p0-bg: #450a0a; --p0-ink: #fca5a5;
-      --p1-bg: #431407; --p1-ink: #fdba74;
-      --p2-bg: #422006; --p2-ink: #fde047;
-      --low-bg: #1f242d; --low-ink: #d1d5db;
-      --fix-bg: #052e16; --fix-ink: #86efac; --fix-bd: #166534;
-      --issue-bg: #172554; --issue-ink: #93c5fd; --issue-bd: #1d4ed8;
-      --rej-bg: #1f242d; --rej-ink: #9ca3af; --rej-bd: #374151;
-      --note-bg: #3b2606; --note-ink: #fde68a; --note-bd: #92400e;
+    ${REPORT_DARK_TOKENS_CSS}
+    --p0-bg: #450a0a; --p0-ink: #fca5a5;
+    --p1-bg: #431407; --p1-ink: #fdba74;
+    --p2-bg: #422006; --p2-ink: #fde047;
+    --low-bg: #1f242d; --low-ink: #d1d5db;
+    --fix-bg: #052e16; --fix-ink: #86efac; --fix-bd: #166534;
+    --issue-bg: #172554; --issue-ink: #93c5fd; --issue-bd: #1d4ed8;
+    --rej-bg: #1f242d; --rej-ink: #9ca3af; --rej-bd: #374151;
+    --note-bg: #3b2606; --note-ink: #fde68a; --note-bd: #92400e;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      --bg: #111317;
-      --surface: #181b21;
-      --surface-alt: #21252d;
-      --border: #2c313c;
-      --ink: #eef0f4;
-      --muted: #9aa1b0;
-      --accent: #2dd4bf;
-      --accent-ink: #08201e;
+      ${REPORT_DARK_TOKENS_CSS}
       --p0-bg: #450a0a; --p0-ink: #fca5a5;
       --p1-bg: #431407; --p1-ink: #fdba74;
       --p2-bg: #422006; --p2-ink: #fde047;
@@ -1026,31 +1004,7 @@ export function renderReportHtml({
   const data = JSON.parse(document.getElementById('ptal-report-data').textContent);
   const storageKey = 'ptal.decisions.' + data.reportId;
   const cujStorageKey = 'ptal.cujs.' + data.reportId;
-  const themeKey = 'ptal.theme';
-  const rootEl = document.documentElement;
-  const themeBtn = document.getElementById('theme-toggle');
-  const preferredTheme = () => {
-    try {
-      const s = localStorage.getItem(themeKey);
-      if (s === 'light' || s === 'dark') return s;
-    } catch {}
-    return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  };
-  const applyTheme = (t) => {
-    rootEl.setAttribute('data-theme', t);
-    if (themeBtn) {
-      themeBtn.setAttribute('aria-pressed', String(t === 'dark'));
-      themeBtn.textContent = t === 'dark' ? 'Light mode' : 'Dark mode';
-    }
-  };
-  applyTheme(preferredTheme());
-  if (themeBtn) {
-    themeBtn.addEventListener('click', () => {
-      const next = rootEl.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-      applyTheme(next);
-      try { localStorage.setItem(themeKey, next); } catch {}
-    });
-  }
+  ${buildThemeToggleJs({ storageKey: 'ptal.theme', buttonId: 'theme-toggle', preferSystem: true, useAriaPressed: true })}
 
   // CUJ coverage clicker UI
   const savedCujs = (() => {
@@ -1106,14 +1060,7 @@ export function renderReportHtml({
     }
   }
 
-  let toastTimer = null;
-  function showToast(msg) {
-    const el = document.getElementById('toast');
-    el.textContent = msg;
-    el.classList.remove('hidden');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
-  }
+  ${buildToastJs({ toastId: 'toast', mode: 'class', durationMs: 2400 })}
 
   function persistLocal() {
     const out = {};
@@ -1352,6 +1299,7 @@ export function writeFindingsReport({
   inputFile = '',
   runDir = '',
   title = '',
+  project = '',
   note = '',
   out = '',
   rejectionsPath = '.ptal/rejections.md',
@@ -1393,6 +1341,9 @@ export function writeFindingsReport({
       }
     }
   }
+  const resolvedProject = project || (rejectionsPath && path.basename(path.dirname(path.resolve(rejectionsPath))) === '.ptal'
+    ? path.basename(path.dirname(path.dirname(path.resolve(rejectionsPath))))
+    : '');
   const htmlPath = uniqueReportPath({ title: resolvedTitle, out });
   const html = renderReportHtml({
     title: resolvedTitle,
@@ -1401,6 +1352,8 @@ export function writeFindingsReport({
     cujs,
     rechecks,
     roundMeta,
+    project: resolvedProject,
+    runDir: effectiveRunDir,
     rejectionsPath,
     hasRunDir: Boolean(effectiveRunDir && fs.existsSync(effectiveRunDir)),
     served,
@@ -1523,7 +1476,7 @@ export function serveReport({ htmlPath, runDir = '', rejectionsPath = '.ptal/rej
         try {
           const raw = (await readBody(req, 1_048_576)).toString('utf8');
           const payload = JSON.parse(raw || '{}');
-          const result = appendRejection(absRejections, payload);
+          const result = recordHumanRejection(absRejections, payload);
           const body = JSON.stringify({ ok: true, ...result });
           res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
           res.end(body);

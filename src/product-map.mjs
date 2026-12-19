@@ -22,7 +22,8 @@ import {
   docsPath,
   resolveDocsDir,
 } from './config.mjs';
-import { escapeHtml } from './utils.mjs';
+import { EDITORIAL_DARK_TOKENS_CSS } from './ui-shared.mjs';
+import { escapeHtml, resolveContainedFile } from './utils.mjs';
 import {
   actionOf,
   currentDecisions,
@@ -44,6 +45,7 @@ export const PRODUCT_MAP_FILES = {
   html: 'product-map.html',
   summary: 'product-summary.md',
   questions: 'product-questions.json',
+  book: 'product-book.json',
 };
 
 const TYPE_ORDER = { feature: 0, screen: 1, loop: 2, mechanic: 3, decision: 4 };
@@ -72,7 +74,7 @@ depends-on, part-of, decided-by, and affects.
 
 Seeded from .ptal/app-model.md and design-review-shots/nav-graph.json when
 present. Never runs automatically during qa, design, redesign, or decision
-appends; invoke explicitly via /ptal mind-map.
+appends; invoke explicitly via /ptal-mind-map.
 `;
 
 function oneLine(value) {
@@ -404,6 +406,7 @@ export function buildProductMap({
   findings = [],
   designFindings = [],
   questions = null,
+  book = null,
   sources = null,
   warnings = [],
 } = {}) {
@@ -807,7 +810,9 @@ export function buildProductMap({
       scenarios: sources?.scenarios || null,
       findings: sources?.findings || null,
       questions: sources?.questions || null,
+      book: sources?.book || null,
     },
+    book: book && typeof book === 'object' && !Array.isArray(book) ? book : null,
     nodes: publicNodes,
     edges: publicEdges,
     questions: [],
@@ -1063,6 +1068,17 @@ function collectShots(map) {
       for (const shot of finding.screenshots || []) shots.add(shot);
     }
   }
+  const book = map.book;
+  if (book && typeof book === 'object') {
+    for (const item of book.firstRun || []) {
+      if (typeof item?.shot === 'string' && item.shot.trim()) shots.add(item.shot.trim());
+    }
+    for (const group of book.surfaces || []) {
+      for (const item of group?.items || []) {
+        if (typeof item?.shot === 'string' && item.shot.trim()) shots.add(item.shot.trim());
+      }
+    }
+  }
   return [...shots];
 }
 
@@ -1109,13 +1125,310 @@ function routeGroupKey(route) {
   return seg ? `/${seg}` : 'Overview · /';
 }
 
-export function renderProductMapHtml(map) {
+function pillClassForTier(tier) {
+  const t = String(tier || '').toLowerCase();
+  if (t === 'free' || t === 'basic' || t === 'public') return 'free';
+  if (t === 'prem' || t === 'premium' || t === 'paid' || t === 'pro' || t === 'lock' || t === 'core') return 'prem';
+  if (t === 'gap' || t === 'warn') return 'gap';
+  if (t === 'multi-user' || t === 'peer') return 'blue';
+  return '';
+}
+
+function renderConceptFlowSvg(flow) {
+  const cols = Array.isArray(flow?.columns) ? flow.columns.slice(0, 4) : [];
+  if (!cols.length) return '';
+  const colW = 196;
+  const colGap = 62;
+  const startX = 20;
+  const headerY = 28;
+  const topY = 50;
+  const nodeH = 52;
+  const nodeGap = 14;
+  const maxRows = Math.max(
+    1,
+    ...cols.map((c) => (Array.isArray(c.nodes) ? c.nodes.length : 0) + (c.rails ? 1 : 0)),
+  );
+  const bodyH = topY + maxRows * (nodeH + nodeGap) + (flow.feedback ? 74 : 24);
+  const svgW = Math.max(880, startX * 2 + cols.length * colW + (cols.length - 1) * colGap);
+
+  const colPositions = cols.map((col, ci) => {
+    const x = startX + ci * (colW + colGap);
+    const items = (Array.isArray(col.nodes) ? col.nodes : []).map((n, ri) => ({
+      ...n,
+      x,
+      y: topY + ri * (nodeH + nodeGap),
+      w: colW,
+      h: nodeH,
+    }));
+    const rails = col.rails
+      ? {
+          ...col.rails,
+          x,
+          y: topY + items.length * (nodeH + nodeGap) + 6,
+          w: colW,
+          h: 58,
+        }
+      : null;
+    return { heading: col.heading || '', x, items, rails };
+  });
+
+  const parts = [];
+  parts.push(`<svg class="cmap" viewBox="0 0 ${svgW} ${bodyH}" role="img" aria-label="${escapeHtml(flow.title || 'Concept map')}">`);
+  parts.push(
+    `<defs>
+      <marker id="cf-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#5a574e"/></marker>
+      <marker id="cf-ahg" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#D9C49B"/></marker>
+      <marker id="cf-ahf" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#8FB8A3"/></marker>
+    </defs>`,
+  );
+
+  for (const col of colPositions) {
+    parts.push(`<text class="col" x="${col.x}" y="${headerY}">${escapeHtml(String(col.heading).toUpperCase())}</text>`);
+  }
+
+  // Edges between adjacent columns
+  for (let ci = 0; ci < colPositions.length - 1; ci += 1) {
+    const left = colPositions[ci].items;
+    const right = colPositions[ci + 1].items;
+    if (!left.length || !right.length) continue;
+    const isGold = ci === 1;
+    const cls = isGold ? 'e g' : 'e';
+    const marker = isGold ? 'url(#cf-ahg)' : 'url(#cf-ah)';
+    if (left.length <= right.length) {
+      right.forEach((dst, di) => {
+        const src = left[Math.min(di, left.length - 1)];
+        const x1 = src.x + src.w;
+        const y1 = src.y + src.h / 2;
+        const x2 = dst.x - 2;
+        const y2 = dst.y + dst.h / 2;
+        const mx = Math.round((x1 + x2) / 2);
+        parts.push(`<path class="${cls}" d="M${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" marker-end="${marker}"/>`);
+      });
+    } else {
+      left.forEach((src, si) => {
+        const dst = right[Math.min(si, right.length - 1)];
+        const x1 = src.x + src.w;
+        const y1 = src.y + src.h / 2;
+        const x2 = dst.x - 2;
+        const y2 = dst.y + dst.h / 2;
+        const mx = Math.round((x1 + x2) / 2);
+        parts.push(`<path class="${cls}" d="M${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" marker-end="${marker}"/>`);
+      });
+    }
+  }
+
+  // Feedback loop from last column back to first column
+  if (flow.feedback && colPositions.length >= 2) {
+    const first = colPositions[0];
+    const last = colPositions[colPositions.length - 1];
+    const lastBottom = last.items.length ? last.items[last.items.length - 1].y + nodeH : topY + nodeH;
+    const firstBottom = first.items.length ? first.items[first.items.length - 1].y + nodeH : topY + nodeH;
+    const yLoop = bodyH - 36;
+    const xStart = last.x + Math.round(colW / 2);
+    const xEnd = first.x + Math.round(colW / 2);
+    parts.push(`<path class="fb" d="M${xStart} ${lastBottom + 4} L${xStart} ${yLoop} L${xEnd} ${yLoop} L${xEnd} ${firstBottom + 6}" marker-end="url(#cf-ahf)"/>`);
+    parts.push(`<text class="fbt" x="${Math.round((xStart + xEnd) / 2)}" y="${bodyH - 14}" text-anchor="middle">${escapeHtml(flow.feedback)}</text>`);
+  }
+
+  // Nodes + optional safety rails box
+  for (const col of colPositions) {
+    for (const item of col.items) {
+      const tierCls = item.tier ? ` ${escapeHtml(item.tier)}` : '';
+      const subText = item.sub ? `<text class="s" x="${item.x + 12}" y="${item.y + 39}">${escapeHtml(String(item.sub).slice(0, 32))}</text>` : '';
+      const titleY = item.sub ? item.y + 22 : item.y + 30;
+      parts.push(
+        `<g class="cf-node${tierCls}"><rect x="${item.x}" y="${item.y}" width="${item.w}" height="${item.h}" rx="12"/><text class="t" x="${item.x + 12}" y="${titleY}">${escapeHtml(String(item.title || '').slice(0, 28))}</text>${subText}</g>`,
+      );
+    }
+    if (col.rails) {
+      const r = col.rails;
+      const lastItem = col.items[col.items.length - 1];
+      if (lastItem) {
+        parts.push(`<path class="e" d="M${r.x + Math.round(r.w / 2)} ${r.y} L${r.x + Math.round(r.w / 2)} ${lastItem.y + lastItem.h + 2}" style="stroke-dasharray:3 3"/>`);
+      }
+      parts.push(
+        `<g class="cf-node rails"><rect x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" rx="12" style="stroke-dasharray:4 3"/><text class="t" x="${r.x + 12}" y="${r.y + 22}">${escapeHtml(String(r.title || 'Safety rails').slice(0, 28))}</text><text class="s" x="${r.x + 12}" y="${r.y + 40}">${escapeHtml(String(r.sub || '').slice(0, 34))}</text></g>`,
+      );
+    }
+  }
+
+  parts.push('</svg>');
+  return parts.join('');
+}
+
+function inferFirstRun(screens, edges) {
+  const byId = new Map(screens.map((s) => [s.id, s]));
+  const entry = screens.find((s) => /entry point/i.test(s.summary || '')) || screens[0];
+  if (!entry) return [];
+  const chain = [entry];
+  const seen = new Set([entry.id]);
+  let cursor = entry.id;
+  while (chain.length < 7) {
+    const nextEdge = edges.find((e) => e.type === 'depends-on' && e.from === cursor && byId.has(e.to) && !seen.has(e.to));
+    if (!nextEdge) break;
+    const nextNode = byId.get(nextEdge.to);
+    chain.push(nextNode);
+    seen.add(nextNode.id);
+    cursor = nextNode.id;
+  }
+  return chain.length >= 2
+    ? chain.map((s) => ({
+        title: s.title || s.screen,
+        caption: s.screen || '',
+        shot: (s.screenshots || [])[0] || '',
+        nodeId: s.id,
+      }))
+    : [];
+}
+
+function renderBookPhoneCard(item, hrefs) {
+  const href = item.shot && hrefs[item.shot] ? hrefs[item.shot] : '';
+  const media = href
+    ? `<img src="${escapeHtml(href)}" alt="${escapeHtml(item.title || '')}" loading="lazy">`
+    : item.cmd
+      ? `<div class="phone-wire cmd-wire"><span>$ ${escapeHtml(item.cmd)}</span><small>${escapeHtml(item.caption || '')}</small></div>`
+      : `<div class="phone-wire"><span>${escapeHtml(item.route || item.caption || '/')}</span><small>${escapeHtml(item.title || '')}</small></div>`;
+  const pillCls = pillClassForTier(item.tier);
+  const badgeLabel = item.badge || (item.tier === 'prem' ? 'Premium' : item.tier === 'free' ? 'Free' : item.tier === 'lock' ? 'Lock' : '');
+  const badgeHtml = badgeLabel ? `<span class="pill ${pillCls}">${escapeHtml(badgeLabel)}</span>` : '';
+  const jumpAttr = item.nodeId ? ` data-jump-node="${escapeHtml(item.nodeId)}"` : '';
+  return `<div class="phone"${jumpAttr}>${media}${badgeHtml}<div class="cap"><b>${escapeHtml(item.title || '')}</b><span>${escapeHtml(item.caption || item.route || '')}</span></div></div>`;
+}
+
+function renderBookMechanicsHtml(mech) {
+  if (!mech || typeof mech !== 'object') return '';
+  const topBlocks = [];
+  if (mech.plans && Array.isArray(mech.plans.rows) && mech.plans.rows.length) {
+    const tiers = Array.isArray(mech.plans.tiers) && mech.plans.tiers.length ? mech.plans.tiers : ['Free', 'Paid'];
+    const rows = mech.plans.rows
+      .map((r) => {
+        const vals = (r.values || [])
+          .map((v, idx) => {
+            const str = String(v ?? '');
+            const cls = /lock|no|—|-/i.test(str) ? 'no' : idx === 0 ? 'yes' : 'yesp';
+            return `<td class="c ${cls}">${escapeHtml(str)}</td>`;
+          })
+          .join('');
+        return `<tr><td>${escapeHtml(r.feature || '')}</td>${vals}</tr>`;
+      })
+      .join('');
+    topBlocks.push(
+      `<div class="panel">
+        <h3 style="margin-bottom:12px">${escapeHtml(mech.plans.title || 'Plans & access')}</h3>
+        <table><thead><tr><th>Feature</th>${tiers.map((t) => `<th class="c">${escapeHtml(t)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>
+        ${mech.plans.footnote ? `<p class="muted" style="font-size:0.8rem;margin-top:10px">${escapeHtml(mech.plans.footnote)}</p>` : ''}
+      </div>`,
+    );
+  }
+
+  const sideStack = [];
+  if (mech.pipeline && Array.isArray(mech.pipeline.stages) && mech.pipeline.stages.length) {
+    const stages = mech.pipeline.stages
+      .map((st) => `<div><b>${escapeHtml(st.title || '')}</b><span>${escapeHtml(st.detail || '')}</span></div>`)
+      .join('<i>→</i>');
+    sideStack.push(
+      `<div class="panel">
+        <h3 style="margin-bottom:12px">${escapeHtml(mech.pipeline.title || 'How a result gets made')}</h3>
+        <div class="pipe">${stages}</div>
+        ${mech.pipeline.footnote ? `<p class="muted" style="font-size:0.8rem;margin-top:10px">${escapeHtml(mech.pipeline.footnote)}</p>` : ''}
+      </div>`,
+    );
+  }
+  if (mech.invariants && Array.isArray(mech.invariants.items) && mech.invariants.items.length) {
+    sideStack.push(
+      `<div class="panel">
+        <h3 style="margin-bottom:12px">${escapeHtml(mech.invariants.title || 'Invariants & efficiency')}</h3>
+        <ul class="rails">${mech.invariants.items.map((it) => `<li>${escapeHtml(it)}</li>`).join('')}</ul>
+      </div>`,
+    );
+  }
+
+  const out = [];
+  if (topBlocks.length || sideStack.length) {
+    out.push(`<div class="mech" style="margin-bottom:14px">${topBlocks.join('')}${sideStack.length ? `<div class="stack">${sideStack.join('')}</div>` : ''}</div>`);
+  }
+  if (Array.isArray(mech.limits) && mech.limits.length) {
+    out.push(
+      `<div class="panel" style="margin-bottom:14px">
+        <h3 style="margin-bottom:12px">Limits &amp; rate guards</h3>
+        <div class="guards">${mech.limits.map((g) => `<div class="guard"><b>${escapeHtml(String(g.value ?? ''))}</b><span>${escapeHtml(g.label || '')}</span></div>`).join('')}</div>
+      </div>`,
+    );
+  }
+  if (mech.neverDoes && Array.isArray(mech.neverDoes.items) && mech.neverDoes.items.length) {
+    out.push(
+      `<div class="panel" style="margin-bottom:14px">
+        <h3 style="margin-bottom:12px">${escapeHtml(mech.neverDoes.title || 'Hard guardrails')}</h3>
+        <ul class="rails">${mech.neverDoes.items.map((it) => `<li>${escapeHtml(it)}</li>`).join('')}</ul>
+      </div>`,
+    );
+  }
+  return out.join('');
+}
+
+function renderCadenceHtml(cadence) {
+  if (!Array.isArray(cadence) || !cadence.length) return '';
+  const cols = cadence.map((col) => {
+    const chips = (col.chips || [])
+      .map((chip) => {
+        const obj = typeof chip === 'string' ? { text: chip } : chip;
+        const cls = obj.gap ? 'gap' : pillClassForTier(obj.tier);
+        return `<div class="chip${cls ? ` ${cls}` : ''}">${escapeHtml(obj.text || '')}</div>`;
+      })
+      .join('');
+    return `<div class="cad"><span class="when">${escapeHtml(col.when || '')}</span><span class="dot"></span>${chips}</div>`;
+  }).join('');
+  return `
+  <section id="cadence">
+    <div class="sec-head">
+      <span class="eyebrow">04 · Cadence</span>
+      <h2>Return triggers on one timeline</h2>
+    </div>
+    <div class="panel scroll-x">
+      <div class="cadence" style="grid-template-columns:repeat(${cadence.length},minmax(150px,1fr))">${cols}</div>
+    </div>
+  </section>`;
+}
+
+const IMAGE_MIME_MAP = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+
+function resolveShotSrc(shot, rootDir = '') {
+  if (rootDir) {
+    const clean = String(shot || '').replace(/\\/g, '/').trim();
+    const ext = path.extname(clean).toLowerCase();
+    const mime = IMAGE_MIME_MAP[ext];
+    if (mime) {
+      const candidate = resolveContainedFile(rootDir, clean);
+      if (candidate) {
+        try {
+          const stat = fs.statSync(candidate);
+          if (stat.size <= 2 * 1024 * 1024) {
+            return `data:${mime};base64,${fs.readFileSync(candidate).toString('base64')}`;
+          }
+        } catch {
+          // fall back to relative href
+        }
+      }
+    }
+  }
+  return shotHref(shot);
+}
+
+export function renderProductMapHtml(map, options = {}) {
   const { positions, width, height, columnMeta, colHeaderY } = layoutNodes(map.nodes);
+  const rootDir = options?.rootDir ? path.resolve(options.rootDir) : '';
   const hrefs = {};
   for (const shot of collectShots(map)) {
-    const href = shotHref(shot);
+    const href = resolveShotSrc(shot, rootDir);
     if (href) hrefs[shot] = href;
   }
+  const book = map.book && typeof map.book === 'object' ? map.book : null;
   const colHeaders = columnMeta.map((col) => (
     `<text class="col-hdr" x="${col.x + 2}" y="${colHeaderY}">${escapeHtml(col.type.toUpperCase())}S · ${col.count}</text>`
   )).join('');
@@ -1154,34 +1467,75 @@ export function renderProductMapHtml(map) {
 
   const productNode = map.nodes.find((n) => n.id === 'feature:product');
   const productName = map.product || map.productName || productNode?.title || 'Product';
-  const lede = productNode?.summary
+  const headlineHtml = book?.headline
+    ? escapeHtml(book.headline).replace(/\n/g, '<br>')
+    : escapeHtml(productName);
+  const lede = book?.lede
+    || productNode?.summary
     || `${productName} overview: screens, user loops, core features, mechanics, and recorded product decisions.`;
 
   const features = map.nodes.filter((n) => n.type === 'feature' && n.id !== 'feature:product');
   const screens = map.nodes.filter((n) => n.type === 'screen');
   const loops = map.nodes.filter((n) => n.type === 'loop');
+  const bookLoops = Array.isArray(book?.loops) && book.loops.length ? book.loops : null;
   const mechanics = map.nodes.filter((n) => n.type === 'mechanic');
   const decisions = map.nodes.filter((n) => n.type === 'decision');
   const questions = Array.isArray(map.questions) ? map.questions : [];
+  const hasCadence = Array.isArray(book?.cadence) && book.cadence.length > 0;
+  const conceptFlowSvg = book?.conceptFlow ? renderConceptFlowSvg(book.conceptFlow) : '';
 
-  const screenGroups = new Map();
-  for (const scr of screens) {
-    const key = routeGroupKey(scr.screen);
-    if (!screenGroups.has(key)) screenGroups.set(key, []);
-    screenGroups.get(key).push(scr);
-  }
-  const screenTabsHtml = [...screenGroups.entries()].map(([group, list]) => {
-    const cards = list.map((scr) => {
-      const firstShot = (scr.screenshots || []).find((s) => hrefs[s]);
-      const media = firstShot
-        ? `<img src="${escapeHtml(hrefs[firstShot])}" alt="${escapeHtml(scr.title || scr.screen)}" loading="lazy">`
-        : `<div class="phone-wire"><span>${escapeHtml(scr.screen || '/')}</span><small>${escapeHtml(scr.title || '')}</small></div>`;
-      const badges = [];
-      if (scr.findings?.length) badges.push(`<span class="pill gap">${scr.findings.length} finding${scr.findings.length === 1 ? '' : 's'}</span>`);
-      return `<div class="phone" data-jump-node="${escapeHtml(scr.id)}">${media}${badges.join('')}<div class="cap"><b>${escapeHtml(scr.title || scr.screen)}</b><span>${escapeHtml(scr.screen || '')}</span></div></div>`;
+  const heroStats = Array.isArray(book?.stats) && book.stats.length
+    ? book.stats.map((s) => `<div><b>${escapeHtml(String(s.value ?? ''))}</b><span>${escapeHtml(s.label || '')}</span></div>`).join('')
+    : [
+        `<div><b>${features.length}</b><span>features</span></div>`,
+        `<div><b>${screens.length}</b><span>screens</span></div>`,
+        `<div><b>${bookLoops ? bookLoops.length : loops.length}</b><span>user loops</span></div>`,
+        `<div><b>${mechanics.length}</b><span>mechanics &amp; rules</span></div>`,
+        `<div><b>${decisions.length}</b><span>recorded decisions</span></div>`,
+      ].join('');
+
+  const firstRunItems = Array.isArray(book?.firstRun) && book.firstRun.length
+    ? book.firstRun
+    : inferFirstRun(screens, map.edges);
+  const firstRunHtml = firstRunItems.length
+    ? `<div class="panel" style="margin-bottom:16px">
+        <div class="tab-head" style="margin-bottom:12px"><h3>${escapeHtml(book?.firstRunTitle || 'First run')}</h3><small>${escapeHtml(book?.firstRunSubtitle || 'entry flow from first interaction')}</small></div>
+        <div class="scroll-x"><div class="flow">${firstRunItems.map((it) => renderBookPhoneCard(it, hrefs)).join('<span class="arrow">→</span>')}</div></div>
+      </div>`
+    : '';
+
+  let screenTabsHtml = '';
+  if (Array.isArray(book?.surfaces) && book.surfaces.length) {
+    screenTabsHtml = book.surfaces
+      .map((grp) => {
+        const items = Array.isArray(grp.items) ? grp.items : [];
+        return `<div class="tab"><div class="tab-head"><h3>${escapeHtml(grp.group || 'Area')}</h3><small>${escapeHtml(grp.subtitle || `${items.length} surface${items.length === 1 ? '' : 's'}`)}</small></div><div class="grid">${items.map((it) => renderBookPhoneCard(it, hrefs)).join('')}</div></div>`;
+      })
+      .join('');
+  } else {
+    const screenGroups = new Map();
+    for (const scr of screens) {
+      const key = routeGroupKey(scr.screen);
+      if (!screenGroups.has(key)) screenGroups.set(key, []);
+      screenGroups.get(key).push(scr);
+    }
+    screenTabsHtml = [...screenGroups.entries()].map(([group, list]) => {
+      const cards = list.map((scr) => {
+        const firstShot = (scr.screenshots || []).find((s) => hrefs[s]);
+        const media = firstShot
+          ? `<img src="${escapeHtml(hrefs[firstShot])}" alt="${escapeHtml(scr.title || scr.screen)}" loading="lazy">`
+          : `<div class="phone-wire"><span>${escapeHtml(scr.screen || '/')}</span><small>${escapeHtml(scr.title || '')}</small></div>`;
+        const badges = [];
+        if (scr.findings?.length) badges.push(`<span class="pill gap">${scr.findings.length} finding${scr.findings.length === 1 ? '' : 's'}</span>`);
+        return `<div class="phone" data-jump-node="${escapeHtml(scr.id)}">${media}${badges.join('')}<div class="cap"><b>${escapeHtml(scr.title || scr.screen)}</b><span>${escapeHtml(scr.screen || '')}</span></div></div>`;
+      }).join('');
+      return `<div class="tab"><div class="tab-head"><h3>${escapeHtml(group)}</h3><small>${list.length} screen${list.length === 1 ? '' : 's'}</small></div><div class="grid">${cards}</div></div>`;
     }).join('');
-    return `<div class="tab"><div class="tab-head"><h3>${escapeHtml(group)}</h3><small>${list.length} screen${list.length === 1 ? '' : 's'}</small></div><div class="grid">${cards}</div></div>`;
-  }).join('');
+  }
+
+  const cadenceHtml = renderCadenceHtml(book?.cadence);
+  const bookMechanicsHtml = renderBookMechanicsHtml(book?.mechanics);
+  const mechNum = hasCadence ? '05' : '04';
 
   const decisionRows = decisions.map((dec) => {
     const v = String(dec.verdict || 'undecided').toLowerCase();
@@ -1198,25 +1552,7 @@ export function renderProductMapHtml(map) {
 <title>Product mind map</title>
 <style>
   :root {
-    color-scheme: dark;
-    --bg: #0b0b0a;
-    --raised: #141412;
-    --raised2: #1b1b18;
-    --ink: #f3f1ea;
-    --muted: #9c998f;
-    --faint: #66645d;
-    --line: #2a2924;
-    --gold: #d9c49b;
-    --gold-soft: rgba(217, 196, 155, 0.12);
-    --free: #8fb8a3;
-    --free-soft: rgba(143, 184, 163, 0.12);
-    --gap: #e59a7a;
-    --gap-soft: rgba(229, 154, 122, 0.12);
-    --blue: #93b4d4;
-    --purple: #b8a4d9;
-    --display: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
-    --body: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    ${EDITORIAL_DARK_TOKENS_CSS}
   }
   * { box-sizing: border-box; }
   html { scroll-behavior: smooth; }
@@ -1269,6 +1605,57 @@ export function renderProductMapHtml(map) {
   .pill.blue { color: var(--blue); border-color: rgba(147, 180, 212, 0.45); background: rgba(147, 180, 212, 0.12); }
 
   .panel { background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 0.8rem; color: var(--muted); align-items: center; }
+
+  /* Editorial 4-column concept flow SVG */
+  .cmap { min-width: 860px; display: block; width: 100%; height: auto; }
+  .cmap .cf-node rect { fill: var(--raised2); stroke: var(--line); }
+  .cmap .cf-node.prem rect, .cmap .cf-node.paid rect, .cmap .cf-node.pro rect { stroke: var(--gold); fill: #1d1a14; }
+  .cmap .cf-node.free rect { stroke: rgba(143, 184, 163, 0.6); }
+  .cmap .cf-node.core rect { fill: #201d16; stroke: var(--gold); stroke-width: 1.5; }
+  .cmap .t { fill: var(--ink); font-size: 12.5px; font-weight: 500; font-family: var(--body); }
+  .cmap .s { fill: var(--muted); font-size: 10.5px; font-family: var(--body); }
+  .cmap .col { fill: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: 0.14em; font-family: var(--body); }
+  .cmap .e { fill: none; stroke: #4a473f; stroke-width: 1.25; }
+  .cmap .e.g { stroke: rgba(217, 196, 155, 0.75); }
+  .cmap .fb { fill: none; stroke: var(--free); stroke-width: 1.4; stroke-dasharray: 5 5; }
+  .cmap .fbt { fill: var(--free); font-size: 11px; font-family: var(--body); }
+
+  /* First-run horizontal flow strip */
+  .flow { display: flex; align-items: flex-start; gap: 0; padding: 4px 2px 10px; min-width: max-content; }
+  .flow .phone { width: 146px; flex: 0 0 auto; }
+  .arrow { align-self: center; color: var(--faint); font-size: 1.15rem; padding: 0 8px; margin-top: -36px; }
+  .cmd-wire { aspect-ratio: 390 / 320; text-align: left; align-items: flex-start; justify-content: flex-start; }
+
+  /* Cadence timeline */
+  .cadence { display: grid; min-width: 760px; position: relative; }
+  .cadence::before { content: ""; position: absolute; left: 0; right: 0; top: 34px; height: 2px; background: linear-gradient(90deg, var(--gold), var(--free)); opacity: 0.5; }
+  .cad { display: grid; gap: 8px; align-content: start; padding-right: 12px; }
+  .cad .when { font: 500 1.02rem var(--display); }
+  .cad .dot { width: 13px; height: 13px; border-radius: 50%; background: var(--bg); border: 2px solid var(--gold); margin: 2px 0 6px; position: relative; z-index: 1; }
+  .chip { font-size: 0.8rem; line-height: 1.3; padding: 8px 10px; border-radius: 10px; background: var(--raised2); border: 1px solid var(--line); }
+  .chip.prem { border-color: rgba(217, 196, 155, 0.45); }
+  .chip.free { border-color: rgba(143, 184, 163, 0.45); }
+  .chip.gap { border: 1px dashed var(--gap); color: var(--gap); }
+
+  /* Mechanics pipeline & guard tiles */
+  td.c, th.c { text-align: center; width: 92px; }
+  .yes { color: var(--free); }
+  .yesp { color: var(--gold); }
+  .no { color: var(--faint); }
+  .pipe { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; }
+  .pipe div { flex: 1 1 115px; background: var(--raised2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 0.82rem; }
+  .pipe div b { display: block; font-weight: 600; margin-bottom: 2px; }
+  .pipe div span { color: var(--muted); }
+  .pipe i { align-self: center; color: var(--faint); font-style: normal; }
+  .guards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .guard { background: var(--raised2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .guard b { display: block; font: 400 1.45rem/1.1 var(--display); color: var(--gold); }
+  .guard span { font-size: 0.78rem; color: var(--muted); }
+  .loop .lbl.gap rect { stroke: var(--gap); stroke-dasharray: 4 3; }
+  .loop .lbl.gap text { fill: var(--gap); }
+  .loop .note em { color: var(--gap); font-style: normal; font-weight: 600; }
 
   /* Concept map */
   #toolbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 14px; }
@@ -1405,29 +1792,30 @@ export function renderProductMapHtml(map) {
   <a href="#concept">Concept map</a>
   <a href="#screens">Screen map</a>
   <a href="#loops">Loops</a>
+  ${hasCadence ? '<a href="#cadence">Cadence</a>' : ''}
   <a href="#mechanics">Mechanics &amp; decisions</a>
 </div></nav>
 
 <div class="wrap">
   <header class="hero">
-    <span class="eyebrow">Product overview · PTAL mind map</span>
-    <h1>${escapeHtml(productName)}</h1>
+    <span class="eyebrow">Product book · PTAL mind map</span>
+    <h1>${headlineHtml}</h1>
     <p class="lede">${escapeHtml(lede)}</p>
     <div class="stats">
-      <div><b>${features.length}</b><span>features</span></div>
-      <div><b>${screens.length}</b><span>screens</span></div>
-      <div><b>${loops.length}</b><span>user loops</span></div>
-      <div><b>${mechanics.length}</b><span>mechanics &amp; rules</span></div>
-      <div><b>${decisions.length}</b><span>recorded decisions</span></div>
+      ${heroStats}
     </div>
   </header>
 
   <section id="concept">
     <div class="sec-head">
       <span class="eyebrow">01 · Concept map</span>
-      <h2>How everything connects</h2>
-      <p class="muted">Zoom, drag to pan, filter by node type, and click any node to inspect its decisions, findings, and screenshots.</p>
+      <h2>${escapeHtml(book?.conceptFlow?.title || 'How everything connects')}</h2>
+      ${conceptFlowSvg
+        ? '<div class="legend"><span class="pill free">Free</span><span class="pill prem">Paid / Core</span><span style="color:var(--free)">- - - feedback loop</span></div>'
+        : '<p class="muted">Zoom, drag to pan, filter by node type, and click any node to inspect its decisions, findings, and screenshots.</p>'}
     </div>
+    ${conceptFlowSvg ? `<div class="panel scroll-x" style="margin-bottom:18px">${conceptFlowSvg}</div>` : ''}
+    ${conceptFlowSvg ? '<p class="muted" style="font-size:0.84rem;margin-bottom:10px">Interactive node &amp; decision graph — zoom, filter, or click any node to inspect linked decisions, findings, and screenshots.</p>' : ''}
     <div id="toolbar">
       <button type="button" id="zoom-out">Zoom out</button>
       <button type="button" id="zoom-reset">Reset</button>
@@ -1464,25 +1852,28 @@ export function renderProductMapHtml(map) {
   <section id="screens">
     <div class="sec-head">
       <span class="eyebrow">02 · Screen map</span>
-      <h2>Captured surfaces by area</h2>
+      <h2>${escapeHtml(book?.surfacesTitle || 'Captured surfaces by area')}</h2>
       <p class="muted">Click a screenshot to enlarge, or click a caption to inspect its node in the concept map.</p>
     </div>
+    ${firstRunHtml}
     ${screenTabsHtml ? `<div class="tabs">${screenTabsHtml}</div>` : '<div class="panel"><p class="muted">No screens captured yet. Run <code>ptal capture</code> to populate screenshots and routes.</p></div>'}
   </section>
 
   <section id="loops">
     <div class="sec-head">
-      <span class="eyebrow">03 · User loops</span>
-      <h2>Core, retention, and multi-user loops</h2>
+      <span class="eyebrow">03 · Retention &amp; user loops</span>
+      <h2>${escapeHtml(book?.loopsTitle || 'Core, retention, and multi-user loops')}</h2>
+      <div class="legend"><span class="pill free">Free / Retention</span><span class="pill prem">Paid / Core</span><span class="pill gap">Gap today</span></div>
     </div>
-    ${loops.length ? '<div class="loops" id="loopGrid"></div>' : '<div class="panel"><p class="muted">No loops inferred yet.</p></div>'}
+    ${(bookLoops || loops.length) ? '<div class="loops" id="loopGrid"></div>' : '<div class="panel"><p class="muted">No loops inferred yet.</p></div>'}
   </section>
-
+  ${cadenceHtml}
   <section id="mechanics">
     <div class="sec-head">
-      <span class="eyebrow">04 · Mechanics &amp; decisions</span>
-      <h2>Decisions, rules, and features</h2>
+      <span class="eyebrow">${mechNum} · Mechanics &amp; decisions</span>
+      <h2>${escapeHtml(book?.mechanicsTitle || 'Plans, guardrails, and recorded decisions')}</h2>
     </div>
+    ${bookMechanicsHtml}
     <div class="mech">
       <div class="panel">
         <h3 style="margin-bottom:12px">Recorded decisions</h3>
@@ -1723,14 +2114,17 @@ if (loopGrid) {
     return unique.slice(0, 6);
   }
   function renderRing(loop, steps, idx) {
-    var W = 320, H = 250, cx = W / 2, cy = H / 2, r = 84;
-    var color = loop.loopKind === "retention" ? "#8fb8a3" : loop.loopKind === "multi-user" ? "#93b4d4" : "#d9c49b";
-    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": loop.title + " loop" });
+    var W = 320, H = 266, cx = W / 2, cy = H / 2, r = 90;
+    var tier = String(loop.tier || loop.plan || loop.loopKind || "core").toLowerCase();
+    var color = (tier === "free" || tier === "retention") ? "#8fb8a3" : tier === "multi-user" ? "#93b4d4" : "#d9c49b";
+    var title = loop.name || loop.title || "Loop";
+    var when = loop.when || loop.loopKind || "core";
+    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": title + " loop" });
     var mid = "lm" + idx;
     var defs = svgEl("defs", {}, svg);
     var marker = svgEl("marker", { id: mid, viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 6, markerHeight: 6, orient: "auto" }, defs);
     svgEl("path", { d: "M0 0 L8 4 L0 8 z", fill: color }, marker);
-    var list = steps.length ? steps : [loop.title];
+    var list = steps.length ? steps : [title];
     var n = list.length;
     if (n >= 2) {
       var ang = function (i) { return ((n === 4 ? -45 : -90) + (360 / n) * i) * Math.PI / 180; };
@@ -1743,43 +2137,80 @@ if (loopGrid) {
         svgEl("path", { class: "ring", stroke: color, d: "M" + x0 + " " + y0 + " A" + r + " " + r + " 0 0 1 " + x1 + " " + y1, "marker-end": "url(#" + mid + ")", opacity: 0.85 }, svg);
       }
       for (var j = 0; j < n; j += 1) {
+        var rawStep = list[j];
+        var stepObj = (rawStep && typeof rawStep === "object") ? rawStep : { t: String(rawStep || "") };
+        var lines = String(stepObj.t || stepObj.text || "").split("\\n");
+        var maxLen = 0;
+        for (var k = 0; k < lines.length; k += 1) if (lines[k].length > maxLen) maxLen = lines[k].length;
         var lx = cx + r * Math.cos(ang(j)), ly = cy + r * Math.sin(ang(j));
-        var txt = list[j];
-        var w = Math.min(Math.max(txt.length * 6 + 16, 48), 116);
-        var h = 24;
+        var w = Math.min(Math.max(maxLen * 6.2 + 16, 48), 124);
+        var h = lines.length * 14 + 10;
         var rx = Math.min(Math.max(lx - w / 2, 2), W - w - 2);
         var ry = Math.min(Math.max(ly - h / 2, 2), H - h - 2);
-        var g = svgEl("g", { class: "lbl" }, svg);
-        svgEl("rect", { x: rx, y: ry, width: w, height: h, rx: 8 }, g);
-        svgEl("text", { x: rx + w / 2, y: ry + 15, "text-anchor": "middle" }, g).textContent = txt;
+        var g = svgEl("g", { class: "lbl" + (stepObj.gap ? " gap" : "") }, svg);
+        svgEl("rect", { x: rx, y: ry, width: w, height: h, rx: 9 }, g);
+        for (var m = 0; m < lines.length; m += 1) {
+          svgEl("text", { x: rx + w / 2, y: ry + 16 + m * 14, "text-anchor": "middle" }, g).textContent = lines[m];
+        }
       }
     } else {
       svgEl("circle", { class: "ring", stroke: color, cx: cx, cy: cy, r: r - 12, "stroke-dasharray": "6 5", opacity: 0.7 }, svg);
     }
-    svgEl("text", { class: "ctr big", x: cx, y: cy - 2, "text-anchor": "middle" }, svg).textContent = String(loop.title).slice(0, 18);
-    svgEl("text", { class: "ctr", x: cx, y: cy + 16, "text-anchor": "middle" }, svg).textContent = loop.loopKind || "core";
+    svgEl("text", { class: "ctr big", x: cx, y: cy - 2, "text-anchor": "middle" }, svg).textContent = String(title).slice(0, 18);
+    svgEl("text", { class: "ctr", x: cx, y: cy + 16, "text-anchor": "middle" }, svg).textContent = String(when).slice(0, 22);
     return svg;
   }
-  var loopIdx = 0;
-  for (var li = 0; li < map.nodes.length; li += 1) {
-    var ln = map.nodes[li];
-    if (ln.type !== "loop") continue;
-    var card = el("div");
-    card.className = "loop";
-    var top = el("div");
-    top.className = "loop-top";
-    top.appendChild(el("h3", ln.title));
-    var badge = el("span", ln.loopKind || "core");
-    badge.className = "pill " + (ln.loopKind === "retention" ? "free" : ln.loopKind === "multi-user" ? "blue" : "prem");
-    top.appendChild(badge);
-    card.appendChild(top);
-    card.appendChild(renderRing(ln, loopSteps(ln), loopIdx++));
-    if (ln.summary) {
-      var note = el("p", ln.summary);
-      note.className = "note";
-      card.appendChild(note);
+  function appendNote(card, text) {
+    if (!text) return;
+    var note = el("p");
+    note.className = "note";
+    var idx = String(text).indexOf("Gap:");
+    if (idx >= 0) {
+      note.appendChild(document.createTextNode(text.slice(0, idx)));
+      var em = el("em", "Gap:");
+      note.appendChild(em);
+      note.appendChild(document.createTextNode(text.slice(idx + 4)));
+    } else {
+      note.textContent = text;
     }
-    loopGrid.appendChild(card);
+    card.appendChild(note);
+  }
+  var loopIdx = 0;
+  var bookLoops = map.book && Array.isArray(map.book.loops) && map.book.loops.length ? map.book.loops : null;
+  if (bookLoops) {
+    for (var bl = 0; bl < bookLoops.length; bl += 1) {
+      var item = bookLoops[bl];
+      var bcard = el("div");
+      bcard.className = "loop";
+      var btop = el("div");
+      btop.className = "loop-top";
+      btop.appendChild(el("h3", item.name || item.title || "Loop"));
+      var t = String(item.tier || item.plan || "core").toLowerCase();
+      var bbadge = el("span", item.badge || (t === "prem" ? "Premium" : t === "free" ? "Free" : t));
+      bbadge.className = "pill " + (t === "free" ? "free" : t === "multi-user" ? "blue" : "prem");
+      btop.appendChild(bbadge);
+      bcard.appendChild(btop);
+      bcard.appendChild(renderRing(item, Array.isArray(item.steps) ? item.steps : [], loopIdx++));
+      appendNote(bcard, item.note || "");
+      loopGrid.appendChild(bcard);
+    }
+  } else {
+    for (var li = 0; li < map.nodes.length; li += 1) {
+      var ln = map.nodes[li];
+      if (ln.type !== "loop") continue;
+      var card = el("div");
+      card.className = "loop";
+      var top = el("div");
+      top.className = "loop-top";
+      top.appendChild(el("h3", ln.title));
+      var badge = el("span", ln.loopKind || "core");
+      badge.className = "pill " + (ln.loopKind === "retention" ? "free" : ln.loopKind === "multi-user" ? "blue" : "prem");
+      top.appendChild(badge);
+      card.appendChild(top);
+      card.appendChild(renderRing(ln, loopSteps(ln), loopIdx++));
+      appendNote(card, ln.summary || "");
+      loopGrid.appendChild(card);
+    }
   }
 }
 
@@ -1959,6 +2390,7 @@ export function loadProductSources(root, options = {}) {
     ...runCandidates(dir, 'scenarios.md'),
   ]);
   const questionFile = docsPath(dir, PRODUCT_MAP_FILES.questions);
+  const bookFile = docsPath(dir, PRODUCT_MAP_FILES.book);
   const nav = withRepoShots(readJsonFile(navFile, warnings, 'nav graph'), navFile, dir);
   return {
     productName: path.basename(dir),
@@ -1971,6 +2403,7 @@ export function loadProductSources(root, options = {}) {
     findings: readJsonlFile(findingsFile, warnings, 'findings'),
     designFindings: readJsonFile(designFile, warnings, 'design findings'),
     questions: readQuestionFile(questionFile, warnings),
+    book: readJsonFile(bookFile, warnings, 'product-book.json'),
     sources: {
       appModel: relToRoot(dir, appModelFile),
       navGraph: relToRoot(dir, navFile),
@@ -1980,6 +2413,7 @@ export function loadProductSources(root, options = {}) {
       scenarios: relToRoot(dir, scenarioFile),
       findings: relToRoot(dir, findingsFile),
       questions: fs.existsSync(questionFile) ? relToRoot(dir, questionFile) : null,
+      book: fs.existsSync(bookFile) ? relToRoot(dir, bookFile) : null,
     },
     warnings,
   };
@@ -2005,7 +2439,7 @@ export function writeProductMap(root, options = {}) {
   const changed = [
     writeIfChanged(jsonPath, `${JSON.stringify(map, null, 2)}\n`),
     writeIfChanged(markdownPath, renderProductMapMarkdown(map)),
-    writeIfChanged(htmlPath, renderProductMapHtml(map)),
+    writeIfChanged(htmlPath, renderProductMapHtml(map, { rootDir: dir })),
     writeIfChanged(summaryPath, renderProductSummary(map)),
   ].some(Boolean);
   return { map, jsonPath, markdownPath, htmlPath, summaryPath, changed };

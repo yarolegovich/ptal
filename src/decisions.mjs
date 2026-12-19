@@ -1,9 +1,13 @@
 /**
- * Minimal permissive reader/writer for `.ptal/decisions.jsonl`.
+ * Canonical append-only reader/writer for `.ptal/decisions.jsonl`.
  *
- * Kept only for optional reading by `product-map.mjs` and the example CI's
- * `report --review` check. No strict ID, actor, or lock enforcement.
- * For everyday reviews, PTAL uses `.ptal/rejections.md` (see `src/rejections.mjs`).
+ * Stores structured review verdicts (`accept`, `accept-modified`, `reject`,
+ * `defer-human`) with `D-XXXX` IDs and `decided_by` attribution (`judge` or
+ * `human:*`). Lines whose `decided_by` starts with `human:` are final unless
+ * explicitly reopened (`action: 'reopen'`).
+ *
+ * Works alongside `.ptal/rejections.md` (the human-readable rejections
+ * baseline): UI rejections record to both files via `recordHumanRejection()`.
  */
 
 import fs from 'node:fs';
@@ -13,6 +17,20 @@ import { docsPath } from './config.mjs';
 
 export function decisionsFile(root) {
   return docsPath(root, 'decisions.jsonl');
+}
+
+export function ledgerPathFromRejections(rejectionsPath) {
+  if (!rejectionsPath) return '';
+  return path.join(path.dirname(path.resolve(rejectionsPath)), 'decisions.jsonl');
+}
+
+export function nextDecisionId(entries = []) {
+  let max = 0;
+  for (const entry of entries) {
+    const m = /^D-(\d+)$/.exec(String(entry?.id || ''));
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `D-${String(max + 1).padStart(4, '0')}`;
 }
 
 export function actionOf(entry) {
@@ -71,4 +89,65 @@ export function appendDecisions(ledgerFile, inputs = []) {
 
 export function appendDecision(ledgerFile, input) {
   return appendDecisions(ledgerFile, [input])[0];
+}
+
+/**
+ * Append a `human:ui` rejection decision to `.ptal/decisions.jsonl` (idempotent
+ * on matching active rejection claim + rationale so repeated UI clicks do not
+ * create duplicate ledger rows).
+ */
+export function appendRejectionDecision(
+  ledgerFile,
+  {
+    title = '',
+    severity = '',
+    reason = '',
+    screen = '',
+    component = '',
+    kind = 'correctness',
+    id = '',
+    decidedBy = 'human:ui',
+    date,
+  } = {},
+) {
+  const cleanTitle = String(title || '').replace(/\s+/g, ' ').trim();
+  if (!ledgerFile || !cleanTitle) return { file: ledgerFile || '', appended: false, entry: null };
+
+  const file = path.resolve(ledgerFile);
+  const existing = readDecisions(file);
+  const current = currentDecisions(existing);
+  const cleanReason = String(reason || '').replace(/\s+/g, ' ').trim();
+  const titleLower = cleanTitle.toLowerCase();
+
+  const dup = current.find((entry) => {
+    if (entry?.verdict !== 'reject' || actionOf(entry) === 'reopen') return false;
+    const claim = String(entry?.fingerprint?.claim || entry?.title || '').trim().toLowerCase();
+    const rationale = String(entry?.rationale || '').trim();
+    return claim === titleLower && (cleanReason === '' || rationale === cleanReason);
+  });
+  if (dup) {
+    return { file, appended: false, entry: dup };
+  }
+
+  const stamp = date || new Date().toISOString().slice(0, 10);
+  const entry = {
+    id: id && /^D-\d+$/.test(String(id)) ? String(id) : nextDecisionId(existing),
+    action: 'decide',
+    verdict: 'reject',
+    reason: 'human-rejected',
+    rationale: cleanReason || 'Rejected during interactive PTAL report review.',
+    decided_by: decidedBy,
+    date: stamp,
+    ...(severity ? { severity: String(severity).trim() } : {}),
+    fingerprint: {
+      kind: String(kind || 'correctness').trim(),
+      screen: String(screen || '').trim(),
+      component: String(component || '').trim(),
+      lens: String(kind || 'correctness').trim(),
+      claim: cleanTitle,
+      direction: 'reject',
+    },
+  };
+  appendDecision(file, entry);
+  return { file, appended: true, entry };
 }

@@ -1,14 +1,23 @@
 /**
- * Plain-Markdown rejection log (`.ptal/rejections.md`).
+ * Human-readable Markdown rejection baseline (`.ptal/rejections.md`).
  *
- * Records issues a user rejected so PTAL skills treat them as a baseline of
- * what is NOT an issue on future runs. No strict IDs or schema enforcement.
+ * Reconciled with the canonical `.ptal/decisions.jsonl` ledger: UI rejections
+ * (`recordHumanRejection`) append to both `.ptal/rejections.md` (for quick
+ * diffs and baseline reading) and `.ptal/decisions.jsonl` (`decided_by: "human:ui"`,
+ * `verdict: "reject"` so mind-map and future rounds see them as final human decisions).
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 
 import { docsPath } from './config.mjs';
+import {
+  actionOf,
+  appendRejectionDecision,
+  currentDecisions,
+  ledgerPathFromRejections,
+  readDecisions,
+} from './decisions.mjs';
 
 export const REJECTIONS_HEADER = `# Rejected findings
 
@@ -59,4 +68,45 @@ export function appendRejection(file, { title, severity = '', reason = '', date 
   const base = existing.endsWith('\n') || existing === '' ? existing : `${existing}\n`;
   fs.writeFileSync(resolved, `${base}${line}\n`, 'utf8');
   return { file: resolved, appended: true, line };
+}
+
+/**
+ * Record a human rejection in both `.ptal/rejections.md` (baseline summary)
+ * and the canonical `.ptal/decisions.jsonl` ledger (`decided_by: "human:ui"`).
+ */
+export function recordHumanRejection(file, payload = {}, { ledgerFile } = {}) {
+  const md = appendRejection(file, payload);
+  if (ledgerFile === false) {
+    return { ...md, ledgerFile: '', ledgerAppended: false, decisionId: null };
+  }
+  const targetLedger = ledgerFile ? path.resolve(ledgerFile) : ledgerPathFromRejections(file);
+  const ledger = appendRejectionDecision(targetLedger, payload);
+  return {
+    ...md,
+    ledgerFile: ledger.file,
+    ledgerAppended: ledger.appended,
+    decisionId: ledger.entry?.id || null,
+  };
+}
+
+/**
+ * Mirror any active `reject` decisions from `.ptal/decisions.jsonl` into
+ * `.ptal/rejections.md` so the Markdown baseline never drifts behind the ledger.
+ */
+export function syncRejectionsFromDecisions(ledgerFile, rejFile) {
+  const entries = currentDecisions(readDecisions(ledgerFile));
+  let added = 0;
+  for (const entry of entries) {
+    if (entry?.verdict !== 'reject' || actionOf(entry) === 'reopen') continue;
+    const title = entry?.fingerprint?.claim || entry?.title || '';
+    if (!title) continue;
+    const res = appendRejection(rejFile, {
+      title,
+      severity: entry?.severity || '',
+      reason: entry?.rationale || entry?.reason || '',
+      date: entry?.date,
+    });
+    if (res.appended) added += 1;
+  }
+  return { file: path.resolve(rejFile), added };
 }

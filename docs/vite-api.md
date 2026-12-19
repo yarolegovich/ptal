@@ -100,7 +100,7 @@ The proxy sets `Host` to the API host and forwards the browser's `Origin` (the s
 
 6. `npx ptal init` wrote `.ptal/personas.mjs`, `.ptal/journeys.md`, `.ptal/by-design.md`, `.ptal/brand-rubric.md`, and `.ptal/rejections.md`. Doctor fails when those Markdown files are missing. An existing rejections log is not overwritten. The scaffold slots are `user-primary` (`8101`), `user-power` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about, `by-design.md` with intentional behavior the review should leave alone, and `brand-rubric.md` with voice, palette, and type.
 
-7. Run `npx ptal doctor`. With `cmd` set, a stopped Vite process and a stopped API still pass: the check says `start` will launch them. Then `/ptal qa`.
+7. Run `npx ptal doctor`. With `cmd` set, a stopped Vite process and a stopped API still pass: the check says `start` will launch them. Then run `/ptal`.
 
 `start` prints a run directory, `manifest.json`, the control URL `http://127.0.0.1:8100/_ptal/status`, and one `drive` script per slot at `<runDir>/slots/<slot>/drive`. The slot pages load Vite over HTTP through the proxy. The proxy does not upgrade WebSocket connections, so reload the slot page to see source edits.
 
