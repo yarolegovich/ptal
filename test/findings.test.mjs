@@ -5,7 +5,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { startDriverServer } from '../src/driver.mjs';
 import {
   FINGERPRINT_FIELDS,
   FindingValidationError,
@@ -96,68 +95,5 @@ test('appendFinding auto-assigns ids, preserves extra fields, and replaceFinding
     assert.deepEqual(readFindings(dir), []);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('drive note appends JSON, stdin JSON, or plain text for its slot and requires --run-dir', async () => {
-  const runDir = tempDir();
-  const shots = path.join(runDir, 'shots');
-  const page = {
-    setDefaultTimeout() {},
-    on() {},
-    url() {
-      return 'http://127.0.0.1:9/settings';
-    },
-  };
-  const handle = await startDriverServer(
-    [
-      '--slot', 'user-primary',
-      '--origin', 'http://127.0.0.1:9',
-      '--port', '0',
-      '--token', 'test-token',
-      '--shots', shots,
-      '--run-dir', runDir,
-    ],
-    { page },
-  );
-  const bare = await startDriverServer(
-    ['--slot', 'user-primary', '--origin', 'http://127.0.0.1:9', '--port', '0', '--token', 'test-token', '--shots', shots],
-    { page },
-  );
-
-  async function post(port, argv, stdin) {
-    const res = await fetch(`http://127.0.0.1:${port}/cmd`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-PTAL-Token': 'test-token' },
-      body: JSON.stringify({ argv, ...(stdin === undefined ? {} : { stdin }) }),
-      signal: AbortSignal.timeout(4000),
-    });
-    return res.json();
-  }
-
-  try {
-    const noted = await post(handle.port, ['note', '--json', JSON.stringify({ id: 'F-0001', title: 'Close CTA' })]);
-    assert.equal(noted.ok, true, noted.error);
-    assert.equal(JSON.parse(noted.result).slot, 'user-primary');
-
-    const fromStdin = await post(handle.port, ['note', '--json'], JSON.stringify({ id: 'F-0002', title: 'Piped' }));
-    assert.equal(fromStdin.ok, true, fromStdin.error);
-    assert.equal(JSON.parse(fromStdin.result).id, 'F-0002');
-
-    const prose = await post(handle.port, ['note', 'the button is too close']);
-    assert.equal(prose.ok, true, prose.error);
-    assert.equal(JSON.parse(prose.result).note, 'the button is too close');
-
-    const badJson = await post(handle.port, ['note', '--json', '{not-json']);
-    assert.equal(badJson.ok, false);
-
-    const noRun = await post(bare.port, ['note', '--json', JSON.stringify({ id: 'F-0004' })]);
-    assert.equal(noRun.ok, false);
-    assert.match(noRun.error, /--run-dir/);
-    assert.equal(readFindings(runDir).length, 3);
-  } finally {
-    await handle.close();
-    await bare.close();
-    fs.rmSync(runDir, { recursive: true, force: true });
   }
 });

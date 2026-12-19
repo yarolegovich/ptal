@@ -1,99 +1,71 @@
 ---
 name: ptal-cuj
 description: >-
-  Orchestrates multi-user end-to-end Critical User Journey (CUJ) and chaos
-  testing across web apps, HTTP APIs, and CLIs using PTAL's isolated per-slot
-  drivers, seeded HTTP fault proxy, process chaos engine, and cross-slot sync.
+  Execute phase for `/ptal` (QA). Guides parallel tester subagents driving web
+  apps with Playwright, HTTP APIs with fetch/curl, and CLIs in isolated temp
+  HOME sandboxes, plus live HTTP faults and seeded process chaos.
 ---
 
-# PTAL Multi-User Journey & Chaos Testing
+# PTAL Journey & Chaos Execution
 
 This skill is the **execute** phase of [ptal](../ptal/SKILL.md) (`/ptal`).
-It is not the entry point. Testers report evidence back to the orchestrator in
-plain Markdown and append each confirmed finding live via `drive note`. They do
-not advocate or adjudicate.
+Testers report verified findings and artifact paths back to the orchestrator in
+plain Markdown. Testers do **not** advocate or adjudicate.
 
-## Target Kinds
+## How to Drive Each Target Directly
 
-Check `manifest.json` (`kind: "web" | "api" | "cli"`):
+Use standard tools — no bespoke wrapper DSLs:
 
-- **`web`**: Isolated per-slot Playwright browsers (`open`, `inspect`, `click`,
-  `fill`, `double-click`, `click-then`, `batch`, `shot`, `netlog`, `errors --all`).
-- **`api`**: Isolated per-slot stateful HTTP clients (`req`, `auth`, `race`,
-  `stream`, `batch`, `netlog`, `errors --all`), writing `.trace.json` under
-  `<runDir>/traces/<slot>/`.
-- **`cli`**: Isolated per-slot sandboxes (`HOME`, `XDG_*`, `TMPDIR`, `work/`,
-  `env.sh`, stub browser opener) driven via `drive run`, `drive pty`,
-  `drive bg`, `drive fs-snapshot`/`fs-diff`, and `drive race`, writing
-  `.transcript.json` under `<runDir>/transcripts/<slot>/`. Never run commands
-  against the user's real `HOME`.
+### Web apps (`playwright`)
+- Use **Playwright** directly (a concise Node `.mjs` script importing `playwright`, or your agent's Playwright/browser tools).
+- Point each user/slot at its isolated proxy origin from `manifest.json` (`http://127.0.0.1:8101`, `:8102`, `:8199`) — or create a fresh `browser.newContext({ viewport, colorScheme })` per user when running directly against a URL.
+- Always attach listeners for `page.on('console')`, `page.on('pageerror')`, and `page.on('response')` (capturing `>= 400` responses and `X-PTAL-Fault` headers).
+- Save purposeful screenshots to `<runDir>/shots/<slot>/<step>.png` (desktop `1440×900`, mobile `390×844` and `375×667`). Inspect screenshots with your own eyes — do not rely on noisy DOM-rect heuristics.
+- Test multi-user flows directly in one script with two `BrowserContext`s (e.g., User A invites/publishes → User B reloads/accepts) or synchronize parallel subagents via `POST <controlUrl>/_ptal/sync/signal` & `/wait`.
 
-All three kinds share `drive sync signal <name>`, `drive sync wait <name>`, and
-`drive note`.
+### HTTP APIs (`curl` / Node `fetch`)
+- Send requests against the target URL or each slot's proxy origin (`http://127.0.0.1:8101`, `:8199`).
+- Keep per-user tokens/cookies separate across slots.
+- Test concurrent writes and idempotency directly with `Promise.all([...])` in a short Node script, and test SSE/streaming endpoints with `fetch` + `response.body.getReader()`.
+- Save failing or noteworthy request/response pairs as `<runDir>/traces/<slot>/<name>.trace.json` (scrubbing tokens/secrets).
 
-## Deployed targets (direct mode)
-
-When `ptal.config.mjs` sets `target: { url }` (for `web` or `api`), PTAL skips
-the local proxy. Web slots get isolated Playwright contexts with auth from each
-slot's `storageState`; API slots send requests directly to `target.url`.
-**Do not run writes against production.** Prefer a staging URL and read-only
-journeys unless the user explicitly asked for production writes.
-
-## Brief Every Parallel Tester Subagent
-
-Launch one subagent per slot listed in `<runDir>/manifest.json` concurrently:
-
-1. **Exact assignment:** Give the slot its `drive` script path, charter (from
-   `.ptal/journeys.md` or `<runDir>/wildcard-context.md` for a wildcard slot),
-   its rotated **behavioral persona** from `<runDir>/round-plan.json`, and any
-   assigned open issues from `<runDir>/rechecks.md` to recheck **first**.
-2. **Adopt the behavioral persona:**
-   - `newcomer`: follow README/docs verbatim; flag doc/output drift.
-   - `impatient`: double-submit (`double-click` / `race`), cancel/reload/`Ctrl-C` (`pty --sigint-after`) mid-flight, retry immediately.
-   - `careless`: bad flags, stale IDs, wrong dirs, empty/long/Unicode inputs.
-   - `scripter`: strict JSON output, exit codes, non-TTY pipes, headers, pagination.
-   - `adversary`: probe cross-user reads/writes/cancels, bad/expired tokens, and secret leaks in logs/errors.
-   - `long-session`: multi-turn state across reloads, token refreshes, and restarts.
-   - `keyboard-a11y` *(web)*: keyboard-only navigation, focus traps, tap targets, narrow viewports.
-3. **Flush findings incrementally:** Run `drive note --json '<object>'` (or
-   `drive note "<text>"`) as soon as a bug is confirmed so a wall-clock cutoff
-   never loses findings. Always attach exact evidence paths (PNG, `.trace.json`,
-   `.transcript.json`, `netlog` IDs, `file:line`, and `chaos.jsonl`/`faults.jsonl`
-   lines when chaos was active).
-4. **Coordinate multi-user flows directly:** Use `drive sync signal <name>`
-   (for example, `invited`) and `drive sync wait <name>` rather than routing
-   signals through the orchestrator. The control server appends both events to
-   `<runDir>/scenario.log`.
-
-## Seeded HTTP & Process Chaos
-
-- **HTTP faults (`web` and `api` chaos slots, or `cli` with `upstreamProxy`):**
-  Switch presets live with `npx ptal faults flaky|write-500|html-502|auth-401|offline|off`
-  or `npx ptal faults fail-next POST /api/items 503`. Replay probabilistic runs
-  with `--fault-seed <n>` or `npx ptal faults seed <n>`.
-- **Process chaos (local managed backends and CLI `bg` daemons):**
-  Run clean rechecks first, then start seeded process chaos:
+### CLIs & local daemons (isolated temp sandboxes)
+- **Never** run destructive or stateful CLI commands against the user's real `$HOME`.
+- Give every slot its own sandbox directory:
   ```bash
-  npx ptal chaos start --seed 4242 --interval 60:180 --hold 5:20 --minutes 20
-  # Or trigger one deterministic fault:
+  SANDBOX=$(mktemp -d)
+  HOME="$SANDBOX/home" XDG_CONFIG_HOME="$SANDBOX/config" XDG_DATA_HOME="$SANDBOX/data" TMPDIR="$SANDBOX/tmp" <cli> ...
+  ```
+- Check exit codes (`0` vs non-zero), stdout vs stderr separation, `--json` output validity, non-TTY piped execution, `SIGINT` (`Ctrl-C`) cleanup, concurrent invocations (`cmd & cmd & wait`), and unexpected filesystem mutations (`diff -rq` before/after).
+- Save noteworthy runs to `<runDir>/transcripts/<slot>/<name>.transcript.json` (`{ command, exitCode, stdout, stderr, durationMs }`, secrets scrubbed).
+
+## Behavioral Personas
+
+Adopt your assigned behavioral persona throughout your session:
+- **`newcomer`**: follow README/quickstart verbatim; flag doc-vs-output mismatches and confusing defaults.
+- **`impatient`**: double-submit, reload/Back/`Ctrl-C` mid-flight, retry immediately; watch for stuck spinners, duplicate writes, or orphaned locks.
+- **`careless`**: invalid flags, stale IDs, empty/overlong/Unicode/emoji inputs, wrong directories, malformed payloads.
+- **`scripter`**: strict JSON output, Content-Type headers, pagination cursors, exit codes, non-TTY pipes, stderr/stdout split.
+- **`adversary`**: cross-user read/write/delete attempts with valid own credentials, expired/revoked/missing tokens, secret/stack-trace leaks in errors or logs.
+- **`long-session`**: sustain state across many turns, reloads, token refreshes, and backend restarts.
+- **`keyboard-a11y`** *(web)*: Tab/Enter/Space/Escape navigation, focus traps, visible focus, narrow (`375px`) viewports, light/dark parity.
+
+## Live HTTP Faults & Process Chaos (When Applicable)
+
+- **HTTP faults (on `faultInjected` proxy slots):**
+  ```bash
+  npx ptal faults write-500            # or flaky, html-502, rate-limit-429, auth-401, offline, slow, off
+  npx ptal faults fail-next POST /api/items 503
+  ```
+- **Process chaos (local managed backends):**
+  Run clean rechecks first, then inject seeded chaos:
+  ```bash
+  npx ptal chaos start --seed 4242 --interval 60:180 --hold 5:20 --minutes 15
+  # Or one deterministic fault:
   npx ptal chaos once server-kill --hold 3
   ```
-  Tell slots that chaos is active so they check `chaos.jsonl` / `faults.jsonl`
-  before filing: an injected fault is expected; the finding is poor handling
-  (stuck state, corrupted data, leaked secrets, unhelpful error, or no recovery).
+- Check `<runDir>/faults.jsonl`, `<runDir>/chaos.jsonl`, and `npx ptal logs --errors` before filing: an injected fault itself is expected — the bug is **poor handling** (stuck UI, silent data loss, corrupted state, leaked secrets, unhelpful error, or failed recovery).
 
-## Wrap Up Execution
+## Reporting Back
 
-1. Inspect `npx ptal logs --errors --tail 100` (includes backend logs,
-   `faults.jsonl`, and `chaos.jsonl`).
-2. For `web` targets, deduplicate screenshots and emit `nav-graph.json`:
-   ```bash
-   npx ptal capture --from-shots --run-dir <runDir>
-   ```
-3. Stop any running chaos worker (`npx ptal chaos stop`) and stop the harness
-   once verification/advocate retests finish (`npx ptal stop`, or
-   `npx ptal stop --clean` to wipe slot temp/secret files).
-4. Hand findings and evidence paths back to the orchestrator for
-   [ptal-verify](../ptal-verify/SKILL.md), triage ([triage-rubric.md](./references/triage-rubric.md)),
-   [ptal-advocate](../ptal-advocate/SKILL.md), and
-   [ptal-adjudicate](../ptal-adjudicate/SKILL.md).
+Return concise Markdown listing each confirmed bug (severity `P0`/`P1`/`P2`, slot/persona, observed vs. expected, repro steps, and exact evidence pointers: PNG path, `.trace.json`, `.transcript.json`, `file:line`, and `faults.jsonl`/`chaos.jsonl` lines).

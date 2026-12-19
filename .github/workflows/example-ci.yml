@@ -1,4 +1,4 @@
-name: example-app
+name: ci
 
 on:
   push:
@@ -6,9 +6,9 @@ on:
   pull_request:
 
 jobs:
-  example:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,5 +18,3 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: npm run check
       - run: npm test
-      - name: start, drive, faults, dedup, report
-        run: node examples/buggy-shop/run-ci.mjs

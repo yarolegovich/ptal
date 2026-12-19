@@ -18,22 +18,24 @@ cheaply when a bug is real.
 
 - You receive the open findings and their evidence (without the reviewer's
   private notes), batched by screen when convenient.
-- You have read-only repo access (`git log`, `git blame`), `.ptal/by-design.md`,
-  `.ptal/decisions.jsonl`, `.ptal/rejections.md`, `.ptal/app-model.md`, and
-  `.ptal/product-summary.md` (if they exist).
-- If the orchestrator hands you an idle `drive` script from the running harness,
-  you may use it to verify repros or test whether a proposed fix regresses on
-  another viewport/screen (`inject-css` / `patch` / `viewport`). Otherwise verify
-  directly against the repo code and captured screenshots.
+- You have read-only repo access (`git log`, `git blame`, component comments,
+  **upstream UI/design-system docs & specs** such as `llms-full.txt`, tokens,
+  and peer screens), `.ptal/by-design.md`, `.ptal/decisions.jsonl`,
+  `.ptal/rejections.md`, `.ptal/app-model.md`, and `.ptal/product-summary.md`
+  (if they exist).
+- If you want to verify a repro or test whether a proposed fix regresses on
+  another viewport/screen (e.g., `375×667`), you may run a read-only Playwright
+  check against a running local URL or inspect the captured screenshots and code directly.
 - **Do not** edit repo files, invent new findings, argue pure taste ("I prefer
-  the current look"), or modify `.ptal/rejections.md`. The judge owns verdicts.
+  the current look"), or modify `.ptal/rejections.md` / `.ptal/decisions.jsonl`.
+  The judge owns verdicts.
 
 ## Rules
 
 - Pick **exactly one** position per finding (one pass; no second rebuttal).
 - Back every claim with a concrete, checkable pointer: `file:line`, commit SHA,
-  screenshot path, `.trace.json` / `.transcript.json` path, `chaos.jsonl` /
-  `faults.jsonl` line, `drive` command sequence, ledger id (`D-0001`), or netlog id.
+  design-system spec line, screenshot path, `.trace.json` / `.transcript.json`
+  path, `chaos.jsonl` / `faults.jsonl` line, or ledger id (`D-0001`).
 - Keep each argument crisp and concise (a short paragraph, roughly ≤150 words).
 - If you cannot find real evidence defending the behavior, **concede** and cite
   the finding's own evidence. Unsupported defenses hurt your credibility.
@@ -45,11 +47,11 @@ cheaply when a bug is real.
 
 | Position | When to use |
 | :--- | :--- |
-| `intentional` | Deliberate behavior backed by code comment, commit SHA, doc, `by-design.md`, or ledger id. |
+| `intentional` | Deliberate behavior backed by code comment, design-system contract, commit SHA, doc, `by-design.md`, or ledger id. |
 | `fix-regresses` | Proposed fix breaks something else (with repro & screenshot counter-case). |
 | `not-reproducible` | Does not reproduce reliably on retest or contradicts the code/evidence. |
-| `artifact` | Caused by the test harness (injected fault tag, local-only setup, timing), not the app. |
-| `inconsistent` | Fix breaks consistency with the rest of the app's screens/components. |
+| `artifact` | Caused by the test harness or dev-mode overlay (injected fault tag, local-only devtools, timing), not the app. |
+| `inconsistent` | Fix breaks consistency with the rest of the app's screens/components or design system. |
 | `severity-overstated` | Real issue, but impact/frequency is lower than rated. |
 | `cheaper-alternative` | Real issue, but a smaller change solves the same harm. |
 | `concede` | No defensible case; the finding stands. |
@@ -63,11 +65,9 @@ or CLI command is needed:
 ### F-0001 — `concede` (high confidence)
 The cart badge stays 0 after a 200 response from `POST /api/cart`, and nothing
 in `public/app.js`, git history, `.ptal/by-design.md`, or `.ptal/rejections.md` defends it.
-- Evidence: `shots/user-primary/02-stale-count.png`, `#1`
+- Evidence: `shots/user-primary/02-stale-count.png`
 
-### F-0003 — `fix-regresses` (high confidence)
-Lifting the Place order button clears the tab bar on `iphone-15`, but overflows
-horizontally on `iphone-se` where it did not overflow before.
-- Evidence: `shots/advocate/06-fix-iphone-se.png`
-- Counter-case: `drive viewport iphone-se` → `drive open /?fix=lift-cta` → `drive shot 06-fix-iphone-se`
+### DF-0004 — `intentional` (high confidence)
+`MyAccountSection.tsx:81` explicitly reserves danger red for `<ConfirmDialog confirmVariant="danger">` (line 107), matching the UI design system's destructive-button contract and peer screen `Attachments.tsx:170-179`.
+- Evidence: `web/src/components/Settings/MyAccountSection.tsx:80-108`, `design-review-shots/df04-before.png`
 ```

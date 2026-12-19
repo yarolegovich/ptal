@@ -214,7 +214,8 @@ test('package metadata installs the CLI, library, skills, and plugin manifest', 
     'src/rejections.mjs',
     'skills/ptal-advocate/SKILL.md',
     'skills/ptal-adjudicate/SKILL.md',
-    'src/crawl.mjs',
+    'src/ui-hub.mjs',
+    'src/ui-shared.mjs',
     'skills/ptal-cuj/SKILL.md',
     'skills/ptal-cuj/references/triage-rubric.md',
     'skills/ptal-design/SKILL.md',
@@ -236,17 +237,17 @@ test('docs install guide documents the three-command fresh-repo setup', () => {
   assert.ok(quickstart, 'README has a Quickstart section');
   assert.match(quickstart, /npm i -D github:yarolegovich\/ptal/);
   assert.match(quickstart, /npx ptal skills install/);
-  assert.match(quickstart, /npx ptal doctor/);
+  assert.match(quickstart, /npx ptal init/);
 
   const install = fs.readFileSync(path.join(repoRoot, 'docs/install.md'), 'utf8');
   assert.match(install, /^# Install/m);
-  const commands = [...install.matchAll(/^(?:npm i -D github:yarolegovich\/ptal|npx ptal skills install|npx ptal doctor)$/gm)].map(
+  const commands = [...install.matchAll(/^(?:npm i -D github:yarolegovich\/ptal|npx ptal skills install|npx ptal init)$/gm)].map(
     (match) => match[0],
   );
   assert.deepEqual(commands, [
     'npm i -D github:yarolegovich/ptal',
     'npx ptal skills install',
-    'npx ptal doctor',
+    'npx ptal init',
   ]);
   assert.match(install, /--registry/);
   assert.match(install, /\.claude\/skills/);

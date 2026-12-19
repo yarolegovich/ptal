@@ -15,20 +15,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import {
-  DESIGN_ASSESSMENT_FILENAME,
-  DESIGN_DIMENSIONS,
-  DESIGN_FINDINGS_FILENAME,
-  DESIGN_TIERS,
-  applyDesignCaptures,
-  assertDesignFindings,
-  readDesignJson,
-  readShotSidecars,
-  renderDesignAssessment,
-} from './design-review.mjs';
 import { docsPath, loadConfig, resolveOptionalConfigPath, resolveRunDir } from './config.mjs';
 import { serveReport, uniqueReportPath } from './findings-report.mjs';
-import { NAV_GRAPH_FILENAME } from './graph.mjs';
 import { VERDICTS } from './constants.mjs';
 import {
   IMAGE_MIME,
@@ -41,6 +29,31 @@ import {
 import { escapeHtml, getArg, hasFlag, safeJson } from './utils.mjs';
 
 export const DESIGN_REVIEW_HTML_FILENAME = 'design-review.html';
+export const DESIGN_FINDINGS_FILENAME = 'design-findings.json';
+export const DESIGN_ASSESSMENT_FILENAME = 'design-assessment.md';
+export const DESIGN_TIERS = ['tactical', 'radical'];
+export const DESIGN_DIMENSIONS = ['hierarchy', 'typography', 'layout', 'affordance', 'flow', 'accessibility'];
+const NAV_GRAPH_FILENAME = 'nav-graph.json';
+
+function readDesignJson(filePath, label = 'json') {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch (err) {
+    throw new Error(`failed to parse ${label} at ${filePath}: ${err.message}`);
+  }
+}
+
+function assertDesignFindings(doc) {
+  if (!doc || (typeof doc !== 'object' && !Array.isArray(doc))) {
+    throw new Error('design findings must be a JSON array or object with a findings array');
+  }
+}
+
+function renderDesignAssessment(doc) {
+  if (!doc || typeof doc !== 'object') return '';
+  const summary = doc.summary || doc.assessment || '';
+  return summary ? String(summary) : '';
+}
 
 const IMAGE_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
 const HTML_RE = /\.(html?|htm)$/i;
@@ -2188,50 +2201,5 @@ export async function cmdDesignReview(args = []) {
   const outDir = explicitOut && !/\.html?$/i.test(explicitOut)
     ? path.resolve(explicitOut)
     : path.join(runDir, 'design-review-shots');
-  const wantHtml = hasFlag(args, '--html');
-  const wantCheck = hasFlag(args, '--check');
-  const wantCaptures = hasFlag(args, '--captures');
-  const graphPath = path.join(outDir, NAV_GRAPH_FILENAME);
-
-  if (wantCheck || wantCaptures) {
-    const findingsPath = getArg(args, '--file', path.join(outDir, DESIGN_FINDINGS_FILENAME));
-    if (!fs.existsSync(findingsPath)) {
-      if (wantCaptures && !wantCheck) {
-        const pngs = fs.existsSync(outDir)
-          ? fs.readdirSync(outDir).filter((f) => /\.(png|jpe?g|webp)$/i.test(f)).sort()
-          : [];
-        console.log(`[ptal] ${pngs.length} capture(s) in ${outDir} (no ${DESIGN_FINDINGS_FILENAME} yet)`);
-        for (const f of pngs) console.log(`  ${f}`);
-        return;
-      }
-      throw new Error(`design findings not found: ${findingsPath}`);
-    }
-    const doc = readDesignJson(findingsPath, 'design findings');
-    assertDesignFindings(doc);
-    if (wantCaptures) {
-      if (!fs.existsSync(graphPath)) {
-        throw new Error(`navigation graph not found: ${graphPath}. Run ptal capture --from-shots first.`);
-      }
-      const graph = readDesignJson(graphPath, 'navigation graph');
-      graph.outputDir = outDir;
-      const next = applyDesignCaptures(doc, graph, readShotSidecars(runDir), { runDir });
-      fs.writeFileSync(findingsPath, `${JSON.stringify(next, null, 2)}\n`);
-      const tactical = next.findings.filter((finding) => finding.tier === 'tactical').length;
-      const radical = next.findings.filter((finding) => finding.tier === 'radical').length;
-      const regressions = next.findings.reduce((sum, finding) => sum + (finding.regressions?.length || 0), 0);
-      console.log(`[ptal] design captures ok (${tactical} before/after pairs, ${radical} mockups, ${regressions} regressions)`);
-    } else {
-      const count = Array.isArray(doc.findings) ? doc.findings.length : 0;
-      console.log(`[ptal] design findings ok (${count} items)`);
-    }
-    if (wantHtml) await writeDesignReviewPage(args, runDir, outDir);
-    return;
-  }
-
-  if (wantHtml) {
-    await writeDesignReviewPage(args, runDir, outDir);
-    return;
-  }
-
-  throw new Error('ptal report --design requires --check, --captures, or renders HTML when neither is passed');
+  return await writeDesignReviewPage(args, runDir, outDir);
 }

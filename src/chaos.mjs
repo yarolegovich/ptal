@@ -13,9 +13,25 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { loadBgRegistry, saveBgRegistry } from './cli-driver.mjs';
 import { resolveStateFile } from './config.mjs';
 import { getArg, hasFlag, mulberry32, normalizeSeed } from './utils.mjs';
+
+function loadBgRegistry(slotDir) {
+  const file = path.join(slotDir, 'bg.json');
+  if (!fs.existsSync(file)) return [];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBgRegistry(slotDir, entries) {
+  const file = path.join(slotDir, 'bg.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`, 'utf8');
+}
 
 export const BUILTIN_PROCESS_FAULTS = [
   'server-freeze',

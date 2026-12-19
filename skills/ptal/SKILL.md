@@ -2,130 +2,70 @@
 name: ptal
 description: >-
   Run an end-to-end PTAL QA pass (default) for web apps, HTTP APIs, or CLIs.
-  Models the product, rotates behavioral personas, adds a git-diff wildcard
-  slot, optionally rechecks open PTAL issues, drives isolated slots with seeded
-  HTTP/process chaos, verifies screenshots/traces/transcripts, runs fresh
-  advocate/judge debate, records the round in .ptal/rounds.md, and serves an
-  interactive HTML report on a random localhost port.
+  Models the product from source, rotates behavioral personas, adds a git-diff
+  wildcard pass, optionally rechecks open PTAL issues, drives real sessions
+  directly with Playwright / fetch / isolated shell (using PTAL's fault proxy
+  and process chaos when helpful), verifies evidence, runs fresh advocate/judge
+  debate, records .ptal/rounds.md, and renders an interactive HTML report.
 ---
 
 # PTAL — QA Workflow (`/ptal`)
 
-`/ptal` runs a **functional, multi-user journey, and chaos QA pass** against
-**web apps (`web`)**, **HTTP APIs (`api`)**, or **CLIs/daemons (`cli`)**.
+`/ptal` runs a **functional, multi-user journey, and resilience QA pass** against
+**web apps**, **HTTP APIs**, or **CLIs/daemons**.
 For other workflows, invoke them directly:
-- `/ptal-design` — tactical UX/DX review (live CSS/DOM before/after pairs for web; terminal/API output diffs for CLI/API)
-- `/ptal-redesign` — radical flow, IA, command-tree, or API exploration (HTML/terminal/spec mockups)
-- `/ptal-mind-map` — on-demand product mind map (never auto-run)
+- `/ptal-design` — tactical UX/DX review (live CSS/DOM before/after PNGs via Playwright, or terminal/JSON diffs for CLI/API)
+- `/ptal-redesign` — radical flow, IA, command-tree, or API exploration (standalone HTML/terminal/spec mockups)
+- `/ptal-mind-map` — on-demand editorial Product Book & mind map (never auto-run)
 
-End users run workflows via `/ptal*` skills and run `npx ptal ui` directly in
-the project directory to browse reports, the Product Book, the mind map, and
-`.ptal/` knowledge files — they do not need to run internal harness commands
-(`start`, `stop`, `faults`, `chaos`, `report`, etc.). Communicate between
-subagents in plain Markdown, and call `npx ptal` utilities for actions,
-capturing, round logging, and rendering/serving the final HTML report.
+PTAL gives you **reusable utilities** you would otherwise waste tokens rewriting:
+- `npx ptal report` / `npx ptal report --design` — interactive HTML report templates with live Reject → `.ptal/decisions.jsonl` + `.ptal/rejections.md`
+- `npx ptal mind-map` — offline Product Book & mind-map compiler from `.ptal/product-book.json`
+- `npx ptal ui` — single local hub browsing all reports, Product Book, mind map, and `.ptal/` knowledge
+- `npx ptal start` / `faults` / `chaos` / `stop` — optional isolated multi-origin HTTP fault proxy & scoped process chaos
+
+Everything else — inspecting the repo, booting the app, driving Playwright / `curl` / isolated shells, picking personas, and writing findings — **you do directly with standard tools and judgment**.
 
 ## Workflow
 
-Adapt the steps below to the target kind (`web`, `api`, or `cli`) and the user's
-request — skip ceremony that doesn't fit (e.g., single-user apps don't need
-multi-user sync, and a pasted URL doesn't need a new `ptal.config.mjs`).
+Adapt to the target and user request — skip ceremony that doesn't fit.
 
-0. **First-time bootstrap (interactive — run once per project).**
-   - Skip this step if the user pasted a one-off URL (`--url`) or if
-     `ptal.config.mjs` exists and `.ptal/personas.mjs` no longer contains
-     `// ptal:unbootstrapped` (unless the user explicitly asks to re-bootstrap).
-   - Run `npx ptal init --inspect` and read the repo's README, manifests,
-     routes/screens/endpoints/commands, auth/plan/billing logic, rate limits,
-     and safety guardrails.
-   - Run `npx ptal init --kind <web|api|cli>` if `ptal.config.mjs` does not
-     exist yet.
-   - **Propose a tailored setup to the user before running QA:** present a short
-     summary of:
-     1. Detected target kind (`web` / `api` / `cli`) and startup/build/health commands
-     2. Proposed **slot personas** (slot ID, tier/role, seeded vs. fresh,
-        fault-injected, and specific journey/edge cases each slot covers)
-     3. Proposed core **journeys** (`.ptal/journeys.md`) and detected
-        **by-design / guardrail rules** (`.ptal/by-design.md`)
-   - **Ask the user** if any personas, user tiers, critical flows, guardrails,
-     or by-design behaviors are missing or should be changed.
-   - Once the user confirms or adjusts the proposal, write the customized
-     `ptal.config.mjs`, `.ptal/personas.mjs` (**removing** the
-     `// ptal:unbootstrapped` marker), `.ptal/journeys.md`, and
-     `.ptal/by-design.md` (plus `.ptal/seed.mjs` if seeded slots need fixtures),
-     then proceed.
+1. **Understand the repo & baseline (no heuristic scanners).**
+   - Read `README.md`, package/build manifests (`package.json`, `go.mod`, `pyproject.toml`, `Cargo.toml`, subdirs like `web/` or `frontend/`), router/endpoints/commands, and startup scripts directly.
+   - Read `.ptal/by-design.md`, **`.ptal/decisions.jsonl`** (canonical append-only decision ledger; `human:*` lines are final), **`.ptal/rejections.md`** (synced rejections baseline), and **`.ptal/rounds.md`** (if they exist). Read `.ptal/product-summary.md` or `.ptal/journeys.md` as optional context (never rebuild the mind map automatically).
+   - **First time on a project:** Before running a big pass, briefly propose your detected stack/startup command, 3–5 concrete user journeys/personas, and any obvious by-design rules, and ask the user if anything is missing. Once confirmed, save `.ptal/journeys.md` and `.ptal/by-design.md` (and `ptal.config.mjs` if using the fault proxy).
 
-1. **Check the target & baseline.**
-   - **Already-running server / pasted URL:** Attach directly with
-     `npx ptal start --url <url>` (add `--kind api` for an HTTP API without a
-     frontend; no `ptal.config.mjs` needed). Otherwise use `ptal.config.mjs`
-     (which declares `target.kind: 'web' | 'api' | 'cli'`).
-   - Read `.ptal/by-design.md`, **`.ptal/decisions.jsonl`** (canonical decision
-     ledger), **`.ptal/rejections.md`** (human-readable rejections baseline), and
-     **`.ptal/rounds.md`** (if they exist). Never re-raise items already rejected
-     or covered by a final `human:*` ledger decision unless something changed.
-     Also read `.ptal/product-summary.md` or `.ptal/journeys.md` as optional
-     context (do not rebuild the mind map automatically).
-2. **Start the harness (with round plan & optional recheck).**
-   - Run `npx ptal start` (or `npx ptal start --url <url>`). `start` runs
-     preflight checks (skipping Chromium for `api`/`cli`), executes any
-     configured `smoke` check, creates `<workDir>/current` as `<runDir>`,
-     rotates **behavioral personas**, and writes `<runDir>/round-plan.json` and
-     `<runDir>/wildcard-context.md` from recent `git log` + `.ptal/rounds.md`.
-   - Pass `--fault-seed <n>` to replay a previous HTTP fault schedule,
-     `--recheck` to discover open PTAL-filed GitHub issues into
-     `<runDir>/rechecks.md` (skipped cleanly if `gh` is unavailable), `--quick`
-     for a short pass, or `--wall-clock 60m` when chaining QA + design review.
-3. **Plan scope & novelty.**
-   - Read `<runDir>/round-plan.json` for each slot's assigned **behavioral
-     persona** (`newcomer`, `impatient`, `careless`, `scripter`, `adversary`,
-     `long-session`, or `keyboard-a11y`).
-   - Include a **wildcard** tester briefed with `<runDir>/wildcard-context.md`
-     so recent commits and under-covered areas always get fresh coverage.
-   - If `<runDir>/rechecks.md` lists open issues, assign them as **"recheck
-     first"** on clean (non-chaos) slots before chaos begins.
-   - Include multi-user `drive sync signal` / `drive sync wait` only when the
-     product has multi-user or shared-state interactions.
-4. **Execute.** Follow [ptal-cuj](../ptal-cuj/SKILL.md). Launch tester
-   subagents in parallel (each using only its own `drive` script and adopting
-   its assigned behavioral persona). Require testers to flush confirmed findings
-   immediately via `drive note` so a wall-clock timeout never drops work.
-   - Run HTTP fault presets (`npx ptal faults ...`) on chaos slots when
-     configured, and optionally run seeded process-level chaos
-     (`npx ptal chaos start --seed <n>` or `npx ptal chaos once server-kill`)
-     on local managed backends/daemons in a chaos wave (after clean rechecks).
-   - Inspect `npx ptal logs --errors` (shows backend logs, `faults.jsonl`, and
-     `chaos.jsonl`). For `web` runs, run
-     `npx ptal capture --from-shots --run-dir <runDir>` to deduplicate PNGs.
-5. **Verify evidence.** Dispatch a fresh verifier subagent with
-   [ptal-verify](../ptal-verify/SKILL.md) to inspect PNGs + `.meta.json` (`web`),
-   HTTP `.trace.json` + server logs (`api`), or CLI `.transcript.json` + exit
-   codes + `fs-diff` (`cli`), and return candidate findings in plain Markdown.
-6. **Triage.** Deduplicate candidates across slots. Drop graceful fault/chaos
-   handling, items lacking evidence, low-impact nitpicks, and anything already
-   covered by `.ptal/by-design.md`, `.ptal/decisions.jsonl`, or `.ptal/rejections.md`.
-7. **Advocate.** If open findings remain, dispatch a **fresh-context** advocate
-   subagent with [ptal-advocate](../ptal-advocate/SKILL.md), passing only the
-   open findings and evidence (not your private notes).
-8. **Adjudicate.** Dispatch a **fresh-context** judge subagent (separate from
-   reviewers and advocate) with [ptal-adjudicate](../ptal-adjudicate/SKILL.md),
-   the open findings, the advocate's reply, `.ptal/by-design.md`,
-   `.ptal/decisions.jsonl`, and `.ptal/rejections.md`. Map
-   `accept`/`accept-modified` → `fix` (or `file issue`), `reject` → `reject`,
-   and `defer-human` → `""` (undecided). Allow at most one `needs-evidence`
-   retest per finding.
-9. **Record the round, generate & serve the HTML report.**
-   - Write `<runDir>/report-input.json` (see
-     [references/report-format.md](./references/report-format.md) — include
-     `cujs`, optional `rechecks` with `fixed` / `still-reproduces` / `blocked`
-     results, and `items` citing PNGs, `.trace.json`, `.transcript.json`, and
-     `file:line`).
-   - Run `npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> QA" --rejections .ptal/rejections.md`.
-   - Record the round in `.ptal/rounds.md` with
-     `npx ptal rounds record --run-dir <runDir> --notes "<wildcard area & highlights>"`.
-   - Stop the harness (`npx ptal stop`, adding `--clean` for CLI/API runs to
-     scrub temp secrets while preserving artifacts) and share the clickable
-     report URL and saved HTML path (the user can also run `npx ptal ui` in the
-     project directory anytime to browse all saved reports, the Product Book,
-     the mind map, and `.ptal/` knowledge files). Never auto-close GitHub issues
-     without user confirmation.
+2. **Plan scope, behavioral personas & novelty.**
+   - Check `.ptal/rounds.md` and recent `git log -n 15 --oneline` + `git status --short`.
+   - Assign distinct **behavioral personas** across parallel testers, rotating away from recent rounds:
+     `newcomer`, `impatient`, `careless`, `scripter`, `adversary`, `long-session`, and `keyboard-a11y` *(web)*.
+   - Dedicate one **wildcard** pass to recently changed files/commits and under-covered areas.
+   - Optionally check open PTAL issues (`gh issue list --state open --search '"Found by PTAL" in:body'`) and assign them as **"recheck first"** on clean sessions before chaos begins.
+
+3. **Boot the target & optional fault/chaos proxy.**
+   - **Quick pass / already running URL:** Drive the URL directly with Playwright (`web`) or `curl`/Node `fetch` (`api`), or run the binary in isolated temp `HOME` sandboxes (`cli`). **Do not run writes against production.**
+   - **Multi-user isolation & live HTTP/process chaos:** Run `npx ptal start` (with `ptal.config.mjs`). It boots optional backend/frontend commands, starts isolated multi-origin localhost proxy slots (`http://127.0.0.1:8101`, `:8102`, `:8199`), and exposes `npx ptal faults` + `npx ptal chaos`.
+
+4. **Execute in parallel.** Follow [ptal-cuj](../ptal-cuj/SKILL.md).
+   - Launch parallel tester subagents (one per journey/persona), saving screenshots (`<runDir>/shots/<slot>/*.png`), HTTP traces (`traces/<slot>/*.trace.json`), or CLI transcripts (`transcripts/<slot>/*.transcript.json`) as evidence.
+   - For **web apps**, drive **Playwright directly** (short Node scripts using `playwright` or browser tools) — separate `browser.newContext()` per user/slot, capturing console errors, failed network responses, and purposeful screenshots.
+   - For **HTTP APIs**, drive directly with `curl` or Node `fetch` scripts (`Promise.all` for concurrent races, SSE streams, cross-user auth checks).
+   - For **CLIs/daemons**, run in isolated `mktemp -d` `HOME`/`XDG_*`/`TMPDIR` sandboxes (never touch the user's real `$HOME`).
+   - Run HTTP fault presets (`npx ptal faults flaky|write-500|html-502|auth-401|offline|off`, `fail-next`) and/or seeded process chaos (`npx ptal chaos start --seed <n>` or `once server-kill`) after clean rechecks. Inspect `npx ptal logs --errors`.
+
+5. **Verify evidence.** Dispatch a **fresh-context** verifier subagent with [ptal-verify](../ptal-verify/SKILL.md) to visually inspect PNGs, traces, transcripts, and server logs and return verified candidate findings in plain Markdown.
+
+6. **Triage.** Deduplicate candidates. Drop graceful fault/chaos handling, unverified claims, low-impact nitpicks, and anything already covered by `.ptal/by-design.md`, `.ptal/decisions.jsonl`, or `.ptal/rejections.md`.
+
+7. **Advocate.** If open findings remain, dispatch a **fresh-context** advocate subagent with [ptal-advocate](../ptal-advocate/SKILL.md), passing only the open findings and evidence (not your private notes).
+
+8. **Adjudicate.** Dispatch a **fresh-context** judge subagent (separate from testers and advocate) with [ptal-adjudicate](../ptal-adjudicate/SKILL.md), the open findings, the advocate's reply, `.ptal/by-design.md`, `.ptal/decisions.jsonl`, and `.ptal/rejections.md`. Map `accept`/`accept-modified` → `fix` (or `file issue`), `reject` → `reject`, and `defer-human` → `""` (undecided). Allow at most one `needs-evidence` retest per finding.
+
+9. **Render the HTML report & record the round.**
+   - Write `<runDir>/report-input.json` (see [references/report-format.md](./references/report-format.md) — include `cujs`, optional `rechecks`, and `items` citing PNGs, `.trace.json`, `.transcript.json`, and `file:line`).
+   - Render & serve:
+     ```bash
+     npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> QA" --rejections .ptal/rejections.md
+     ```
+   - Append one summary row to `.ptal/rounds.md` (date, commit, kind, slots, personas, seeds/wildcard, finding counts, notes).
+   - Stop any managed processes (`npx ptal stop`) and share the clickable report URL and saved HTML path (mention `npx ptal ui` to browse all saved reports, Product Book, mind map, and `.ptal/` knowledge together). Never auto-close GitHub issues without user confirmation.

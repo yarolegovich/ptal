@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { normalizeBudget } from './budget.mjs';
 import { getArg } from './utils.mjs';
 
 /** Product name. Expands to "Please Take Agentic Look". */
@@ -368,7 +367,6 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     target,
     proxy,
     driver,
-    budget: normalizeBudget(raw.budget),
     slots: raw.slots ?? null,
     seed: raw.seed ?? null,
     smoke,

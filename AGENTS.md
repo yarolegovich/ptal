@@ -29,10 +29,13 @@ below are taken from how its docs are actually written, not invented.
 ## Code and compat
 
 - Do not change runtime behavior in a docs-only change.
-- PTAL is **skill-driven**: `skills/` teaches the LLM the workflow and role
-  rubrics; `bin/ptal.mjs` exposes the user-facing `ptal ui` hub plus internal
-  utilities invoked by skills (`start`, `stop`, `capture`, `report`, `faults`,
-  `chaos`, `rounds`, `mind-map`).
+- PTAL is **skill-driven**: `skills/` teaches the LLM how to test directly with
+  Playwright, `curl`/`fetch`, and isolated shells plus fresh-context adversarial
+  review; `bin/ptal.mjs` ships only the high-leverage utilities an LLM would
+  otherwise reinvent (`ui`, `report`, `mind-map`, optional multi-origin `start`/
+  `stop`/`faults`/`chaos`, `init`, `skills install`).
+- Avoid deterministic heuristic wrappers (auto-crawlers, DOM layout-audit spam,
+  regex stack guessers, custom driver DSLs) — prefer sharp skill instructions.
 - The legacy `autoqa` → `ptal` compatibility shims (`autoqa.config.mjs`,
   `.autoqa/`, `AUTOQA_*`, `/_autoqa/…`) have been removed. Use `ptal` names only.
 

@@ -9,7 +9,6 @@ import vm from 'node:vm';
 
 import { renderReportHtml } from '../src/findings-report.mjs';
 
-import { curateScreenshots } from '../src/dedup.mjs';
 import {
   reviewImageHref,
   writeDesignReviewHtml,
@@ -228,16 +227,20 @@ test('CLI report --design --no-serve writes unique /tmp paths without overwritin
 test('product mind-map HTML renders offline overview with preserved inspector hooks', () => {
   const map = buildProductMap({
     productName: 'SplitTab',
-    journeys: '## Core journeys\n\n- Add an expense\n',
-    byDesign: '- Currency stays USD.\n',
-    navGraph: {
-      nodes: [
-        { id: 'home', route: '/', title: 'Expenses', entry: true, deadEnd: false },
-        { id: 'balances', route: '/balances', title: 'Balances', entry: false, deadEnd: false },
+    book: {
+      headline: 'SplitTab',
+      lede: 'Shared expenses and balances.',
+      surfaces: [
+        {
+          group: 'Core',
+          items: [
+            { title: 'Expenses', route: '/', caption: 'Entry screen' },
+            { title: 'Balances', route: '/balances', caption: 'Net totals' },
+          ],
+        },
       ],
-      edges: [
-        { from: 'home', to: 'balances', action: 'tap Balances', count: 2 },
-        { from: 'balances', to: 'home', action: 'tap Expenses', count: 1 },
+      loops: [
+        { name: 'Expense cycle', tier: 'core', when: 'daily', steps: ['Add expense', 'Check balance'], note: 'Core loop.' },
       ],
     },
     decisions: [
@@ -381,31 +384,6 @@ test('writeProductMap generates all four files cleanly on a minimal repo', () =>
     assert.ok(fs.existsSync(written.summaryPath));
     const again = writeProductMap(dir);
     assert.equal(again.changed, false);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('curateScreenshots collapses repeated layout audit warnings in INDEX.md', () => {
-  const dir = tempDir('ptal-dedup-unit-');
-  try {
-    const shots = path.join(dir, 'shots', 'u');
-    const out = path.join(dir, 'design-review-shots');
-    fs.mkdirSync(shots, { recursive: true });
-    fs.writeFileSync(path.join(shots, '01-cal.png'), PNG);
-    fs.writeFileSync(path.join(shots, '01-cal.meta.json'), JSON.stringify({
-      route: '/calendar',
-      layoutAudit: Array.from({ length: 12 }, (_, i) => ({
-        severity: 'warn',
-        rule: 'small-tap-target',
-        message: `Day ${i + 1} is 36x43px`,
-      })),
-    }));
-    curateScreenshots({ inputDir: dir, outputDir: out });
-    const index = fs.readFileSync(path.join(out, 'INDEX.md'), 'utf8');
-    assert.match(index, /12× `small-tap-target`/);
-    assert.match(index, /\(\+11 more in sidecar\)/);
-    assert.doesNotMatch(index, /small-tap-target`, `small-tap-target`/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

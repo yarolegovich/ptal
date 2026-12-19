@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * PTAL CLI: user-facing `ptal ui` hub plus internal utilities invoked by PTAL skills.
+ * PTAL CLI: user-facing `ptal ui` hub plus focused utilities that save the LLM
+ * from reinventing HTML report templates, isolated multi-origin fault proxies,
+ * and scoped process chaos on every run.
+ *
  * Workflows run via `/ptal` (QA), `/ptal-design`, `/ptal-redesign`, or `/ptal-mind-map`.
  */
 
 import fs from 'node:fs';
 
-import { cmdCapture } from '../src/capture.mjs';
 import { cmdChaos } from '../src/chaos.mjs';
-import { cmdDoctor } from '../src/doctor.mjs';
 import {
   cmdFaults,
   cmdInit,
@@ -18,13 +19,11 @@ import {
   cmdStop,
 } from '../src/harness.mjs';
 import { cmdProductMap } from '../src/product-map.mjs';
-import { cmdRecheck } from '../src/recheck.mjs';
 import { cmdReport } from '../src/report.mjs';
-import { cmdRounds } from '../src/rounds.mjs';
 import { cmdSkills } from '../src/skills.mjs';
 import { cmdUi } from '../src/ui-hub.mjs';
 
-const HELP = `ptal — local project UI hub and internal utilities for PTAL skills.
+const HELP = `ptal — local project UI hub, HTML report templates, and fault/chaos proxy for PTAL skills.
 Run "npx ptal ui" in your project dir to browse reports, the Product Book,
 the mind map, and .ptal/ knowledge. Workflows run via /ptal, /ptal-design,
 /ptal-redesign, or /ptal-mind-map.
@@ -37,27 +36,27 @@ User UI:
                                       Start single project hub (reports browser, Product Book, mind map, knowledge)
 
 Setup:
-  init [--kind web|api|cli] [--inspect] [--dir <path>] [--force]
-                                      Analyze repo (--inspect) or scaffold ptal.config.mjs, .ptal/*, rejections.md, rounds.md
-  doctor [--config <path>]            Preflight Node, target prerequisites, ports, and config
+  init [--kind web|api|cli] [--dir <path>] [--force]
+                                      Scaffold minimal ptal.config.mjs and .ptal/* baseline files
   skills install [--target ...]       Install bundled PTAL skills into .claude/ and .agents/
 
-Harness (internal, invoked by skills):
-  start [--config <path>] [--url <url>] [--kind web|api|cli] [--wall-clock <Ns|Nm>] [--fault-seed <n>] [--recheck] [options]
-                                      Start harness and per-slot drivers (web, api, or cli)
-  stop [--config <path>] [--url <url>] [--clean]
-                                      Stop running PTAL processes; preserve run artifacts
-  status [--config <path>] [--url <url>] Check health of backend, proxy, fault engine, and drivers
-  logs [--config <path>] [--errors]   Inspect backend logs, faults.jsonl, and chaos.jsonl
-  faults <preset|fail-next|seed|...>  Live-switch HTTP fault profiles (--seed, --verbose/--json)
-  chaos <start|once|status|stop>      Seeded process-level chaos (freeze, kill, restart)
+Report & Book Templates:
+  report [--design] [--input <file>] [--run-dir <dir>] [--title <text>] [--no-serve] [--stop]
+                                      Render interactive QA or Design Review HTML report and serve locally
+  mind-map [build|summary] [--dir <path>] [--run-dir <dir>]
+                                      Compile .ptal/product-book.json + decisions.jsonl into product-map.* (on-demand)
 
-Utilities (internal, invoked by skills):
-  rounds <list|plan|record>           Cross-round history, behavioral personas, and wildcard context
-  recheck list [--run-dir <dir>]      Optional open-issue discovery for regression rechecking
-  capture [--from-shots] [options]    GET-only sweep (or --from-shots dedup + nav-graph.json)
-  report [--input <file>] [--stop]    Render interactive HTML report to <tmpdir>/ptal-reports & serve
-  mind-map [build|summary]            Build/print .ptal/product-map.* (on-demand only)
+Optional Multi-Origin Fault Proxy & Process Chaos:
+  start [--config <path>] [--url <url>] [--kind web|api|cli] [--fault-preset <p>] [--fault-seed <n>]
+                                      Start optional backend/frontend and multi-origin fault proxy (prints slot URLs)
+  stop [--config <path>] [--url <url>]
+                                      Stop managed PTAL processes; preserve run artifacts
+  status [--config <path>] [--url <url>]
+                                      Check health of managed backend, frontend, and proxy cluster
+  logs [--config <path>] [--errors]   Inspect backend logs, faults.jsonl, and chaos.jsonl
+  faults <preset|fail-next|seed|status|clear-rules>
+                                      Live-switch HTTP fault profiles on fault-injected proxy slots
+  chaos <start|once|status|stop>      Seeded process-level chaos (freeze, kill, restart) scoped to owned PIDs
 
 Run "ptal <command> --help" for flags.
 `;
@@ -69,11 +68,6 @@ try {
     case 'init':
       await cmdInit(rest);
       break;
-    case 'doctor': {
-      const report = await cmdDoctor(rest);
-      if (!report.ok) process.exit(1);
-      break;
-    }
     case 'skills':
       await cmdSkills(rest);
       break;
@@ -94,15 +88,6 @@ try {
       break;
     case 'chaos':
       await cmdChaos(rest);
-      break;
-    case 'rounds':
-      await cmdRounds(rest);
-      break;
-    case 'recheck':
-      await cmdRecheck(rest);
-      break;
-    case 'capture':
-      await cmdCapture(rest);
       break;
     case 'report':
       await cmdReport(rest);

@@ -26,10 +26,10 @@ during `/ptal`, `/ptal-design`, or `/ptal-redesign`.
 ## Steps
 
 1. **Understand the product.** Read the README, router/command/API definitions,
-   billing/plan checks, rate limits, safety guardrails, `.ptal/by-design.md`,
+   auth/role/plan checks, rate limits, safety guardrails, `.ptal/by-design.md`,
    `.ptal/journeys.md`, `.ptal/rejections.md`, `.ptal/decisions.jsonl`, and any
-   latest run screenshots (`design-review-shots/` or `shots/`) or transcripts.
-   Update `.ptal/app-model.md` if missing or clearly stale.
+   screenshots (`design-review-shots/` or `shots/`) or transcripts. Update
+   `.ptal/app-model.md` if helpful.
 2. **Author `.ptal/product-book.json`.** Write crisp, grounded, editorial
    sections (omit any section that doesn't apply to this product):
    - `headline`, `lede`, and 4–5 concrete product `stats` (`{ value, label }`, e.g., onboarding length, plans, tabs/commands, async jobs, guest-first count).

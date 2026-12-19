@@ -7,7 +7,6 @@ import vm from 'node:vm';
 
 import { readDecisions } from '../src/decisions.mjs';
 import { writeFindingsReport } from '../src/findings-report.mjs';
-import { appendRoundRecord, scaffoldRounds } from '../src/rounds.mjs';
 import { startUiHub } from '../src/ui-hub.mjs';
 
 const PNG = Buffer.from(
@@ -38,18 +37,17 @@ test('ptal ui hub serves reports browser, on-demand Product Book/mind map, knowl
       }),
     );
 
-    const { file: roundsFile } = scaffoldRounds(projectDir);
-    appendRoundRecord(roundsFile, {
-      date: '2026-12-19',
-      commit: 'abc1234',
-      kind: 'web',
-      slots: ['user-a'],
-      personas: 'user-a=newcomer',
-      novelty: 'wildcard',
-      findings: '1 (P0:0 P1:1 P2:0)',
-      rechecks: '-',
-      notes: 'checked cart',
-    });
+    fs.writeFileSync(
+      path.join(projectDir, '.ptal/rounds.md'),
+      [
+        '# PTAL Rounds',
+        '',
+        '| Date | Commit | Kind | Slots | Personas | Novelty & Seeds | Findings | Rechecks | Notes |',
+        '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+        '| 2026-12-19 | abc1234 | web | user-a | user-a=newcomer | wildcard | 1 (P0:0 P1:1 P2:0) | - | checked cart |',
+        '',
+      ].join('\n'),
+    );
 
     // Generate an older QA report with its own runDir and a newer QA report with a different runDir
     const oldRunDir = path.join(dir, 'run-old');

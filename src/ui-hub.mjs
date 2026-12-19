@@ -15,13 +15,11 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 
-import { checkBootstrapState } from './bootstrap.mjs';
 import { docsPath, loadConfig, resolveOptionalConfigPath } from './config.mjs';
 import { currentDecisions, decisionsFile, readDecisions } from './decisions.mjs';
 import { REPORTS_TMP_DIR } from './findings-report.mjs';
 import { PRODUCT_MAP_FILES, writeProductMap } from './product-map.mjs';
 import { readRejections, recordHumanRejection, rejectionsFile } from './rejections.mjs';
-import { parseRoundsFile } from './rounds.mjs';
 import {
   CLIENT_ESC_JS,
   EDITORIAL_DARK_TOKENS_CSS,
@@ -32,6 +30,30 @@ import {
   parseReportMetaTags,
 } from './ui-shared.mjs';
 import { escapeHtml, getArg, hasFlag, isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson } from './utils.mjs';
+
+function parseRoundsTable(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return [];
+  const rows = [];
+  for (const raw of fs.readFileSync(filePath, 'utf8').split('\n')) {
+    const line = raw.trim();
+    if (!line.startsWith('|') || !line.endsWith('|')) continue;
+    const cells = line.slice(1, -1).split('|').map((c) => c.trim());
+    if (cells.length < 7 || /^date$/i.test(cells[0]) || /^:?---/.test(cells[0])) continue;
+    const [date = '', commit = '', kind = 'web', slots = '', personas = '', novelty = '', findings = '', rechecks = '', notes = ''] = cells;
+    rows.push({
+      date,
+      commit,
+      kind,
+      slots: slots.split(',').map((s) => s.trim()).filter((s) => s && s !== '-'),
+      personas,
+      novelty,
+      findings,
+      rechecks,
+      notes,
+    });
+  }
+  return rows;
+}
 
 export const DEFAULT_UI_PORT = 4820;
 
@@ -237,9 +259,8 @@ export async function collectHubIndex({ projectDir = process.cwd(), reportsDir =
   }
 
   const reports = scanReports({ reportsDir, projectSlug, projectName, projectDirName: path.basename(dir) });
-  const rounds = parseRoundsFile(roundsFile);
+  const rounds = parseRoundsTable(roundsFile);
   const decisions = currentDecisions(readDecisions(ledgerFile));
-  const bootstrap = checkBootstrapState(dir);
 
   return {
     projectDir: dir,
@@ -253,7 +274,6 @@ export async function collectHubIndex({ projectDir = process.cwd(), reportsDir =
     productMapUpdatedAt: fs.existsSync(productMapHtml)
       ? fs.statSync(productMapHtml).mtime.toISOString()
       : null,
-    bootstrap,
     reports,
     rounds,
     decisionsCount: decisions.length,

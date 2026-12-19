@@ -6,7 +6,6 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { DEFAULT_PROXY_CONFIG, normalizeConfig } from '../src/config.mjs';
-import { fetchScreenshotFaultMetadata } from '../src/driver.mjs';
 import {
   DEFAULT_PROXY_OPTIONS,
   VALID_PRESETS,
@@ -282,16 +281,6 @@ test('proxy cluster handles write-500, html-502, fail-next, X-PTAL-Fault, and li
     assert.equal(globalStatus.config.preset, 'off');
     assert.equal(globalStatus.pendingRules.length, 1);
     assert.equal(globalStatus.activeFaultPreset, undefined);
-
-    // The driver records that per-slot view onto screenshot sidecars.
-    assert.deepEqual(await fetchScreenshotFaultMetadata(cluster.controlUrl, 'chaos'), {
-      activeFaultPreset: 'off',
-      pendingFailNextRules: chaosQueued.pendingFailNextRules,
-    });
-    assert.deepEqual(await fetchScreenshotFaultMetadata(cluster.controlUrl, 'normal'), {
-      activeFaultPreset: null,
-      pendingFailNextRules: null,
-    });
 
     const failOnce = await fetch(`${chaosUrl}/api/orders`, { method: 'POST' });
     assert.equal(failOnce.status, 503);

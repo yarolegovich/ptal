@@ -32,8 +32,8 @@ test('README is a short front door with quickstart and docs links', () => {
   const lead = section(readme, 'Quickstart');
   const installAt = lead.indexOf('https://github.com/yarolegovich/ptal');
   const ptalAt = lead.indexOf('/ptal');
-  const doctorAt = lead.indexOf('npx ptal doctor');
-  assert.ok(installAt >= 0 && ptalAt > installAt && doctorAt > ptalAt);
+  const skillsAt = lead.indexOf('npx ptal skills install');
+  assert.ok(installAt >= 0 && ptalAt > installAt && skillsAt > ptalAt);
   assert.match(readme, /\/ptal-design/);
   assert.match(readme, /\/ptal-redesign/);
   assert.match(readme, /\/ptal-mind-map/);
@@ -77,19 +77,16 @@ test('artifact walkthrough and sample report live under docs/', () => {
 test('CLI reference and survey stay under docs/', () => {
   const cli = readRepo('docs/cli.md');
   for (const command of [
+    'ptal ui',
     'ptal init',
-    'ptal doctor',
     'ptal skills install',
     'ptal start',
     'ptal stop',
     'ptal faults',
     'fail-next',
-    'ptal capture',
-    '--from-shots',
-    'nav-graph.json',
+    'ptal chaos',
     'ptal report',
     'ptal mind-map',
-    'drive',
   ]) {
     assert.ok(cli.includes(command), `docs/cli.md missing ${command}`);
   }

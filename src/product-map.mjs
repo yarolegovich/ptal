@@ -1,16 +1,14 @@
 /**
- * Product mind map for a target repo.
+ * Product Book & mind map compiler for a target repo.
  *
- * `.ptal/product-map.json` is the committed model: features, screens, loops,
- * mechanics, and decision nodes linked to ledger ids (`D-0001`, not a line
- * number). Edges are `depends-on`, `part-of`, `decided-by`, and `affects`.
- * The map is seeded from `app-model.md` (understand) and `nav-graph.json`,
- * and rebuilt when a line is appended to `.ptal/decisions.jsonl`.
+ * Compiles `.ptal/product-book.json` (authored by the LLM via `/ptal-mind-map`)
+ * and `.ptal/decisions.jsonl` (the canonical append-only decision ledger) into:
+ *   - `.ptal/product-map.json`    (structured graph + embedded book spec)
+ *   - `.ptal/product-map.md`      (markdown outline)
+ *   - `.ptal/product-summary.md`  (concise get-up-to-speed context)
+ *   - `.ptal/product-map.html`    (self-contained offline editorial Product Book)
  *
- * `product-map.md` is the generated map. `product-summary.md` is the short
- * get-up-to-speed text. `product-map.html` opens offline: zoom, pan, filter,
- * and select a node for its decisions, findings, and screenshots.
- * Reviewers, the solution advocate, and the judge read the summary as context.
+ * On-demand only (`npx ptal mind-map`). Never runs automatically.
  */
 
 import fs from 'node:fs';
@@ -25,7 +23,6 @@ import {
 import { EDITORIAL_DARK_TOKENS_CSS } from './ui-shared.mjs';
 import { escapeHtml, resolveContainedFile } from './utils.mjs';
 import {
-  actionOf,
   currentDecisions,
   decisionHistory,
   decisionsFile,
@@ -48,33 +45,34 @@ export const PRODUCT_MAP_FILES = {
   book: 'product-book.json',
 };
 
-const TYPE_ORDER = { feature: 0, screen: 1, loop: 2, mechanic: 3, decision: 4 };
-const EDGE_ORDER = { 'depends-on': 0, 'part-of': 1, 'decided-by': 2, affects: 3 };
-const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const IMAGE_RE = /\.(png|jpe?g|webp|gif)$/i;
-const STOP = new Set('the and for are was not but you its via after when with that this from they have does into over under only stay stays than then them your their been were will what which where while about there here also such other some more most very just like each both once upon can may all any our out off per how who why did don the'.split(' '));
+const NODE_W = 204;
+const NODE_H = 60;
+const COL_W = 248;
+const ROW_H = 82;
+const PAD = 32;
 
-const NODE_W = 200;
-const NODE_H = 72;
-const COL_W = 236;
-const ROW_H = 88;
-const PAD = 28;
+const IMAGE_MIME_MAP = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
 
-const PRODUCT_MAP_HELP = `ptal mind-map — build or print the product mind map (on-demand only)
+const PRODUCT_MAP_HELP = `ptal mind-map — compile the Product Book & mind map (on-demand only)
 
 Usage:
-  ptal mind-map [build] [--dir <path>] [--run-dir <path>]
-        [--nav-graph <path>] [--ledger <path>] [--app-model <path>]
-  ptal mind-map summary [--dir <path>] [--run-dir <path>]
+  ptal mind-map [build] [--dir <path>] [--ledger <file>]
+  ptal mind-map summary [--dir <path>]
 
-Writes .ptal/product-map.json, product-map.md, product-map.html, and
-product-summary.md. Nodes are features, screens, loops (core, retention,
-multi-user), mechanics, and decisions (ledger id D-0001). Edges are
-depends-on, part-of, decided-by, and affects.
+Reads .ptal/product-book.json (authored by /ptal-mind-map) and
+.ptal/decisions.jsonl, and writes:
+  .ptal/product-map.json
+  .ptal/product-map.md
+  .ptal/product-map.html
+  .ptal/product-summary.md
 
-Seeded from .ptal/app-model.md and design-review-shots/nav-graph.json when
-present. Never runs automatically during qa, design, redesign, or decision
-appends; invoke explicitly via /ptal-mind-map.
+Never runs automatically during QA or design reviews.
 `;
 
 function oneLine(value) {
@@ -82,278 +80,29 @@ function oneLine(value) {
 }
 
 function slug(text) {
-  const value = oneLine(text).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 48);
-  return value || 'item';
-}
-
-function tokens(text) {
-  const out = new Set();
-  for (const raw of oneLine(text).toLowerCase().split(/[^a-z0-9]+/)) {
-    if (!raw || STOP.has(raw)) continue;
-    if (raw.length >= 3 || /^\d{2,}$/.test(raw)) out.add(raw);
-  }
-  return out;
-}
-
-function overlap(left, right) {
-  let score = 0;
-  let longest = 0;
-  for (const token of left) {
-    if (!right.has(token)) continue;
-    score += 1;
-    if (token.length > longest) longest = token.length;
-  }
-  return { score, longest };
-}
-
-function componentPhrase(component) {
-  return String(component || '').replace(/^[#.]/, '').replace(/[-_.]+/g, ' ').trim().toLowerCase();
-}
-
-function escapeRegExp(value) {
-  return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function mentionsScreen(text, screenPath) {
-  if (!screenPath) return false;
-  const pattern = new RegExp(`${escapeRegExp(screenPath)}(?=$|[\\s\`'".,);])`);
-  if (pattern.test(text)) return true;
-  const query = screenPath.includes('=') ? screenPath.slice(screenPath.indexOf('=') + 1) : '';
-  return query.length >= 3 && text.includes(query);
-}
-
-function titleFrom(text) {
-  const line = oneLine(text);
-  const sentence = line.split(/(?<=\.)\s/)[0] || line;
-  const bare = sentence.replace(/\.$/, '');
-  if (bare.length <= 80) return bare;
-  return `${bare.slice(0, 77).trimEnd()}...`;
-}
-
-function h2Sections(markdown) {
-  const sections = [];
-  let heading = '';
-  let body = [];
-  const flush = () => sections.push({ heading, body: body.join('\n') });
-  for (const line of String(markdown || '').replace(/\r\n/g, '\n').split('\n')) {
-    const match = /^## (.+)$/.exec(line);
-    if (match) {
-      flush();
-      heading = match[1].trim();
-      body = [];
-    } else {
-      body.push(line);
-    }
-  }
-  flush();
-  return sections;
-}
-
-function sectionBody(markdown, name) {
-  const found = h2Sections(markdown).find((section) => section.heading.toLowerCase() === name.toLowerCase());
-  return found ? found.body.trim() : '';
-}
-
-function namedItems(section) {
-  const items = [];
-  for (const line of String(section || '').split('\n')) {
-    const match = /^- \*\*([^*]+)\*\*(?:\s+[—–-]\s+(.*))?$/.exec(line.trim());
-    if (match) items.push({ name: match[1].trim(), note: (match[2] || '').trim() });
-  }
-  return items;
-}
-
-function productTitle(paragraph) {
-  const named = /^(.{2,60}?) is\b/.exec(paragraph);
-  if (named) return named[1].trim();
-  return paragraph.slice(0, 60);
-}
-
-function addSentence(node, sentence) {
-  const bit = oneLine(sentence);
-  if (!bit || (node.summary && node.summary.includes(bit))) return;
-  const next = node.summary ? `${node.summary} ${bit}` : bit;
-  node.summary = next.length > 800 ? `${next.slice(0, 797).trimEnd()}...` : next;
+  return String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'item';
 }
 
 function shotList(values) {
   const out = [];
   const seen = new Set();
-  for (const value of values || []) {
-    if (typeof value !== 'string' || !IMAGE_RE.test(value)) continue;
-    const shot = value.replace(/\\/g, '/');
-    if (seen.has(shot)) continue;
-    seen.add(shot);
-    out.push(shot);
+  for (const item of values || []) {
+    const clean = String(item || '').replace(/\\/g, '/').trim();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
   }
   return out;
 }
 
-function parseScreens(section) {
-  const screens = [];
-  for (const chunk of String(section || '').split(/^### /m).slice(1)) {
-    const lines = chunk.split('\n');
-    const header = /^`([^`]+)`\s+[—–-]\s+(.*)$/.exec(lines[0].trim());
-    if (!header) continue;
-    let mode = '';
-    const screen = {
-      path: header[1],
-      title: header[2].trim() || header[1],
-      roles: [],
-      states: [],
-      controls: [],
-      links: [],
-      forms: [],
-    };
-    for (const raw of lines.slice(1)) {
-      const line = raw.trim();
-      if (line === '- Controls:') {
-        mode = 'controls';
-        continue;
-      }
-      if (line === '- Links:') {
-        mode = 'links';
-        continue;
-      }
-      if (line === '- Forms not sent:') {
-        mode = 'forms';
-        continue;
-      }
-      if (line.startsWith('- Roles:')) {
-        mode = '';
-        for (const role of line.slice('- Roles:'.length).split(',')) {
-          const name = role.trim();
-          if (name && name !== '(none recorded)') screen.roles.push(name);
-        }
-        continue;
-      }
-      if (line.startsWith('- Key states:')) {
-        mode = '';
-        for (const state of line.slice('- Key states:'.length).split(',')) {
-          const name = state.trim();
-          if (name && name !== '(none recorded)') screen.states.push(name);
-        }
-        continue;
-      }
-      if (mode === 'controls') {
-        const control = /^- @\S+\s+(\S+)(?:\s+"([^"]*)")?/.exec(line);
-        if (control) screen.controls.push({ role: control[1], text: control[2] || '' });
-        continue;
-      }
-      if (mode === 'links') {
-        const link = /^- (GET|not sent \(([^)]+)\)) (\S+)/.exec(line);
-        if (link) {
-          screen.links.push({
-            method: link[1] === 'GET' ? 'GET' : link[2],
-            target: link[3],
-            sent: link[1] === 'GET',
-          });
-        }
-        continue;
-      }
-      if (mode === 'forms') {
-        const form = /^- (POST|PUT|PATCH|DELETE) (\S+)/.exec(line);
-        if (form) screen.forms.push({ method: form[1], target: form[2] });
-      }
-    }
-    screens.push(screen);
-  }
-  return screens;
-}
-
-function parseJourneyFile(markdown) {
-  const loops = [];
-  const features = [];
-  for (const section of h2Sections(markdown)) {
-    const heading = section.heading.toLowerCase();
-    const featureSection = /planted|features?/.test(heading);
-    const loopSection = !featureSection && (heading === '' || /charter|journeys?|loops?/.test(heading));
-    if (!featureSection && !loopSection) continue;
-    for (const line of section.body.split('\n')) {
-      const trimmed = line.trim();
-      const numbered = /^\d+\.\s+\*\*([^*]+)\*\*(?:\s*\([^)]*\))?\s*:\s*(.+)$/.exec(trimmed);
-      const dashed = /^[-*]\s+\*\*([^*]+)\*\*(?:\s*\([^)]*\))?\s*:\s*(.+)$/.exec(trimmed);
-      const match = numbered || dashed;
-      if (match && loopSection) {
-        loops.push({ name: match[1].trim(), text: match[2].trim() });
-        continue;
-      }
-      if (!featureSection) continue;
-      const bullet = /^[-*]\s+(.+)$/.exec(trimmed);
-      if (bullet) features.push(bullet[1].trim());
-    }
-  }
-  return { loops, features };
-}
-
-function parseMechanics(markdown) {
-  const mechanics = [];
-  for (const section of h2Sections(markdown)) {
-    if (/limitation|headless|local/.test(section.heading.toLowerCase())) continue;
-    for (const line of section.body.split('\n')) {
-      const bullet = /^[-*]\s+(.+)$/.exec(line.trim());
-      if (bullet) mechanics.push(bullet[1].trim());
-    }
-  }
-  return mechanics;
-}
-
-function parseScenarioLoops(markdown) {
-  const loops = [];
-  for (const part of String(markdown || '').replace(/\r\n/g, '\n').split(/^## /m).slice(1)) {
-    const lines = part.split('\n');
-    const heading = lines[0].trim();
-    let id = '';
-    let interaction = false;
-    const actors = [];
-    const effects = [];
-    let inEffects = false;
-    for (const line of lines.slice(1)) {
-      const trimmed = line.trim();
-      const idMatch = /^- Id:\s*`([^`]+)`/.exec(trimmed);
-      if (idMatch) id = idMatch[1];
-      if (/^- Interaction:\s*yes\b/.test(trimmed)) interaction = true;
-      const actorMatch = /^- Actors:\s*(.+)$/.exec(trimmed);
-      if (actorMatch) {
-        for (const actor of actorMatch[1].split(',')) {
-          const name = actor.trim();
-          if (name) actors.push(name);
-        }
-      }
-      if (/^### Expected effects\b/.test(trimmed)) {
-        inEffects = true;
-        continue;
-      }
-      if (inEffects && /^### /.test(trimmed)) break;
-      if (inEffects) {
-        const bullet = /^[-*]\s+(.+)$/.exec(trimmed);
-        if (bullet) effects.push(bullet[1].trim());
-      }
-    }
-    if (!interaction && actors.length < 2) continue;
-    loops.push({
-      name: id || heading.replace(/^\d+\.\s*/, ''),
-      text: effects.join(' ') || heading,
-      interaction: true,
-    });
-  }
-  return loops;
-}
-
-function loopKindFor(text, { interaction = false } = {}) {
-  if (interaction || /another user|other user|multi-user|sees the invite|both users/i.test(text)) return 'multi-user';
-  if (/come back|retention|every day|daily|return to|again later/i.test(text)) return 'retention';
+function normalizeLoopKind(raw) {
+  const value = String(raw || '').toLowerCase();
+  if (value === 'retention' || value === 'free') return 'retention';
+  if (value === 'multi-user' || value === 'peer') return 'multi-user';
   return 'core';
-}
-
-function publicFinding(finding) {
-  const out = {
-    id: finding.id,
-    claim: oneLine(finding.claim || ''),
-    status: finding.status || '',
-  };
-  if (finding.screenshots?.length) out.screenshots = finding.screenshots;
-  return out;
 }
 
 function publicNode(node) {
@@ -361,712 +110,364 @@ function publicNode(node) {
     id: node.id,
     type: node.type,
     title: node.title,
-    summary: node.summary || node.title,
+    summary: oneLine(node.summary || ''),
   };
   if (node.screen) out.screen = node.screen;
   if (node.loopKind) out.loopKind = node.loopKind;
-  if (node.steps?.length) out.steps = node.steps;
   if (node.decisionId) out.decisionId = node.decisionId;
   if (node.verdict) out.verdict = node.verdict;
-  if (node.reason) out.reason = node.reason;
-  if (node.decidedBy) out.decidedBy = node.decidedBy;
-  if (node.date) out.date = node.date;
-  if (node.type === 'decision') out.final = Boolean(node.final);
-  if (node.direction) out.direction = node.direction;
-  if (node.component) out.component = node.component;
-  if (node.screenshots?.length) out.screenshots = [...node.screenshots].sort();
-  if (node.findings?.length) {
-    out.findings = [...node.findings].sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  }
-  if (node.evidence?.length) out.evidence = [...node.evidence];
-  if (node.codeRefs?.length) out.codeRefs = [...node.codeRefs];
+  if (node.final !== undefined) out.final = Boolean(node.final);
+  if (node.screenshots?.length) out.screenshots = shotList(node.screenshots);
   return out;
 }
 
 function publicEdge(edge) {
-  const out = { id: edge.id, from: edge.from, to: edge.to, type: edge.type };
+  const out = { from: edge.from, to: edge.to, type: edge.type };
   if (edge.label) out.label = edge.label;
-  if (edge.count) out.count = edge.count;
   return out;
 }
 
-/**
- * Build a product map from already loaded sources. File paths are not read.
- * `questions === null` synthesizes up to five questions from the map.
- * An array is the seeded question file.
- */
 export function buildProductMap({
-  productName = '',
-  appModel = '',
-  navGraph = null,
-  decisions = [],
-  journeys = '',
-  byDesign = '',
-  scenarios = '',
-  findings = [],
-  designFindings = [],
-  questions = null,
+  productName = 'product',
   book = null,
-  sources = null,
+  decisions = [],
+  questions = null,
+  sources = {},
   warnings = [],
 } = {}) {
+  const safeBook = book && typeof book === 'object' ? book : null;
+  const resolvedProduct = oneLine(safeBook?.product || productName) || 'product';
   const nodes = new Map();
-  const edgeList = [];
-  const edgeIds = new Set();
-  const notes = [...warnings];
-
-  function addEdge(from, to, type, extra = {}) {
-    if (!from || !to || from === to || !EDGE_TYPES.includes(type)) return;
-    const label = extra.label ? oneLine(extra.label) : '';
-    const id = label ? `${type}|${from}|${to}|${label}` : `${type}|${from}|${to}`;
-    if (edgeIds.has(id)) return;
-    edgeIds.add(id);
-    const edge = { id, from, to, type };
-    if (label) edge.label = label;
-    if (Number.isFinite(extra.count) && extra.count > 0) edge.count = extra.count;
-    edgeList.push(edge);
-  }
+  const edges = [];
+  const edgeKeys = new Set();
 
   function putNode(node) {
-    let id = node.id;
-    if (nodes.has(id)) {
-      let n = 2;
-      while (nodes.has(`${node.id}-${n}`)) n += 1;
-      id = `${node.id}-${n}`;
+    if (!node?.id || !NODE_TYPES.includes(node.type)) return null;
+    if (!nodes.has(node.id)) {
+      nodes.set(node.id, {
+        id: node.id,
+        type: node.type,
+        title: oneLine(node.title || node.id),
+        summary: oneLine(node.summary || ''),
+        screen: node.screen || '',
+        loopKind: node.loopKind || '',
+        decisionId: node.decisionId || '',
+        verdict: node.verdict || '',
+        final: node.final,
+        screenshots: shotList(node.screenshots),
+      });
     }
-    const stored = { ...node, id, summary: node.summary || node.title };
-    nodes.set(id, stored);
-    return stored;
+    return nodes.get(node.id);
   }
 
-  const paragraph = oneLine(sectionBody(appModel, 'Product'));
-  const described = paragraph && !paragraph.startsWith('(No README');
-  const product = putNode({
+  function addEdge(from, to, type, label = '') {
+    if (!from || !to || from === to || !EDGE_TYPES.includes(type)) return;
+    const key = `${from}|${type}|${to}|${label}`;
+    if (edgeKeys.has(key)) return;
+    edgeKeys.add(key);
+    edges.push({ from, to, type, ...(label ? { label } : {}) });
+  }
+
+  const rootNode = putNode({
     id: 'feature:product',
     type: 'feature',
-    title: described ? productTitle(paragraph) : (productName || 'Product'),
-    summary: described ? paragraph : (productName || 'Product'),
+    title: resolvedProduct,
+    summary: oneLine(safeBook?.lede || safeBook?.headline || ''),
   });
 
-  function ensureScreen(screenPath, title) {
-    const id = `screen:${screenPath}`;
-    const existing = nodes.get(id);
-    if (existing) {
-      if (title && title !== screenPath && (existing.title === screenPath || existing.title === id)) existing.title = title;
-      return existing;
+  // 1. Features from conceptFlow columns (or explicit book.features)
+  if (Array.isArray(safeBook?.features)) {
+    for (const item of safeBook.features) {
+      const title = typeof item === 'string' ? item : item?.title || item?.name;
+      if (!title) continue;
+      const node = putNode({
+        id: `feature:${slug(title)}`,
+        type: 'feature',
+        title,
+        summary: typeof item === 'object' ? item.summary || item.sub || '' : '',
+      });
+      if (node && node.id !== rootNode.id) addEdge(node.id, rootNode.id, 'part-of');
     }
-    const screen = putNode({
-      id,
-      type: 'screen',
-      title: title || screenPath,
-      summary: title || screenPath,
-      screen: screenPath,
-      screenshots: [],
-      findings: [],
-      _roles: [],
-    });
-    addEdge(screen.id, product.id, 'part-of');
-    return screen;
-  }
-
-  function addFeature(title, summary, parentId) {
-    const feature = putNode({
-      id: `feature:${slug(title)}`,
-      type: 'feature',
-      title: titleFrom(title),
-      summary: oneLine(summary || title),
-      screenshots: [],
-      findings: [],
-    });
-    addEdge(feature.id, parentId || product.id, 'part-of');
-    return feature;
-  }
-
-  function addMechanic(id, title, summary, parentId) {
-    const existing = nodes.get(id);
-    if (existing) {
-      addEdge(existing.id, parentId || product.id, 'part-of');
-      return existing;
-    }
-    const mechanic = putNode({
-      id,
-      type: 'mechanic',
-      title,
-      summary: oneLine(summary || title),
-    });
-    addEdge(mechanic.id, parentId || product.id, 'part-of');
-    return mechanic;
-  }
-
-  function addLoop(name, text, loopKind, screenIds = []) {
-    const steps = oneLine(text).split(/\.\s+/).map((step) => step.replace(/\.$/, '').trim()).filter(Boolean);
-    const loop = putNode({
-      id: `loop:${slug(name)}`,
-      type: 'loop',
-      title: name,
-      summary: oneLine(text),
-      loopKind: LOOP_KINDS.includes(loopKind) ? loopKind : 'core',
-      steps: steps.length ? steps : [oneLine(text)],
-    });
-    addEdge(loop.id, product.id, 'part-of');
-    for (const screenId of screenIds) addEdge(loop.id, screenId, 'depends-on');
-    return loop;
-  }
-
-  function homeId() {
-    if (nodes.has('screen:/')) return 'screen:/';
-    for (const node of nodes.values()) {
-      if (node.type === 'screen') return node.id;
-    }
-    return product.id;
-  }
-
-  for (const parsed of parseScreens(sectionBody(appModel, 'Screens'))) {
-    const screen = ensureScreen(parsed.path, parsed.title);
-    screen._roles = parsed.roles;
-    const bits = [];
-    if (parsed.roles.length) bits.push(`Roles: ${parsed.roles.join(', ')}.`);
-    if (parsed.states.length) bits.push(`Key states: ${parsed.states.join(', ')}.`);
-    const labels = parsed.controls.map((control) => control.text || control.role).filter(Boolean);
-    if (labels.length) bits.push(`Controls: ${labels.join(', ')}.`);
-    if (bits.length) screen.summary = bits.join(' ');
-    for (const control of parsed.controls) {
-      if (control.role === 'link' || !control.text) continue;
-      addFeature(control.text, `${control.text} on ${parsed.path}.`, screen.id);
-    }
-    for (const link of parsed.links) {
-      if (!link.target.startsWith('/')) continue;
-      if (link.sent) {
-        const target = ensureScreen(link.target, link.target);
-        addEdge(screen.id, target.id, 'depends-on', { label: 'link' });
-      } else if (WRITE_METHODS.has(link.method)) {
-        addMechanic(
-          `mechanic:${slug(`${link.method}-${link.target}`)}`,
-          `${link.method} ${link.target} is not sent`,
-          `${link.method} ${link.target} is recorded on ${parsed.path} and discover does not send it.`,
-          screen.id,
-        );
+  } else if (Array.isArray(safeBook?.conceptFlow?.columns)) {
+    for (const col of safeBook.conceptFlow.columns) {
+      for (const item of col?.nodes || []) {
+        if (!item?.title) continue;
+        const node = putNode({
+          id: `feature:${slug(item.title)}`,
+          type: 'feature',
+          title: item.title,
+          summary: [col.heading, item.sub].filter(Boolean).join(' — '),
+        });
+        if (node && node.id !== rootNode.id) addEdge(node.id, rootNode.id, 'part-of');
       }
     }
-    for (const form of parsed.forms) {
-      addMechanic(
-        `mechanic:${slug(`${form.method}-${form.target}`)}`,
-        `${form.method} ${form.target} is not sent`,
-        `${form.method} ${form.target} is a form on ${parsed.path} and discover does not send it.`,
-        screen.id,
-      );
-    }
   }
 
-  for (const entity of namedItems(sectionBody(appModel, 'Entities'))) {
-    if (!entity.name || entity.name.startsWith('(')) continue;
-    addFeature(
-      entity.name,
-      entity.note ? `${entity.name} — ${entity.note}` : entity.name,
-      product.id,
-    );
-  }
-
-  for (const permission of namedItems(sectionBody(appModel, 'Permissions'))) {
-    if (!permission.name) continue;
-    const mechanic = addMechanic(
-      `mechanic:${slug(`${permission.name}-${permission.note || 'allows'}`)}`,
-      `${permission.name} permissions`,
-      permission.note ? `${permission.name} — ${permission.note}` : `${permission.name} permissions`,
-      product.id,
-    );
-    mechanic._role = permission.name.toLowerCase();
-  }
-
-  for (const line of sectionBody(appModel, 'API').split('\n')) {
-    const match = /^- (GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE) (\S+)(?:\s+[—–-]\s+(.*))?$/.exec(line.trim());
-    if (!match) continue;
-    const note = match[3] ? match[3].trim() : '';
-    addMechanic(
-      `mechanic:${slug(`${match[1]}-${match[2]}`)}`,
-      `${match[1]} ${match[2]}`,
-      note
-        ? `${match[1]} ${match[2]} — ${note}`
-        : `${match[1]} ${match[2]} is declared. Discover does not call it.`,
-      product.id,
-    );
-  }
-
-  const journey = parseJourneyFile(journeys);
-  for (const featureText of journey.features) {
-    const mentioned = [...nodes.values()].find((node) => node.type === 'screen' && mentionsScreen(featureText, node.screen));
-    addFeature(featureText, featureText, mentioned?.id || homeId());
-  }
-  for (const loop of journey.loops) {
-    addLoop(loop.name, loop.text, loopKindFor(loop.text));
-  }
-  for (const rule of parseMechanics(byDesign)) {
-    addMechanic(`mechanic:${slug(rule)}`, titleFrom(rule), rule, product.id);
-  }
-  for (const loop of parseScenarioLoops(scenarios)) {
-    addLoop(loop.name, loop.text, 'multi-user');
-  }
-
-  const nav = navGraph && typeof navGraph === 'object' ? navGraph : null;
-  const routeByNavId = new Map();
-  const navNodes = Array.isArray(nav?.nodes) ? nav.nodes : [];
-  const navEdges = Array.isArray(nav?.edges) ? nav.edges : [];
-  for (const node of navNodes) {
-    const route = typeof node?.route === 'string' ? node.route : '';
-    if (node?.id) routeByNavId.set(node.id, route);
-    if (!route) continue;
-    const screen = ensureScreen(route, route);
-    if (node.entry) addSentence(screen, 'Entry point.');
-    if (node.deadEnd) addSentence(screen, 'Dead end.');
-    for (const shot of shotList([node.shot])) {
-      screen.screenshots = screen.screenshots || [];
-      if (!screen.screenshots.includes(shot)) screen.screenshots.push(shot);
-    }
-  }
-  for (const edge of navEdges) {
-    const fromRoute = routeByNavId.get(edge?.from);
-    const toRoute = routeByNavId.get(edge?.to);
-    if (!fromRoute || !toRoute || !edge?.action) continue;
-    const from = ensureScreen(fromRoute, fromRoute);
-    const to = ensureScreen(toRoute, toRoute);
-    if (from.id === to.id) {
-      addLoop(`Return to ${fromRoute}`, `Returns to ${fromRoute} via ${edge.action}.`, 'retention', [from.id]);
-      continue;
-    }
-    addEdge(from.id, to.id, 'depends-on', { label: edge.action, count: Number(edge.count) || 0 });
-  }
-
+  // 2. Screens / surfaces from book.surfaces + book.firstRun
   const screenByRoute = new Map();
-  for (const node of nodes.values()) {
-    if (node.type === 'screen') screenByRoute.set(node.screen, node.id);
-  }
-  const simpleEdges = navEdges
-    .filter((edge) => edge?.from && edge?.to && edge.from !== edge.to && routeByNavId.get(edge.from) && routeByNavId.get(edge.to))
-    .map((edge) => ({ from: edge.from, to: edge.to, action: edge.action || '', count: Number(edge.count) || 0 }));
-  const cycles = findCycles([...routeByNavId.keys()], simpleEdges);
-  for (const cycle of cycles.slice(0, 12)) {
-    const routes = cycle.map((id) => routeByNavId.get(id)).filter(Boolean);
-    const entry = cycle.some((id) => navNodes.find((node) => node.id === id)?.entry);
-    const steps = [];
-    for (let i = 0; i < cycle.length; i += 1) {
-      const next = cycle[(i + 1) % cycle.length];
-      const hop = simpleEdges.find((edge) => edge.from === cycle[i] && edge.to === next);
-      steps.push(`${routeByNavId.get(cycle[i])} → ${routeByNavId.get(next)} via ${hop?.action || 'a transition'}`);
-    }
-    addLoop(routes.join(' → '), steps.join('. ') + '.', entry ? 'core' : 'retention', routes.map((route) => screenByRoute.get(route)).filter(Boolean));
-  }
-
-  // Entry → path core loops even when side cycles exist (browse → checkout while
-  // a retention cycle lives elsewhere in the graph).
-  const outgoing = new Map();
-  for (const edge of simpleEdges) {
-    if (!outgoing.has(edge.from)) outgoing.set(edge.from, []);
-    outgoing.get(edge.from).push(edge);
-  }
-  for (const list of outgoing.values()) list.sort((a, b) => a.to.localeCompare(b.to) || a.action.localeCompare(b.action));
-  const entries = navNodes.filter((node) => node.entry && routeByNavId.get(node.id)).map((node) => node.id).sort();
-  for (const start of entries) {
-    const pathIds = [start];
-    const seen = new Set([start]);
-    let cursor = start;
-    while (pathIds.length < 8) {
-      const next = (outgoing.get(cursor) || []).find((edge) => !seen.has(edge.to));
-      if (!next) break;
-      pathIds.push(next.to);
-      seen.add(next.to);
-      cursor = next.to;
-    }
-    if (pathIds.length < 2) continue;
-    const routes = pathIds.map((id) => routeByNavId.get(id));
-    const steps = [];
-    for (let i = 0; i < pathIds.length - 1; i += 1) {
-      const hop = simpleEdges.find((edge) => edge.from === pathIds[i] && edge.to === pathIds[i + 1]);
-      steps.push(`${routes[i]} → ${routes[i + 1]} via ${hop?.action || 'a transition'}`);
-    }
-    addLoop(routes.join(' → '), steps.join('. ') + '.', 'core', routes.map((route) => screenByRoute.get(route)).filter(Boolean));
-  }
-
-  if (!described) {
-    const opening = nodes.get('screen:/') || [...nodes.values()].find((node) => node.type === 'screen');
-    if (opening) addSentence(product, `Opening screen: ${opening.title}.`);
-  }
-
-  for (const mechanic of nodes.values()) {
-    if (!mechanic._role) continue;
-    for (const screen of nodes.values()) {
-      if (screen.type !== 'screen') continue;
-      if ((screen._roles || []).some((role) => role.toLowerCase() === mechanic._role)) {
-        addEdge(mechanic.id, screen.id, 'affects');
+  const screenByTitle = new Map();
+  let surfaceCounter = 0;
+  for (const group of safeBook?.surfaces || []) {
+    for (const item of group?.items || []) {
+      if (!item || typeof item !== 'object') continue;
+      const route = oneLine(item.route || item.cmd || '');
+      const title = oneLine(item.title || route || `Surface ${++surfaceCounter}`);
+      const id = route ? `screen:${route}` : `screen:${slug(`${group.group || 'area'}-${title}`)}`;
+      const node = putNode({
+        id,
+        type: 'screen',
+        title,
+        screen: route || `/${slug(title)}`,
+        summary: oneLine(item.caption || group.subtitle || group.group || ''),
+        screenshots: item.shot ? [item.shot] : [],
+      });
+      if (node) {
+        addEdge(node.id, rootNode.id, 'part-of');
+        if (route) screenByRoute.set(route.toLowerCase(), node.id);
+        screenByTitle.set(title.toLowerCase(), node.id);
       }
     }
   }
 
-  for (const loop of [...nodes.values()].filter((node) => node.type === 'loop')) {
-    const text = `${loop.title} ${loop.summary}`;
-    const loopTokens = tokens(text);
-    const scored = [];
-    for (const node of nodes.values()) {
-      if (node.type !== 'feature' || node.id === product.id) continue;
-      const result = overlap(loopTokens, tokens(`${node.title} ${node.summary}`));
-      const phrase = componentPhrase(node.title);
-      let score = result.score;
-      if (phrase.length >= 4 && text.toLowerCase().includes(phrase)) score += 3;
-      if (score >= 2 || result.longest >= 8) scored.push({ id: node.id, score });
-    }
-    scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-    for (const item of scored.slice(0, 6)) addEdge(loop.id, item.id, 'depends-on');
-    for (const screen of nodes.values()) {
-      if (screen.type !== 'screen') continue;
-      const titled = screen.title && !screen.title.startsWith('/') && screen.title.length >= 4
-        && text.toLowerCase().includes(screen.title.toLowerCase());
-      if (mentionsScreen(text, screen.screen) || titled) addEdge(loop.id, screen.id, 'depends-on');
+  let prevFirstRunId = '';
+  for (const item of safeBook?.firstRun || []) {
+    if (!item || typeof item !== 'object') continue;
+    const route = oneLine(item.route || item.cmd || '');
+    const title = oneLine(item.title || route);
+    if (!title) continue;
+    const existingId =
+      (route && screenByRoute.get(route.toLowerCase())) ||
+      screenByTitle.get(title.toLowerCase()) ||
+      '';
+    const node = existingId
+      ? nodes.get(existingId)
+      : putNode({
+          id: route ? `screen:${route}` : `screen:first-run-${slug(title)}`,
+          type: 'screen',
+          title,
+          screen: route || `/${slug(title)}`,
+          summary: oneLine(item.caption || 'First-run step'),
+          screenshots: item.shot ? [item.shot] : [],
+        });
+    if (node) {
+      if (item.shot && !node.screenshots.includes(item.shot)) node.screenshots.push(item.shot);
+      addEdge(node.id, rootNode.id, 'part-of');
+      if (prevFirstRunId && prevFirstRunId !== node.id) {
+        addEdge(prevFirstRunId, node.id, 'depends-on', 'first-run');
+      }
+      prevFirstRunId = node.id;
     }
   }
 
-  const historyEntries = Array.isArray(decisions) ? decisions : [];
-  for (const entry of currentDecisions(historyEntries)) {
-    const fingerprint = entry?.fingerprint;
-    if (!entry?.id || !fingerprint?.claim || !fingerprint?.screen) {
-      notes.push('skipped a decision without an id, claim, or screen');
-      continue;
-    }
-    const history = decisionHistory(historyEntries, entry.id);
-    const summaryBits = [
-      `${entry.verdict} (${entry.reason}) by ${entry.decided_by} on ${entry.date}.`,
-      entry.rationale,
+  // 3. Loops from book.loops
+  for (const item of safeBook?.loops || []) {
+    if (!item || typeof item !== 'object') continue;
+    const title = oneLine(item.name || item.title);
+    if (!title) continue;
+    const stepLabels = (item.steps || [])
+      .map((s) => (typeof s === 'string' ? s : s?.t || s?.text || ''))
+      .filter(Boolean);
+    const node = putNode({
+      id: `loop:${slug(title)}`,
+      type: 'loop',
+      title,
+      loopKind: normalizeLoopKind(item.loopKind || item.tier || item.plan),
+      summary: oneLine(item.note || stepLabels.join(' -> ')),
+    });
+    if (node) addEdge(node.id, rootNode.id, 'part-of');
+  }
+
+  // 4. Mechanics from book.mechanics
+  const mech = safeBook?.mechanics && typeof safeBook.mechanics === 'object' ? safeBook.mechanics : null;
+  if (mech) {
+    const mechItems = [
+      ...(mech.invariants?.items || []).map((text) => ({ title: text, kind: mech.invariants?.title || 'Invariant' })),
+      ...(mech.neverDoes?.items || []).map((text) => ({ title: text, kind: mech.neverDoes?.title || 'Guardrail' })),
+      ...(mech.limits || []).map((g) => ({ title: `${g.value} ${g.label}`.trim(), kind: 'Limit' })),
     ];
-    if (isFinalDecision(entry)) summaryBits.push('Final human decision.');
-    if (actionOf(entry) === 'reopen') summaryBits.push('Reopened.');
-    if (history.length > 1) summaryBits.push(`History has ${history.length} lines. The current line is the last.`);
-    const decision = putNode({
-      id: `decision:${entry.id}`,
+    for (const entry of mechItems) {
+      const title = oneLine(entry.title);
+      if (!title) continue;
+      const node = putNode({
+        id: `mechanic:${slug(title).slice(0, 48)}`,
+        type: 'mechanic',
+        title,
+        summary: entry.kind,
+      });
+      if (node) addEdge(node.id, rootNode.id, 'part-of');
+    }
+  }
+
+  // 5. Decisions from .ptal/decisions.jsonl (keyed by D-xxxx ledger IDs)
+  const current = currentDecisions(decisions);
+  for (const entry of current) {
+    const id = `decision:${entry.id}`;
+    const fp = entry.fingerprint || {};
+    const title = oneLine(fp.claim || entry.rationale || entry.id);
+    const linesCount = decisionHistory(decisions, entry.id).length;
+    const summaryParts = [
+      `${entry.verdict}${entry.reason ? ` (${entry.reason})` : ''}`,
+      oneLine(entry.rationale || ''),
+      linesCount > 1 ? `History has ${linesCount} lines.` : '',
+    ].filter(Boolean);
+    const decNode = putNode({
+      id,
       type: 'decision',
-      title: oneLine(fingerprint.claim),
-      summary: summaryBits.filter(Boolean).join(' '),
+      title,
       decisionId: entry.id,
       verdict: entry.verdict,
-      reason: entry.reason,
-      decidedBy: entry.decided_by,
-      date: entry.date,
       final: isFinalDecision(entry),
-      direction: fingerprint.direction || '',
-      component: fingerprint.component || '',
-      screen: fingerprint.screen,
-      screenshots: shotList(entry.evidence),
-      findings: [],
-      evidence: Array.isArray(entry.evidence) ? entry.evidence.map((item) => String(item)) : [],
-      codeRefs: Array.isArray(entry.code_refs) ? entry.code_refs.map((item) => String(item)) : [],
+      summary: summaryParts.join(' — '),
+      screenshots: Array.isArray(entry.evidence) ? entry.evidence : [],
     });
-    const screen = ensureScreen(fingerprint.screen, fingerprint.screen);
-    addEdge(decision.id, screen.id, 'affects');
-    const claimTokens = tokens(`${fingerprint.claim} ${fingerprint.component || ''}`);
-    const phrase = componentPhrase(fingerprint.component);
-    const scored = [];
-    for (const node of nodes.values()) {
-      if (node.id === product.id) continue;
-      if (node.type !== 'feature' && node.type !== 'mechanic') continue;
-      const result = overlap(claimTokens, tokens(`${node.title} ${node.summary}`));
-      let score = result.score;
-      if (phrase.length >= 4 && `${node.title} ${node.summary}`.toLowerCase().includes(phrase)) score += 3;
-      if (score >= 2 || result.longest >= 8) scored.push({ id: node.id, score });
-    }
-    scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-    for (const item of scored.slice(0, 3)) addEdge(item.id, decision.id, 'decided-by');
+    if (!decNode) continue;
+
+    const screenKey = oneLine(fp.screen || '').toLowerCase();
+    const targetId = (screenKey && screenByRoute.get(screenKey)) || rootNode.id;
+    addEdge(decNode.id, targetId, 'affects');
+    addEdge(targetId, decNode.id, 'decided-by');
   }
 
-  const normalizedFindings = [];
-  for (const raw of findings || []) normalizedFindings.push(...normalizeFinding(raw));
-  const designList = Array.isArray(designFindings) ? designFindings : (designFindings?.findings || []);
-  for (const raw of designList) normalizedFindings.push(...normalizeDesignFinding(raw, routeByNavId));
-  for (const finding of normalizedFindings) {
-    if (!finding.id && !finding.claim) continue;
-    if (finding.screen && nodes.has(`screen:${finding.screen}`)) attachFinding(nodes.get(`screen:${finding.screen}`), finding);
-    if (finding.decisionRef && nodes.has(`decision:${finding.decisionRef}`)) {
-      attachFinding(nodes.get(`decision:${finding.decisionRef}`), finding);
-    }
-  }
+  // 6. Optional explicit questions (book.questions or product-questions.json)
+  const rawQuestions = Array.isArray(safeBook?.questions)
+    ? safeBook.questions
+    : Array.isArray(questions)
+      ? questions
+      : [];
+  const normalizedQuestions = rawQuestions
+    .filter((q) => q && typeof q.question === 'string' && typeof q.answer === 'string')
+    .map((q, idx) => ({
+      id: q.id || `Q-${String(idx + 1).padStart(2, '0')}`,
+      question: oneLine(q.question),
+      answer: oneLine(q.answer),
+    }));
 
-  const publicNodes = [...nodes.values()]
-    .map(publicNode)
-    .sort((a, b) => TYPE_ORDER[a.type] - TYPE_ORDER[b.type] || a.id.localeCompare(b.id));
-  const nodeIds = new Set(publicNodes.map((node) => node.id));
-  const publicEdges = edgeList
-    .filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to))
-    .map(publicEdge)
-    .sort((a, b) => EDGE_ORDER[a.type] - EDGE_ORDER[b.type]
-      || a.from.localeCompare(b.from)
-      || a.to.localeCompare(b.to)
-      || (a.label || '').localeCompare(b.label || ''));
+  const validEdges = edges.filter((e) => nodes.has(e.from) && nodes.has(e.to));
 
-  const map = {
+  return {
     version: PRODUCT_MAP_VERSION,
     kind: PRODUCT_MAP_KIND,
-    sources: {
-      appModel: sources?.appModel || null,
-      navGraph: sources?.navGraph || null,
-      ledger: sources?.ledger || null,
-      journeys: sources?.journeys || null,
-      byDesign: sources?.byDesign || null,
-      scenarios: sources?.scenarios || null,
-      findings: sources?.findings || null,
-      questions: sources?.questions || null,
-      book: sources?.book || null,
+    product: resolvedProduct,
+    generatedFrom: {
+      book: sources.book || null,
+      ledger: sources.ledger || null,
+      questions: sources.questions || null,
     },
-    book: book && typeof book === 'object' && !Array.isArray(book) ? book : null,
-    nodes: publicNodes,
-    edges: publicEdges,
-    questions: [],
-    warnings: [...new Set(notes.filter(Boolean))].sort(),
+    book: safeBook,
+    nodes: [...nodes.values()].map(publicNode),
+    edges: validEdges.map(publicEdge),
+    questions: normalizedQuestions,
+    warnings: [...warnings],
   };
-  const narrative = renderNarrative(map);
-  map.questions = Array.isArray(questions)
-    ? questions.map((item, index) => ({
-      id: oneLine(item.id) || `q-${index + 1}`,
-      question: oneLine(item.question),
-      answer: oneLine(item.answer),
-      supported: Boolean(item.answer) && narrative.includes(oneLine(item.answer)),
-    })).filter((item) => item.question && item.answer)
-    : synthesizeQuestions(map, narrative);
-  assertProductMap(map);
-  return map;
-}
-
-function attachFinding(node, finding) {
-  node.findings = node.findings || [];
-  if (node.findings.some((item) => item.id === finding.id && item.claim === finding.claim)) return;
-  node.findings.push(publicFinding(finding));
-  node.screenshots = node.screenshots || [];
-  for (const shot of finding.screenshots || []) {
-    if (!node.screenshots.includes(shot)) node.screenshots.push(shot);
-  }
-}
-
-function normalizeFinding(raw) {
-  if (!raw || typeof raw !== 'object') return [];
-  const fingerprint = raw.fingerprint || {};
-  const shots = [
-    ...(Array.isArray(raw.evidence?.screenshots) ? raw.evidence.screenshots : []),
-    ...(Array.isArray(raw.screenshots) ? raw.screenshots : []),
-  ];
-  return [{
-    id: String(raw.id || ''),
-    claim: oneLine(fingerprint.claim || raw.claim || raw.observed || raw.title || ''),
-    status: String(raw.status || ''),
-    screen: typeof fingerprint.screen === 'string' ? fingerprint.screen : (typeof raw.screen === 'string' ? raw.screen : ''),
-    decisionRef: typeof raw.decision_ref === 'string' ? raw.decision_ref : '',
-    screenshots: shotList(shots),
-  }];
-}
-
-function normalizeDesignFinding(raw, routeByNavId) {
-  if (!raw || typeof raw !== 'object') return [];
-  const routes = [];
-  for (const id of raw.nodes || []) {
-    const route = routeByNavId.get(id) || (String(id).startsWith('/') ? String(id) : '');
-    if (route && !routes.includes(route)) routes.push(route);
-  }
-  const shots = shotList([raw.before, raw.after, raw.mockup]);
-  return routes.map((route) => ({
-    id: String(raw.id || raw.title || route),
-    claim: oneLine(raw.title || raw.proposal || ''),
-    status: String(raw.tier || ''),
-    screen: route,
-    decisionRef: '',
-    screenshots: shots,
-  }));
-}
-
-function findCycles(nodeIds, edges) {
-  const adjacency = new Map();
-  for (const id of nodeIds) adjacency.set(id, []);
-  for (const edge of edges) {
-    if (!adjacency.has(edge.from)) continue;
-    adjacency.get(edge.from).push(edge.to);
-  }
-  for (const list of adjacency.values()) list.sort();
-  const cycles = [];
-  const seen = new Set();
-
-  function record(path) {
-    const body = path.slice(0, -1);
-    if (body.length < 2 || body.length > 8) return;
-    let startAt = 0;
-    for (let i = 1; i < body.length; i += 1) {
-      if (body[i] < body[startAt]) startAt = i;
-    }
-    const rotated = body.slice(startAt).concat(body.slice(0, startAt));
-    const reversed = [rotated[0], ...rotated.slice(1).reverse()];
-    const keyA = rotated.join('\0');
-    const keyB = reversed.join('\0');
-    const key = keyA < keyB ? keyA : keyB;
-    if (seen.has(key)) return;
-    seen.add(key);
-    cycles.push(key === keyA ? rotated : reversed);
-  }
-
-  function walk(start, current, path, stack) {
-    for (const next of adjacency.get(current) || []) {
-      if (next === start && path.length >= 2) {
-        record([...path, start]);
-        continue;
-      }
-      if (stack.has(next) || path.length >= 8) continue;
-      stack.add(next);
-      path.push(next);
-      walk(start, next, path, stack);
-      path.pop();
-      stack.delete(next);
-    }
-  }
-
-  for (const start of [...nodeIds].sort()) {
-    walk(start, start, [start], new Set([start]));
-    if (cycles.length >= 12) break;
-  }
-  return cycles;
-}
-
-function synthesizeQuestions(map, narrative) {
-  const picks = [];
-  function add(id, question, answer) {
-    const value = oneLine(answer);
-    if (!value || picks.length >= 5 || !narrative.includes(value)) return;
-    if (picks.some((item) => item.question === question || item.answer === value)) return;
-    picks.push({ id, question, answer: value, supported: true });
-  }
-  const loop = map.nodes.find((node) => node.type === 'loop');
-  if (loop) add(`loop-${loop.id}`, `What happens in the ${loop.title} loop?`, loop.summary);
-  const mechanic = map.nodes.find((node) => node.type === 'mechanic');
-  if (mechanic) add(`mechanic-${mechanic.id}`, `What rule is ${mechanic.title}?`, mechanic.title);
-  const decision = map.nodes.find((node) => node.type === 'decision');
-  if (decision) add(`decision-${decision.id}`, `What was the verdict on ${decision.decisionId}?`, decision.verdict);
-  const screen = map.nodes.find((node) => node.type === 'screen');
-  if (screen) add(`screen-${screen.id}`, `Which path is ${screen.title}?`, screen.screen);
-  for (const feature of map.nodes) {
-    if (feature.type !== 'feature' || feature.id === 'feature:product') continue;
-    add(`feature-${feature.id}`, `What is the ${feature.title} feature?`, feature.title);
-    if (picks.length >= 5) break;
-  }
-  return picks;
 }
 
 export function assertProductMap(map) {
   const issues = [];
   if (map?.kind !== PRODUCT_MAP_KIND) issues.push('kind must be ptal.product-map');
-  if (map?.version !== PRODUCT_MAP_VERSION) issues.push('version must be 1');
+  if (map?.version !== PRODUCT_MAP_VERSION) issues.push(`version must be ${PRODUCT_MAP_VERSION}`);
+  if (!Array.isArray(map?.nodes) || map.nodes.length === 0) issues.push('nodes must be a non-empty array');
+  if (!Array.isArray(map?.edges)) issues.push('edges must be an array');
   const ids = new Set();
   for (const node of map?.nodes || []) {
-    if (!NODE_TYPES.includes(node.type)) issues.push(`bad node type ${node.type}`);
-    if (!node.id || ids.has(node.id)) issues.push(`bad node id ${node.id}`);
-    ids.add(node.id);
-    if (!node.title || !node.summary) issues.push(`node ${node.id} needs a title and summary`);
-    if (node.type === 'loop' && !LOOP_KINDS.includes(node.loopKind)) issues.push(`loop ${node.id} needs a loopKind`);
-    if (node.type === 'decision' && !/^D-\d{4,8}$/.test(node.decisionId || '')) {
-      issues.push(`decision ${node.id} needs a ledger id`);
-    }
+    if (!node?.id) issues.push('every node needs an id');
+    else if (ids.has(node.id)) issues.push(`duplicate node id: ${node.id}`);
+    else ids.add(node.id);
+    if (!NODE_TYPES.includes(node?.type)) issues.push(`invalid node type: ${node?.type}`);
   }
   for (const edge of map?.edges || []) {
-    if (!EDGE_TYPES.includes(edge.type)) issues.push(`bad edge type ${edge.type}`);
-    if (!ids.has(edge.from) || !ids.has(edge.to)) issues.push(`edge ${edge.id} is dangling`);
-    if (edge.from === edge.to) issues.push(`edge ${edge.id} is a self loop`);
+    if (!EDGE_TYPES.includes(edge?.type)) issues.push(`invalid edge type: ${edge?.type}`);
+    if (!ids.has(edge?.from) || !ids.has(edge?.to)) issues.push(`dangling edge: ${edge?.from} -> ${edge?.to}`);
+    if (edge?.from === edge?.to) issues.push(`self edge not allowed: ${edge?.from}`);
   }
-  if (!map?.nodes?.some((node) => node.id === 'feature:product')) issues.push('missing feature:product');
-  if (issues.length) throw new Error(`invalid product map: ${issues.join('; ')}`);
-  return true;
-}
-
-export function renderNarrative(map) {
-  const lines = ['# Product summary', ''];
-  const product = map.nodes.find((node) => node.id === 'feature:product');
-  lines.push(product?.summary || product?.title || 'This product map has no description yet.', '');
-  const sections = [
-    ['Features', map.nodes.filter((node) => node.type === 'feature' && node.id !== 'feature:product')],
-    ['Screens', map.nodes.filter((node) => node.type === 'screen')],
-    ['Loops', map.nodes.filter((node) => node.type === 'loop')],
-    ['Mechanics', map.nodes.filter((node) => node.type === 'mechanic')],
-    ['Decisions', map.nodes.filter((node) => node.type === 'decision')],
-  ];
-  for (const [heading, items] of sections) {
-    lines.push(`## ${heading}`, '');
-    if (!items.length) {
-      lines.push('- None yet.', '');
-      continue;
-    }
-    for (const node of items) {
-      if (node.type === 'decision') {
-        const final = node.final ? ' final' : '';
-        lines.push(`- **${node.decisionId}** ${node.verdict} (${node.reason})${final} — ${node.title}`);
-      } else if (node.type === 'loop') {
-        lines.push(`- **${node.title}** (${node.loopKind}) — ${node.summary}`);
-      } else if (node.type === 'screen') {
-        lines.push(`- \`${node.screen}\` **${node.title}** — ${node.summary}`);
-      } else {
-        lines.push(`- **${node.title}** — ${node.summary}`);
-      }
-    }
-    lines.push('');
+  if (issues.length) {
+    throw new Error(`Invalid product map:\n- ${issues.join('\n- ')}`);
   }
-  return lines.join('\n');
+  return map;
 }
 
 export function renderProductSummary(map) {
-  const lines = [renderNarrative(map).trimEnd(), '', '## Questions', ''];
-  (map.questions || []).forEach((item, index) => {
-    lines.push(`${index + 1}. ${item.question}`);
-    if (item.supported !== false && item.answer) lines.push(`   ${item.answer}`);
-    lines.push('');
-  });
-  return `${lines.join('\n').trim()}\n`;
-}
-
-/** Answer one seeded question using only the summary text. */
-export function answerFromSummaryOnly(summary, question) {
-  const text = String(summary || '').replace(/\r\n/g, '\n');
-  const parts = text.split(/^## Questions\s*$/m);
-  if (parts.length < 2) return '';
-  const needle = oneLine(question);
-  if (!needle) return '';
-  const lines = parts[1].split('\n');
-  for (let i = 0; i < lines.length; i += 1) {
-    if (!lines[i].includes(needle)) continue;
-    for (let j = i + 1; j < lines.length; j += 1) {
-      const line = lines[j].trim();
-      if (!line) continue;
-      if (/^#{1,6}\s/.test(line) || /^\d+\.\s/.test(line)) return '';
-      return line;
-    }
+  const book = map.book && typeof map.book === 'object' ? map.book : null;
+  const lines = [`# Product summary — ${map.product}`, ''];
+  if (book?.headline) lines.push(`**${oneLine(book.headline)}**`, '');
+  if (book?.lede) lines.push(oneLine(book.lede), '');
+  if (!book) {
+    lines.push('No `.ptal/product-book.json` authored yet. Run `/ptal-mind-map` in your coding agent to build the Product Book.', '');
   }
-  return '';
+
+  if (Array.isArray(book?.stats) && book.stats.length) {
+    lines.push('## At a glance', '');
+    for (const s of book.stats) lines.push(`- **${oneLine(s.value)}** — ${oneLine(s.label)}`);
+    lines.push('');
+  }
+
+  if (Array.isArray(book?.surfaces) && book.surfaces.length) {
+    lines.push('## Surfaces', '');
+    for (const grp of book.surfaces) {
+      const items = (grp.items || []).map((i) => oneLine(i.title || i.route || i.cmd)).filter(Boolean);
+      lines.push(`- **${oneLine(grp.group)}**: ${items.join(', ') || oneLine(grp.subtitle)}`);
+    }
+    lines.push('');
+  }
+
+  if (Array.isArray(book?.loops) && book.loops.length) {
+    lines.push('## Loops', '');
+    for (const l of book.loops) {
+      lines.push(`- **${oneLine(l.name || l.title)}** (${oneLine(l.when || l.tier || 'core')}): ${oneLine(l.note)}`);
+    }
+    lines.push('');
+  }
+
+  const decisions = (map.nodes || []).filter((n) => n.type === 'decision');
+  if (decisions.length) {
+    lines.push('## Recorded decisions', '');
+    for (const d of decisions) {
+      lines.push(`- \`${d.decisionId}\` [${d.verdict}] ${d.title}${d.summary ? ` — ${d.summary}` : ''}`);
+    }
+    lines.push('');
+  }
+
+  if (Array.isArray(map.questions) && map.questions.length) {
+    lines.push('## Questions', '');
+    map.questions.forEach((q, idx) => {
+      lines.push(`${idx + 1}. ${q.question}`);
+      lines.push(`   ${q.answer}`, '');
+    });
+  }
+
+  return `${lines.join('\n').trim()}\n`;
 }
 
 export function renderProductMapMarkdown(map) {
   const lines = [
-    '# Product map',
+    `# Product mind map — ${map.product}`,
     '',
-    'Generated by `ptal mind-map` from the app model, the navigation graph, and the decision ledger.',
-    'Open `product-map.html` offline to zoom, filter, and select a node.',
-    '',
-    renderNarrative(map).replace(/^# Product summary/, '## Summary').trimEnd(),
-    '',
-    '## Edges',
+    'Open `.ptal/product-map.html` offline to explore the full Product Book and interactive graph.',
     '',
   ];
-  if (!map.edges.length) lines.push('- None yet.');
-  for (const edge of map.edges) {
-    const label = edge.label ? ` (${edge.label})` : '';
-    lines.push(`- \`${edge.from}\` ${edge.type}${label} \`${edge.to}\``);
+  for (const type of NODE_TYPES) {
+    const group = (map.nodes || []).filter((n) => n.type === type);
+    if (!group.length) continue;
+    lines.push(`## ${type[0].toUpperCase()}${type.slice(1)}s`, '');
+    for (const node of group) {
+      const prefix = node.decisionId ? `\`${node.decisionId}\` (${node.verdict}) ` : node.screen ? `\`${node.screen}\` ` : '';
+      lines.push(`- ${prefix}**${node.title}**${node.summary ? ` — ${node.summary}` : ''}`);
+    }
+    lines.push('');
   }
-  lines.push('');
+  if (map.edges?.length) {
+    lines.push('## Edges', '');
+    for (const edge of map.edges) {
+      lines.push(`- \`${edge.from}\` —${edge.type}${edge.label ? ` (${edge.label})` : ''}→ \`${edge.to}\``);
+    }
+    lines.push('');
+  }
   return `${lines.join('\n').trim()}\n`;
 }
 
 function collectShots(map) {
   const shots = new Set();
-  for (const node of map.nodes) {
+  for (const node of map.nodes || []) {
     for (const shot of node.screenshots || []) shots.add(shot);
-    for (const finding of node.findings || []) {
-      for (const shot of finding.screenshots || []) shots.add(shot);
-    }
   }
   const book = map.book;
   if (book && typeof book === 'object') {
@@ -1093,6 +494,28 @@ export function shotHref(repoRelative) {
   return '';
 }
 
+function resolveShotSrc(shot, rootDir = '') {
+  if (rootDir) {
+    const clean = String(shot || '').replace(/\\/g, '/').trim();
+    const ext = path.extname(clean).toLowerCase();
+    const mime = IMAGE_MIME_MAP[ext];
+    if (mime) {
+      const candidate = resolveContainedFile(rootDir, clean);
+      if (candidate) {
+        try {
+          const stat = fs.statSync(candidate);
+          if (stat.size <= 2 * 1024 * 1024) {
+            return `data:${mime};base64,${fs.readFileSync(candidate).toString('base64')}`;
+          }
+        } catch {
+          // fall back to relative href
+        }
+      }
+    }
+  }
+  return shotHref(shot);
+}
+
 function layoutNodes(nodes) {
   const columns = ['loop', 'feature', 'screen', 'mechanic', 'decision'];
   const groups = Object.fromEntries(columns.map((type) => [type, []]));
@@ -1116,13 +539,6 @@ function layoutNodes(nodes) {
     return { type, x, count: groups[type].length };
   });
   return { positions, width, height: Math.max(startY + rows * ROW_H + PAD, 220), columnMeta, colHeaderY };
-}
-
-function routeGroupKey(route) {
-  const clean = String(route || '/').split('?')[0].split('#')[0].trim();
-  if (!clean || clean === '/') return 'Overview · /';
-  const seg = clean.replace(/^\/+/, '').split('/')[0];
-  return seg ? `/${seg}` : 'Overview · /';
 }
 
 function pillClassForTier(tier) {
@@ -1161,32 +577,24 @@ function renderConceptFlowSvg(flow) {
       h: nodeH,
     }));
     const rails = col.rails
-      ? {
-          ...col.rails,
-          x,
-          y: topY + items.length * (nodeH + nodeGap) + 6,
-          w: colW,
-          h: 58,
-        }
+      ? { ...col.rails, x, y: topY + items.length * (nodeH + nodeGap) + 6, w: colW, h: 58 }
       : null;
     return { heading: col.heading || '', x, items, rails };
   });
 
-  const parts = [];
-  parts.push(`<svg class="cmap" viewBox="0 0 ${svgW} ${bodyH}" role="img" aria-label="${escapeHtml(flow.title || 'Concept map')}">`);
-  parts.push(
+  const parts = [
+    `<svg class="cmap" viewBox="0 0 ${svgW} ${bodyH}" role="img" aria-label="${escapeHtml(flow.title || 'Concept map')}">`,
     `<defs>
       <marker id="cf-ah" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#5a574e"/></marker>
       <marker id="cf-ahg" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#D9C49B"/></marker>
       <marker id="cf-ahf" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#8FB8A3"/></marker>
     </defs>`,
-  );
+  ];
 
   for (const col of colPositions) {
     parts.push(`<text class="col" x="${col.x}" y="${headerY}">${escapeHtml(String(col.heading).toUpperCase())}</text>`);
   }
 
-  // Edges between adjacent columns
   for (let ci = 0; ci < colPositions.length - 1; ci += 1) {
     const left = colPositions[ci].items;
     const right = colPositions[ci + 1].items;
@@ -1217,7 +625,6 @@ function renderConceptFlowSvg(flow) {
     }
   }
 
-  // Feedback loop from last column back to first column
   if (flow.feedback && colPositions.length >= 2) {
     const first = colPositions[0];
     const last = colPositions[colPositions.length - 1];
@@ -1230,7 +637,6 @@ function renderConceptFlowSvg(flow) {
     parts.push(`<text class="fbt" x="${Math.round((xStart + xEnd) / 2)}" y="${bodyH - 14}" text-anchor="middle">${escapeHtml(flow.feedback)}</text>`);
   }
 
-  // Nodes + optional safety rails box
   for (const col of colPositions) {
     for (const item of col.items) {
       const tierCls = item.tier ? ` ${escapeHtml(item.tier)}` : '';
@@ -1254,31 +660,6 @@ function renderConceptFlowSvg(flow) {
 
   parts.push('</svg>');
   return parts.join('');
-}
-
-function inferFirstRun(screens, edges) {
-  const byId = new Map(screens.map((s) => [s.id, s]));
-  const entry = screens.find((s) => /entry point/i.test(s.summary || '')) || screens[0];
-  if (!entry) return [];
-  const chain = [entry];
-  const seen = new Set([entry.id]);
-  let cursor = entry.id;
-  while (chain.length < 7) {
-    const nextEdge = edges.find((e) => e.type === 'depends-on' && e.from === cursor && byId.has(e.to) && !seen.has(e.to));
-    if (!nextEdge) break;
-    const nextNode = byId.get(nextEdge.to);
-    chain.push(nextNode);
-    seen.add(nextNode.id);
-    cursor = nextNode.id;
-  }
-  return chain.length >= 2
-    ? chain.map((s) => ({
-        title: s.title || s.screen,
-        caption: s.screen || '',
-        shot: (s.screenshots || [])[0] || '',
-        nodeId: s.id,
-      }))
-    : [];
 }
 
 function renderBookPhoneCard(item, hrefs) {
@@ -1390,38 +771,8 @@ function renderCadenceHtml(cadence) {
   </section>`;
 }
 
-const IMAGE_MIME_MAP = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-};
-
-function resolveShotSrc(shot, rootDir = '') {
-  if (rootDir) {
-    const clean = String(shot || '').replace(/\\/g, '/').trim();
-    const ext = path.extname(clean).toLowerCase();
-    const mime = IMAGE_MIME_MAP[ext];
-    if (mime) {
-      const candidate = resolveContainedFile(rootDir, clean);
-      if (candidate) {
-        try {
-          const stat = fs.statSync(candidate);
-          if (stat.size <= 2 * 1024 * 1024) {
-            return `data:${mime};base64,${fs.readFileSync(candidate).toString('base64')}`;
-          }
-        } catch {
-          // fall back to relative href
-        }
-      }
-    }
-  }
-  return shotHref(shot);
-}
-
 export function renderProductMapHtml(map, options = {}) {
-  const { positions, width, height, columnMeta, colHeaderY } = layoutNodes(map.nodes);
+  const { positions, width, height, columnMeta, colHeaderY } = layoutNodes(map.nodes || []);
   const rootDir = options?.rootDir ? path.resolve(options.rootDir) : '';
   const hrefs = {};
   for (const shot of collectShots(map)) {
@@ -1433,7 +784,7 @@ export function renderProductMapHtml(map, options = {}) {
     `<text class="col-hdr" x="${col.x + 2}" y="${colHeaderY}">${escapeHtml(col.type.toUpperCase())}S · ${col.count}</text>`
   )).join('');
 
-  const edgeMarkup = map.edges.map((edge) => {
+  const edgeMarkup = (map.edges || []).map((edge) => {
     const from = positions.get(edge.from);
     const to = positions.get(edge.to);
     if (!from || !to) return '';
@@ -1443,8 +794,7 @@ export function renderProductMapHtml(map, options = {}) {
       const x = from.x + NODE_W;
       const y1 = from.y + NODE_H / 2;
       const y2 = to.y + NODE_H / 2;
-      const bend = 26;
-      d = `M${x} ${y1} C ${x + bend} ${y1}, ${x + bend} ${y2}, ${x} ${y2}`;
+      d = `M${x} ${y1} C ${x + 26} ${y1}, ${x + 26} ${y2}, ${x} ${y2}`;
     } else {
       const goingRight = to.x > from.x;
       const x1 = goingRight ? from.x + NODE_W : from.x;
@@ -1457,7 +807,7 @@ export function renderProductMapHtml(map, options = {}) {
     return `<path class="edge edge-${escapeHtml(edge.type)}" d="${d}" data-from="${escapeHtml(edge.from)}" data-to="${escapeHtml(edge.to)}" marker-end="url(#ah-${escapeHtml(edge.type)})"></path>`;
   }).join('');
 
-  const nodeMarkup = map.nodes.map((node) => {
+  const nodeMarkup = (map.nodes || []).map((node) => {
     const pos = positions.get(node.id);
     if (!pos) return '';
     const label = node.type === 'screen' ? `${node.screen} ${node.title}` : node.title;
@@ -1465,21 +815,18 @@ export function renderProductMapHtml(map, options = {}) {
     return `<button type="button" class="node${isCore ? ' is-core' : ''}" data-type="${escapeHtml(node.type)}" data-node-id="${escapeHtml(node.id)}" style="left:${pos.x}px;top:${pos.y}px"><span class="node-type" aria-hidden="true">${escapeHtml(node.decisionId || node.type)}</span><span class="node-title">${escapeHtml(label)}</span></button>`;
   }).join('');
 
-  const productNode = map.nodes.find((n) => n.id === 'feature:product');
-  const productName = map.product || map.productName || productNode?.title || 'Product';
+  const productName = map.product || 'Product';
   const headlineHtml = book?.headline
     ? escapeHtml(book.headline).replace(/\n/g, '<br>')
     : escapeHtml(productName);
   const lede = book?.lede
-    || productNode?.summary
-    || `${productName} overview: screens, user loops, core features, mechanics, and recorded product decisions.`;
+    || 'No .ptal/product-book.json authored yet. Run /ptal-mind-map in your coding agent to compile the Product Book.';
 
-  const features = map.nodes.filter((n) => n.type === 'feature' && n.id !== 'feature:product');
-  const screens = map.nodes.filter((n) => n.type === 'screen');
-  const loops = map.nodes.filter((n) => n.type === 'loop');
+  const features = (map.nodes || []).filter((n) => n.type === 'feature' && n.id !== 'feature:product');
+  const screens = (map.nodes || []).filter((n) => n.type === 'screen');
   const bookLoops = Array.isArray(book?.loops) && book.loops.length ? book.loops : null;
-  const mechanics = map.nodes.filter((n) => n.type === 'mechanic');
-  const decisions = map.nodes.filter((n) => n.type === 'decision');
+  const mechanics = (map.nodes || []).filter((n) => n.type === 'mechanic');
+  const decisions = (map.nodes || []).filter((n) => n.type === 'decision');
   const questions = Array.isArray(map.questions) ? map.questions : [];
   const hasCadence = Array.isArray(book?.cadence) && book.cadence.length > 0;
   const conceptFlowSvg = book?.conceptFlow ? renderConceptFlowSvg(book.conceptFlow) : '';
@@ -1488,15 +835,13 @@ export function renderProductMapHtml(map, options = {}) {
     ? book.stats.map((s) => `<div><b>${escapeHtml(String(s.value ?? ''))}</b><span>${escapeHtml(s.label || '')}</span></div>`).join('')
     : [
         `<div><b>${features.length}</b><span>features</span></div>`,
-        `<div><b>${screens.length}</b><span>screens</span></div>`,
-        `<div><b>${bookLoops ? bookLoops.length : loops.length}</b><span>user loops</span></div>`,
+        `<div><b>${screens.length}</b><span>surfaces</span></div>`,
+        `<div><b>${bookLoops ? bookLoops.length : 0}</b><span>user loops</span></div>`,
         `<div><b>${mechanics.length}</b><span>mechanics &amp; rules</span></div>`,
         `<div><b>${decisions.length}</b><span>recorded decisions</span></div>`,
       ].join('');
 
-  const firstRunItems = Array.isArray(book?.firstRun) && book.firstRun.length
-    ? book.firstRun
-    : inferFirstRun(screens, map.edges);
+  const firstRunItems = Array.isArray(book?.firstRun) ? book.firstRun : [];
   const firstRunHtml = firstRunItems.length
     ? `<div class="panel" style="margin-bottom:16px">
         <div class="tab-head" style="margin-bottom:12px"><h3>${escapeHtml(book?.firstRunTitle || 'First run')}</h3><small>${escapeHtml(book?.firstRunSubtitle || 'entry flow from first interaction')}</small></div>
@@ -1504,34 +849,14 @@ export function renderProductMapHtml(map, options = {}) {
       </div>`
     : '';
 
-  let screenTabsHtml = '';
-  if (Array.isArray(book?.surfaces) && book.surfaces.length) {
-    screenTabsHtml = book.surfaces
-      .map((grp) => {
-        const items = Array.isArray(grp.items) ? grp.items : [];
-        return `<div class="tab"><div class="tab-head"><h3>${escapeHtml(grp.group || 'Area')}</h3><small>${escapeHtml(grp.subtitle || `${items.length} surface${items.length === 1 ? '' : 's'}`)}</small></div><div class="grid">${items.map((it) => renderBookPhoneCard(it, hrefs)).join('')}</div></div>`;
-      })
-      .join('');
-  } else {
-    const screenGroups = new Map();
-    for (const scr of screens) {
-      const key = routeGroupKey(scr.screen);
-      if (!screenGroups.has(key)) screenGroups.set(key, []);
-      screenGroups.get(key).push(scr);
-    }
-    screenTabsHtml = [...screenGroups.entries()].map(([group, list]) => {
-      const cards = list.map((scr) => {
-        const firstShot = (scr.screenshots || []).find((s) => hrefs[s]);
-        const media = firstShot
-          ? `<img src="${escapeHtml(hrefs[firstShot])}" alt="${escapeHtml(scr.title || scr.screen)}" loading="lazy">`
-          : `<div class="phone-wire"><span>${escapeHtml(scr.screen || '/')}</span><small>${escapeHtml(scr.title || '')}</small></div>`;
-        const badges = [];
-        if (scr.findings?.length) badges.push(`<span class="pill gap">${scr.findings.length} finding${scr.findings.length === 1 ? '' : 's'}</span>`);
-        return `<div class="phone" data-jump-node="${escapeHtml(scr.id)}">${media}${badges.join('')}<div class="cap"><b>${escapeHtml(scr.title || scr.screen)}</b><span>${escapeHtml(scr.screen || '')}</span></div></div>`;
-      }).join('');
-      return `<div class="tab"><div class="tab-head"><h3>${escapeHtml(group)}</h3><small>${list.length} screen${list.length === 1 ? '' : 's'}</small></div><div class="grid">${cards}</div></div>`;
-    }).join('');
-  }
+  const screenTabsHtml = Array.isArray(book?.surfaces) && book.surfaces.length
+    ? book.surfaces
+        .map((grp) => {
+          const items = Array.isArray(grp.items) ? grp.items : [];
+          return `<div class="tab"><div class="tab-head"><h3>${escapeHtml(grp.group || 'Area')}</h3><small>${escapeHtml(grp.subtitle || `${items.length} surface${items.length === 1 ? '' : 's'}`)}</small></div><div class="grid">${items.map((it) => renderBookPhoneCard(it, hrefs)).join('')}</div></div>`;
+        })
+        .join('')
+    : '';
 
   const cadenceHtml = renderCadenceHtml(book?.cadence);
   const bookMechanicsHtml = renderBookMechanicsHtml(book?.mechanics);
@@ -1608,7 +933,6 @@ export function renderProductMapHtml(map, options = {}) {
   .scroll-x { overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .legend { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 0.8rem; color: var(--muted); align-items: center; }
 
-  /* Editorial 4-column concept flow SVG */
   .cmap { min-width: 860px; display: block; width: 100%; height: auto; }
   .cmap .cf-node rect { fill: var(--raised2); stroke: var(--line); }
   .cmap .cf-node.prem rect, .cmap .cf-node.paid rect, .cmap .cf-node.pro rect { stroke: var(--gold); fill: #1d1a14; }
@@ -1622,13 +946,11 @@ export function renderProductMapHtml(map, options = {}) {
   .cmap .fb { fill: none; stroke: var(--free); stroke-width: 1.4; stroke-dasharray: 5 5; }
   .cmap .fbt { fill: var(--free); font-size: 11px; font-family: var(--body); }
 
-  /* First-run horizontal flow strip */
   .flow { display: flex; align-items: flex-start; gap: 0; padding: 4px 2px 10px; min-width: max-content; }
   .flow .phone { width: 146px; flex: 0 0 auto; }
   .arrow { align-self: center; color: var(--faint); font-size: 1.15rem; padding: 0 8px; margin-top: -36px; }
   .cmd-wire { aspect-ratio: 390 / 320; text-align: left; align-items: flex-start; justify-content: flex-start; }
 
-  /* Cadence timeline */
   .cadence { display: grid; min-width: 760px; position: relative; }
   .cadence::before { content: ""; position: absolute; left: 0; right: 0; top: 34px; height: 2px; background: linear-gradient(90deg, var(--gold), var(--free)); opacity: 0.5; }
   .cad { display: grid; gap: 8px; align-content: start; padding-right: 12px; }
@@ -1639,7 +961,6 @@ export function renderProductMapHtml(map, options = {}) {
   .chip.free { border-color: rgba(143, 184, 163, 0.45); }
   .chip.gap { border: 1px dashed var(--gap); color: var(--gap); }
 
-  /* Mechanics pipeline & guard tiles */
   td.c, th.c { text-align: center; width: 92px; }
   .yes { color: var(--free); }
   .yesp { color: var(--gold); }
@@ -1657,7 +978,6 @@ export function renderProductMapHtml(map, options = {}) {
   .loop .lbl.gap text { fill: var(--gap); }
   .loop .note em { color: var(--gap); font-style: normal; font-weight: 600; }
 
-  /* Concept map */
   #toolbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; margin-bottom: 14px; }
   #toolbar button {
     font: 500 12.5px/1 var(--body); color: var(--ink);
@@ -1727,7 +1047,6 @@ export function renderProductMapHtml(map, options = {}) {
   #detail ul:empty::after { content: "None"; color: var(--faint); font-style: italic; }
   #detail img { display: block; max-width: 100%; margin-top: 6px; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
 
-  /* Screen map */
   .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
   .tab { background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 14px; align-content: start; }
   .tab-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
@@ -1747,7 +1066,6 @@ export function renderProductMapHtml(map, options = {}) {
   .phone .cap span { color: var(--muted); font-family: var(--mono); font-size: 0.7rem; word-break: break-all; }
   .phone .pill { justify-self: start; }
 
-  /* Loops */
   .loops { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; }
   .loop { background: var(--raised); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 8px; }
   .loop-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -1759,7 +1077,6 @@ export function renderProductMapHtml(map, options = {}) {
   .loop .ctr.big { fill: var(--ink); font: 400 14.5px var(--display); letter-spacing: 0; }
   .loop .note { font-size: 0.82rem; color: var(--muted); }
 
-  /* Mechanics & decisions */
   .mech { display: grid; grid-template-columns: 1.25fr 0.75fr; gap: 14px; }
   .stack { display: grid; gap: 14px; align-content: start; }
   table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
@@ -1801,9 +1118,7 @@ export function renderProductMapHtml(map, options = {}) {
     <span class="eyebrow">Product book · PTAL mind map</span>
     <h1>${headlineHtml}</h1>
     <p class="lede">${escapeHtml(lede)}</p>
-    <div class="stats">
-      ${heroStats}
-    </div>
+    <div class="stats">${heroStats}</div>
   </header>
 
   <section id="concept">
@@ -1812,10 +1127,10 @@ export function renderProductMapHtml(map, options = {}) {
       <h2>${escapeHtml(book?.conceptFlow?.title || 'How everything connects')}</h2>
       ${conceptFlowSvg
         ? '<div class="legend"><span class="pill free">Free</span><span class="pill prem">Paid / Core</span><span style="color:var(--free)">- - - feedback loop</span></div>'
-        : '<p class="muted">Zoom, drag to pan, filter by node type, and click any node to inspect its decisions, findings, and screenshots.</p>'}
+        : '<p class="muted">Zoom, drag to pan, filter by node type, and click any node to inspect linked decisions and screenshots.</p>'}
     </div>
     ${conceptFlowSvg ? `<div class="panel scroll-x" style="margin-bottom:18px">${conceptFlowSvg}</div>` : ''}
-    ${conceptFlowSvg ? '<p class="muted" style="font-size:0.84rem;margin-bottom:10px">Interactive node &amp; decision graph — zoom, filter, or click any node to inspect linked decisions, findings, and screenshots.</p>' : ''}
+    ${conceptFlowSvg ? '<p class="muted" style="font-size:0.84rem;margin-bottom:10px">Interactive node &amp; decision graph — zoom, filter, or click any node to inspect linked decisions and screenshots.</p>' : ''}
     <div id="toolbar">
       <button type="button" id="zoom-out">Zoom out</button>
       <button type="button" id="zoom-reset">Reset</button>
@@ -1845,7 +1160,7 @@ export function renderProductMapHtml(map, options = {}) {
           ${nodeMarkup}
         </div>
       </div>
-      <aside id="detail"><p id="detail-empty">Select a node to see its decisions, findings, and screenshots.</p></aside>
+      <aside id="detail"><p id="detail-empty">Select a node to see its decisions and screenshots.</p></aside>
     </div>
   </section>
 
@@ -1856,7 +1171,7 @@ export function renderProductMapHtml(map, options = {}) {
       <p class="muted">Click a screenshot to enlarge, or click a caption to inspect its node in the concept map.</p>
     </div>
     ${firstRunHtml}
-    ${screenTabsHtml ? `<div class="tabs">${screenTabsHtml}</div>` : '<div class="panel"><p class="muted">No screens captured yet. Run <code>ptal capture</code> to populate screenshots and routes.</p></div>'}
+    ${screenTabsHtml ? `<div class="tabs">${screenTabsHtml}</div>` : '<div class="panel"><p class="muted">No surfaces authored yet. Run <code>/ptal-mind-map</code> to populate <code>.ptal/product-book.json</code>.</p></div>'}
   </section>
 
   <section id="loops">
@@ -1865,7 +1180,7 @@ export function renderProductMapHtml(map, options = {}) {
       <h2>${escapeHtml(book?.loopsTitle || 'Core, retention, and multi-user loops')}</h2>
       <div class="legend"><span class="pill free">Free / Retention</span><span class="pill prem">Paid / Core</span><span class="pill gap">Gap today</span></div>
     </div>
-    ${(bookLoops || loops.length) ? '<div class="loops" id="loopGrid"></div>' : '<div class="panel"><p class="muted">No loops inferred yet.</p></div>'}
+    ${bookLoops ? '<div class="loops" id="loopGrid"></div>' : '<div class="panel"><p class="muted">No loops authored yet in <code>.ptal/product-book.json</code>.</p></div>'}
   </section>
   ${cadenceHtml}
   <section id="mechanics">
@@ -1914,270 +1229,230 @@ ${CLIENT_JS}
 
 const CLIENT_JS = `
 "use strict";
-var map = JSON.parse(document.getElementById("product-map-data").textContent);
-var byId = {};
-for (var i = 0; i < map.nodes.length; i += 1) byId[map.nodes[i].id] = map.nodes[i];
-var stage = document.getElementById("stage");
-var viewport = document.getElementById("viewport");
-var detail = document.getElementById("detail");
-var scale = 1;
-var panX = 0;
-var panY = 0;
-var drag = null;
+(function () {
+  var map = JSON.parse(document.getElementById("product-map-data").textContent);
+  var byId = {};
+  for (var i = 0; i < map.nodes.length; i += 1) byId[map.nodes[i].id] = map.nodes[i];
+  var stage = document.getElementById("stage");
+  var viewport = document.getElementById("viewport");
+  var detail = document.getElementById("detail");
+  var scale = 1;
+  var panX = 0;
+  var panY = 0;
+  var drag = null;
 
-function applyTransform() {
-  stage.dataset.scale = String(scale);
-  stage.dataset.x = String(panX);
-  stage.dataset.y = String(panY);
-  stage.style.transform = "translate(" + panX + "px," + panY + "px) scale(" + scale + ")";
-}
+  function applyTransform() {
+    stage.dataset.scale = String(scale);
+    stage.dataset.x = String(panX);
+    stage.dataset.y = String(panY);
+    stage.style.transform = "translate(" + panX + "px," + panY + "px) scale(" + scale + ")";
+  }
 
-function zoomBy(delta) {
-  scale = Math.round((scale + delta) * 100) / 100;
-  if (scale < 0.4) scale = 0.4;
-  if (scale > 2.4) scale = 2.4;
-  applyTransform();
-}
+  function zoomBy(delta) {
+    scale = Math.round((scale + delta) * 100) / 100;
+    if (scale < 0.4) scale = 0.4;
+    if (scale > 2.4) scale = 2.4;
+    applyTransform();
+  }
 
-document.getElementById("zoom-in").addEventListener("click", function () { zoomBy(0.2); });
-document.getElementById("zoom-out").addEventListener("click", function () { zoomBy(-0.2); });
-document.getElementById("zoom-reset").addEventListener("click", function () {
-  scale = 1;
-  panX = 0;
-  panY = 0;
-  applyTransform();
-});
-viewport.addEventListener("wheel", function (event) {
-  event.preventDefault();
-  zoomBy(event.deltaY < 0 ? 0.2 : -0.2);
-}, { passive: false });
-viewport.addEventListener("pointerdown", function (event) {
-  if (event.target.closest && event.target.closest(".node")) return;
-  drag = { x: event.clientX, y: event.clientY, panX: panX, panY: panY };
-});
-viewport.addEventListener("pointermove", function (event) {
-  if (!drag) return;
-  panX = drag.panX + event.clientX - drag.x;
-  panY = drag.panY + event.clientY - drag.y;
-  applyTransform();
-});
-viewport.addEventListener("pointerup", function () { drag = null; });
-viewport.addEventListener("pointercancel", function () { drag = null; });
-
-function nodeEl(id) {
-  var nodes = document.querySelectorAll(".node");
-  for (var n = 0; n < nodes.length; n += 1) {
-    if (nodes[n].getAttribute("data-node-id") === id) return nodes[n];
-  }
-  return null;
-}
-
-function applyFilter() {
-  var on = {};
-  var inputs = document.querySelectorAll("[data-filter]");
-  for (var i = 0; i < inputs.length; i += 1) on[inputs[i].getAttribute("data-filter")] = inputs[i].checked;
-  var nodes = document.querySelectorAll(".node");
-  for (var n = 0; n < nodes.length; n += 1) {
-    nodes[n].hidden = on[nodes[n].getAttribute("data-type")] === false;
-  }
-  var edges = document.querySelectorAll(".edge");
-  for (var e = 0; e < edges.length; e += 1) {
-    var from = nodeEl(edges[e].getAttribute("data-from"));
-    var to = nodeEl(edges[e].getAttribute("data-to"));
-    var hide = !from || !to || from.hidden || to.hidden;
-    if (hide) edges[e].setAttribute("hidden", "");
-    else edges[e].removeAttribute("hidden");
-  }
-}
-
-function el(tag, text) {
-  var node = document.createElement(tag);
-  if (text) node.textContent = text;
-  return node;
-}
-
-function show(id) {
-  var node = byId[id];
-  if (!node) return;
-  var allBtns = document.querySelectorAll(".node");
-  for (var x = 0; x < allBtns.length; x += 1) {
-    allBtns[x].classList.toggle("is-selected", allBtns[x].getAttribute("data-node-id") === id);
-  }
-  detail.textContent = "";
-  var title = el("h2", node.title);
-  title.id = "detail-title";
-  detail.appendChild(title);
-  if (node.decisionId) {
-    var ident = el("p", node.decisionId + " " + (node.verdict || ""));
-    ident.id = "detail-decision";
-    detail.appendChild(ident);
-  }
-  if (node.summary) {
-    var summary = el("p", node.summary);
-    summary.id = "detail-summary";
-    detail.appendChild(summary);
-  }
-  var decisionIds = {};
-  if (node.type === "decision") decisionIds[node.id] = true;
-  for (var i = 0; i < map.edges.length; i += 1) {
-    var edge = map.edges[i];
-    if (edge.type !== "decided-by" && edge.type !== "affects") continue;
-    var other = edge.from === node.id ? edge.to : edge.to === node.id ? edge.from : "";
-    if (other && byId[other] && byId[other].type === "decision") decisionIds[other] = true;
-  }
-  var decisions = el("ul");
-  decisions.id = "detail-decisions";
-  for (var key in decisionIds) {
-    var dec = byId[key];
-    if (!dec) continue;
-    var item = el("li", [dec.decisionId, dec.verdict, dec.title].filter(Boolean).join(" "));
-    item.setAttribute("data-decision", dec.decisionId || "");
-    decisions.appendChild(item);
-  }
-  detail.appendChild(el("h3", "Decisions"));
-  detail.appendChild(decisions);
-  var findings = node.findings || [];
-  var findingList = el("ul");
-  findingList.id = "detail-findings";
-  var shots = (node.screenshots || []).slice();
-  for (var f = 0; f < findings.length; f += 1) {
-    var finding = findings[f];
-    var row = el("li", [finding.id, finding.status, finding.claim].filter(Boolean).join(" "));
-    row.setAttribute("data-finding", finding.id || "");
-    findingList.appendChild(row);
-    var extra = finding.screenshots || [];
-    for (var s = 0; s < extra.length; s += 1) {
-      if (shots.indexOf(extra[s]) === -1) shots.push(extra[s]);
-    }
-  }
-  detail.appendChild(el("h3", "Findings"));
-  detail.appendChild(findingList);
-  var shotList = el("ul");
-  shotList.id = "detail-shots";
-  for (var p = 0; p < shots.length; p += 1) {
-    var shot = shots[p];
-    var shotItem = el("li", shot);
-    shotItem.setAttribute("data-shot", shot);
-    var src = map.hrefs && map.hrefs[shot];
-    if (src) {
-      var img = document.createElement("img");
-      img.alt = shot;
-      img.src = src;
-      shotItem.appendChild(img);
-    }
-    shotList.appendChild(shotItem);
-  }
-  detail.appendChild(el("h3", "Screenshots"));
-  detail.appendChild(shotList);
-}
-
-var buttons = document.querySelectorAll(".node");
-for (var b = 0; b < buttons.length; b += 1) {
-  buttons[b].addEventListener("click", function (event) {
-    show(event.currentTarget.getAttribute("data-node-id"));
+  document.getElementById("zoom-in").addEventListener("click", function () { zoomBy(0.2); });
+  document.getElementById("zoom-out").addEventListener("click", function () { zoomBy(-0.2); });
+  document.getElementById("zoom-reset").addEventListener("click", function () {
+    scale = 1;
+    panX = 0;
+    panY = 0;
+    applyTransform();
   });
-}
-var filters = document.querySelectorAll("[data-filter]");
-for (var c = 0; c < filters.length; c += 1) filters[c].addEventListener("change", applyFilter);
+  viewport.addEventListener("wheel", function (event) {
+    event.preventDefault();
+    zoomBy(event.deltaY < 0 ? 0.2 : -0.2);
+  }, { passive: false });
+  viewport.addEventListener("pointerdown", function (event) {
+    if (event.target.closest && event.target.closest(".node")) return;
+    drag = { x: event.clientX, y: event.clientY, panX: panX, panY: panY };
+  });
+  viewport.addEventListener("pointermove", function (event) {
+    if (!drag) return;
+    panX = drag.panX + event.clientX - drag.x;
+    panY = drag.panY + event.clientY - drag.y;
+    applyTransform();
+  });
+  viewport.addEventListener("pointerup", function () { drag = null; });
+  viewport.addEventListener("pointercancel", function () { drag = null; });
 
-// Render circular SVG ring diagrams for loop nodes (safe DOM creation, no innerHTML)
-var loopGrid = document.getElementById("loopGrid");
-if (loopGrid) {
-  var NS = "http://www.w3.org/2000/svg";
-  function svgEl(tag, attrs, parent) {
-    var n = document.createElementNS(NS, tag);
-    for (var k in attrs) n.setAttribute(k, String(attrs[k]));
-    if (parent) parent.appendChild(n);
-    return n;
+  function nodeEl(id) {
+    var nodes = document.querySelectorAll(".node");
+    for (var n = 0; n < nodes.length; n += 1) {
+      if (nodes[n].getAttribute("data-node-id") === id) return nodes[n];
+    }
+    return null;
   }
-  function loopSteps(loop) {
-    var steps = [];
-    for (var e = 0; e < map.edges.length; e += 1) {
-      var edge = map.edges[e];
-      if (edge.from === loop.id && byId[edge.to] && byId[edge.to].type !== "decision") {
-        steps.push(byId[edge.to].screen || byId[edge.to].title);
-      } else if (edge.to === loop.id && byId[edge.from] && byId[edge.from].type !== "decision") {
-        steps.push(byId[edge.from].screen || byId[edge.from].title);
-      }
+
+  function applyFilter() {
+    var on = {};
+    var inputs = document.querySelectorAll("[data-filter]");
+    for (var i = 0; i < inputs.length; i += 1) on[inputs[i].getAttribute("data-filter")] = inputs[i].checked;
+    var nodes = document.querySelectorAll(".node");
+    for (var n = 0; n < nodes.length; n += 1) {
+      nodes[n].hidden = on[nodes[n].getAttribute("data-type")] === false;
     }
-    if (steps.length < 3 && loop.summary) {
-      var parts = loop.summary.split(/\\s*(?:->|→|;|,|\\.)\\s*/).map(function (s) { return s.trim(); }).filter(Boolean);
-      for (var p = 0; p < parts.length; p += 1) {
-        if (steps.indexOf(parts[p]) === -1) steps.push(parts[p]);
-      }
+    var edges = document.querySelectorAll(".edge");
+    for (var e = 0; e < edges.length; e += 1) {
+      var from = nodeEl(edges[e].getAttribute("data-from"));
+      var to = nodeEl(edges[e].getAttribute("data-to"));
+      var hide = !from || !to || from.hidden || to.hidden;
+      if (hide) edges[e].setAttribute("hidden", "");
+      else edges[e].removeAttribute("hidden");
     }
-    var unique = [];
-    for (var u = 0; u < steps.length; u += 1) {
-      var label = String(steps[u] || "").slice(0, 22);
-      if (label && unique.indexOf(label) === -1) unique.push(label);
-    }
-    return unique.slice(0, 6);
   }
-  function renderRing(loop, steps, idx) {
-    var W = 320, H = 266, cx = W / 2, cy = H / 2, r = 90;
-    var tier = String(loop.tier || loop.plan || loop.loopKind || "core").toLowerCase();
-    var color = (tier === "free" || tier === "retention") ? "#8fb8a3" : tier === "multi-user" ? "#93b4d4" : "#d9c49b";
-    var title = loop.name || loop.title || "Loop";
-    var when = loop.when || loop.loopKind || "core";
-    var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": title + " loop" });
-    var mid = "lm" + idx;
-    var defs = svgEl("defs", {}, svg);
-    var marker = svgEl("marker", { id: mid, viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 6, markerHeight: 6, orient: "auto" }, defs);
-    svgEl("path", { d: "M0 0 L8 4 L0 8 z", fill: color }, marker);
-    var list = steps.length ? steps : [title];
-    var n = list.length;
-    if (n >= 2) {
-      var ang = function (i) { return ((n === 4 ? -45 : -90) + (360 / n) * i) * Math.PI / 180; };
-      var pad = n > 4 ? 24 : 30;
-      for (var i = 0; i < n; i += 1) {
-        var a0 = ang(i) + pad * Math.PI / 180;
-        var a1 = ang(i + 1) - pad * Math.PI / 180;
-        var x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
-        var x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
-        svgEl("path", { class: "ring", stroke: color, d: "M" + x0 + " " + y0 + " A" + r + " " + r + " 0 0 1 " + x1 + " " + y1, "marker-end": "url(#" + mid + ")", opacity: 0.85 }, svg);
-      }
-      for (var j = 0; j < n; j += 1) {
-        var rawStep = list[j];
-        var stepObj = (rawStep && typeof rawStep === "object") ? rawStep : { t: String(rawStep || "") };
-        var lines = String(stepObj.t || stepObj.text || "").split("\\n");
-        var maxLen = 0;
-        for (var k = 0; k < lines.length; k += 1) if (lines[k].length > maxLen) maxLen = lines[k].length;
-        var lx = cx + r * Math.cos(ang(j)), ly = cy + r * Math.sin(ang(j));
-        var w = Math.min(Math.max(maxLen * 6.2 + 16, 48), 124);
-        var h = lines.length * 14 + 10;
-        var rx = Math.min(Math.max(lx - w / 2, 2), W - w - 2);
-        var ry = Math.min(Math.max(ly - h / 2, 2), H - h - 2);
-        var g = svgEl("g", { class: "lbl" + (stepObj.gap ? " gap" : "") }, svg);
-        svgEl("rect", { x: rx, y: ry, width: w, height: h, rx: 9 }, g);
-        for (var m = 0; m < lines.length; m += 1) {
-          svgEl("text", { x: rx + w / 2, y: ry + 16 + m * 14, "text-anchor": "middle" }, g).textContent = lines[m];
-        }
-      }
-    } else {
-      svgEl("circle", { class: "ring", stroke: color, cx: cx, cy: cy, r: r - 12, "stroke-dasharray": "6 5", opacity: 0.7 }, svg);
-    }
-    svgEl("text", { class: "ctr big", x: cx, y: cy - 2, "text-anchor": "middle" }, svg).textContent = String(title).slice(0, 18);
-    svgEl("text", { class: "ctr", x: cx, y: cy + 16, "text-anchor": "middle" }, svg).textContent = String(when).slice(0, 22);
-    return svg;
+
+  function el(tag, text) {
+    var node = document.createElement(tag);
+    if (text) node.textContent = text;
+    return node;
   }
-  function appendNote(card, text) {
-    if (!text) return;
-    var note = el("p");
-    note.className = "note";
-    var idx = String(text).indexOf("Gap:");
-    if (idx >= 0) {
-      note.appendChild(document.createTextNode(text.slice(0, idx)));
-      var em = el("em", "Gap:");
-      note.appendChild(em);
-      note.appendChild(document.createTextNode(text.slice(idx + 4)));
-    } else {
-      note.textContent = text;
+
+  function show(id) {
+    var node = byId[id];
+    if (!node) return;
+    var allBtns = document.querySelectorAll(".node");
+    for (var x = 0; x < allBtns.length; x += 1) {
+      allBtns[x].classList.toggle("is-selected", allBtns[x].getAttribute("data-node-id") === id);
     }
-    card.appendChild(note);
+    detail.textContent = "";
+    var title = el("h2", node.title);
+    title.id = "detail-title";
+    detail.appendChild(title);
+    if (node.decisionId) {
+      var ident = el("p", node.decisionId + " " + (node.verdict || ""));
+      ident.id = "detail-decision";
+      detail.appendChild(ident);
+    }
+    if (node.summary) {
+      var summary = el("p", node.summary);
+      summary.id = "detail-summary";
+      detail.appendChild(summary);
+    }
+    var decisionIds = {};
+    if (node.type === "decision") decisionIds[node.id] = true;
+    for (var i = 0; i < map.edges.length; i += 1) {
+      var edge = map.edges[i];
+      if (edge.type !== "decided-by" && edge.type !== "affects") continue;
+      var other = edge.from === node.id ? edge.to : edge.to === node.id ? edge.from : "";
+      if (other && byId[other] && byId[other].type === "decision") decisionIds[other] = true;
+    }
+    var decisions = el("ul");
+    decisions.id = "detail-decisions";
+    for (var key in decisionIds) {
+      var dec = byId[key];
+      if (!dec) continue;
+      var item = el("li", [dec.decisionId, dec.verdict, dec.title].filter(Boolean).join(" "));
+      item.setAttribute("data-decision", dec.decisionId || "");
+      decisions.appendChild(item);
+    }
+    detail.appendChild(el("h3", "Decisions"));
+    detail.appendChild(decisions);
+
+    var shots = (node.screenshots || []).slice();
+    var shotListEl = el("ul");
+    shotListEl.id = "detail-shots";
+    for (var p = 0; p < shots.length; p += 1) {
+      var shot = shots[p];
+      var shotItem = el("li", shot);
+      shotItem.setAttribute("data-shot", shot);
+      var src = map.hrefs && map.hrefs[shot];
+      if (src) {
+        var img = document.createElement("img");
+        img.alt = shot;
+        img.src = src;
+        shotItem.appendChild(img);
+      }
+      shotListEl.appendChild(shotItem);
+    }
+    detail.appendChild(el("h3", "Screenshots"));
+    detail.appendChild(shotListEl);
   }
-  var loopIdx = 0;
+
+  var buttons = document.querySelectorAll(".node");
+  for (var b = 0; b < buttons.length; b += 1) {
+    buttons[b].addEventListener("click", function (event) {
+      show(event.currentTarget.getAttribute("data-node-id"));
+    });
+  }
+  var filters = document.querySelectorAll("[data-filter]");
+  for (var c = 0; c < filters.length; c += 1) filters[c].addEventListener("change", applyFilter);
+
+  var loopGrid = document.getElementById("loopGrid");
   var bookLoops = map.book && Array.isArray(map.book.loops) && map.book.loops.length ? map.book.loops : null;
-  if (bookLoops) {
+  if (loopGrid && bookLoops) {
+    var NS = "http://www.w3.org/2000/svg";
+    function svgEl(tag, attrs, parent) {
+      var n = document.createElementNS(NS, tag);
+      for (var k in attrs) n.setAttribute(k, String(attrs[k]));
+      if (parent) parent.appendChild(n);
+      return n;
+    }
+    function renderRing(loop, steps, idx) {
+      var W = 320, H = 266, cx = W / 2, cy = H / 2, r = 90;
+      var tier = String(loop.tier || loop.plan || loop.loopKind || "core").toLowerCase();
+      var color = (tier === "free" || tier === "retention") ? "#8fb8a3" : tier === "multi-user" ? "#93b4d4" : "#d9c49b";
+      var title = loop.name || loop.title || "Loop";
+      var when = loop.when || loop.loopKind || "core";
+      var svg = svgEl("svg", { viewBox: "0 0 " + W + " " + H, role: "img", "aria-label": title + " loop" });
+      var mid = "lm" + idx;
+      var defs = svgEl("defs", {}, svg);
+      var marker = svgEl("marker", { id: mid, viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 6, markerHeight: 6, orient: "auto" }, defs);
+      svgEl("path", { d: "M0 0 L8 4 L0 8 z", fill: color }, marker);
+      var list = steps.length ? steps : [title];
+      var n = list.length;
+      if (n >= 2) {
+        var ang = function (i) { return ((n === 4 ? -45 : -90) + (360 / n) * i) * Math.PI / 180; };
+        var pad = n > 4 ? 24 : 30;
+        for (var i = 0; i < n; i += 1) {
+          var a0 = ang(i) + pad * Math.PI / 180;
+          var a1 = ang(i + 1) - pad * Math.PI / 180;
+          var x0 = cx + r * Math.cos(a0), y0 = cy + r * Math.sin(a0);
+          var x1 = cx + r * Math.cos(a1), y1 = cy + r * Math.sin(a1);
+          svgEl("path", { class: "ring", stroke: color, d: "M" + x0 + " " + y0 + " A" + r + " " + r + " 0 0 1 " + x1 + " " + y1, "marker-end": "url(#" + mid + ")", opacity: 0.85 }, svg);
+        }
+        for (var j = 0; j < n; j += 1) {
+          var rawStep = list[j];
+          var stepObj = (rawStep && typeof rawStep === "object") ? rawStep : { t: String(rawStep || "") };
+          var lines = String(stepObj.t || stepObj.text || "").split("\\n");
+          var maxLen = 0;
+          for (var k = 0; k < lines.length; k += 1) if (lines[k].length > maxLen) maxLen = lines[k].length;
+          var lx = cx + r * Math.cos(ang(j)), ly = cy + r * Math.sin(ang(j));
+          var w = Math.min(Math.max(maxLen * 6.2 + 16, 48), 124);
+          var h = lines.length * 14 + 10;
+          var rx = Math.min(Math.max(lx - w / 2, 2), W - w - 2);
+          var ry = Math.min(Math.max(ly - h / 2, 2), H - h - 2);
+          var g = svgEl("g", { class: "lbl" + (stepObj.gap ? " gap" : "") }, svg);
+          svgEl("rect", { x: rx, y: ry, width: w, height: h, rx: 9 }, g);
+          for (var m = 0; m < lines.length; m += 1) {
+            svgEl("text", { x: rx + w / 2, y: ry + 16 + m * 14, "text-anchor": "middle" }, g).textContent = lines[m];
+          }
+        }
+      } else {
+        svgEl("circle", { class: "ring", stroke: color, cx: cx, cy: cy, r: r - 12, "stroke-dasharray": "6 5", opacity: 0.7 }, svg);
+      }
+      svgEl("text", { class: "ctr big", x: cx, y: cy - 2, "text-anchor": "middle" }, svg).textContent = String(title).slice(0, 18);
+      svgEl("text", { class: "ctr", x: cx, y: cy + 16, "text-anchor": "middle" }, svg).textContent = String(when).slice(0, 22);
+      return svg;
+    }
+    function appendNote(card, text) {
+      if (!text) return;
+      var note = el("p");
+      note.className = "note";
+      var idx = String(text).indexOf("Gap:");
+      if (idx >= 0) {
+        note.appendChild(document.createTextNode(text.slice(0, idx)));
+        note.appendChild(el("em", "Gap:"));
+        note.appendChild(document.createTextNode(text.slice(idx + 4)));
+      } else {
+        note.textContent = text;
+      }
+      card.appendChild(note);
+    }
     for (var bl = 0; bl < bookLoops.length; bl += 1) {
       var item = bookLoops[bl];
       var bcard = el("div");
@@ -2190,56 +1465,38 @@ if (loopGrid) {
       bbadge.className = "pill " + (t === "free" ? "free" : t === "multi-user" ? "blue" : "prem");
       btop.appendChild(bbadge);
       bcard.appendChild(btop);
-      bcard.appendChild(renderRing(item, Array.isArray(item.steps) ? item.steps : [], loopIdx++));
+      bcard.appendChild(renderRing(item, Array.isArray(item.steps) ? item.steps : [], bl));
       appendNote(bcard, item.note || "");
       loopGrid.appendChild(bcard);
     }
-  } else {
-    for (var li = 0; li < map.nodes.length; li += 1) {
-      var ln = map.nodes[li];
-      if (ln.type !== "loop") continue;
-      var card = el("div");
-      card.className = "loop";
-      var top = el("div");
-      top.className = "loop-top";
-      top.appendChild(el("h3", ln.title));
-      var badge = el("span", ln.loopKind || "core");
-      badge.className = "pill " + (ln.loopKind === "retention" ? "free" : ln.loopKind === "multi-user" ? "blue" : "prem");
-      top.appendChild(badge);
-      card.appendChild(top);
-      card.appendChild(renderRing(ln, loopSteps(ln), loopIdx++));
-      appendNote(card, ln.summary || "");
-      loopGrid.appendChild(card);
-    }
   }
-}
 
-// Zoom lightbox & jump-to-node from Screen map
-var zoom = document.getElementById("zoom");
-document.addEventListener("click", function (event) {
-  var img = event.target.closest && event.target.closest(".phone img, #detail img");
-  if (img && zoom && typeof zoom.showModal === "function") {
-    var zimg = zoom.querySelector("img");
-    zimg.src = img.src;
-    zimg.alt = img.alt || "";
-    zoom.showModal();
-    return;
-  }
-  if (zoom && event.target === zoom && typeof zoom.close === "function") {
-    zoom.close();
-    return;
-  }
-  var jump = event.target.closest && event.target.closest("[data-jump-node] .cap, [data-jump-node] .phone-wire");
-  if (jump) {
-    var card = jump.closest("[data-jump-node]");
-    var nid = card && card.getAttribute("data-jump-node");
-    if (nid) {
-      show(nid);
-      var concept = document.getElementById("concept");
-      if (concept && concept.scrollIntoView) concept.scrollIntoView({ behavior: "smooth" });
+  var zoom = document.getElementById("zoom");
+  document.addEventListener("click", function (event) {
+    var img = event.target.closest && event.target.closest(".phone img, #detail img");
+    if (img && zoom && typeof zoom.showModal === "function") {
+      var zimg = zoom.querySelector("img");
+      zimg.src = img.src;
+      zimg.alt = img.alt || "";
+      zoom.showModal();
+      return;
     }
-  }
-});
+    if (zoom && event.target === zoom && typeof zoom.close === "function") {
+      zoom.close();
+      return;
+    }
+    var jump = event.target.closest && event.target.closest("[data-jump-node] .cap, [data-jump-node] .phone-wire");
+    if (jump) {
+      var card = jump.closest("[data-jump-node]");
+      var nid = card && card.getAttribute("data-jump-node");
+      if (nid) {
+        show(nid);
+        var concept = document.getElementById("concept");
+        if (concept && concept.scrollIntoView) concept.scrollIntoView({ behavior: "smooth" });
+      }
+    }
+  });
+})();
 `;
 
 function relToRoot(root, file) {
@@ -2247,35 +1504,6 @@ function relToRoot(root, file) {
   const rel = path.relative(root, file);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
   return rel.split(path.sep).join('/');
-}
-
-function newestExisting(files) {
-  const found = [];
-  const seen = new Set();
-  for (const file of files) {
-    if (!file || seen.has(file)) continue;
-    seen.add(file);
-    if (fs.existsSync(file) && fs.statSync(file).isFile()) found.push(file);
-  }
-  found.sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs || a.localeCompare(b));
-  return found[0] || '';
-}
-
-function preferExisting(files) {
-  for (const file of files) {
-    if (file && fs.existsSync(file) && fs.statSync(file).isFile()) return file;
-  }
-  return '';
-}
-
-function runCandidates(root, tail) {
-  const files = [];
-  files.push(path.join(root, DOCS_DIR, 'runs', 'current', tail));
-  const runs = path.join(root, DOCS_DIR, 'runs');
-  if (fs.existsSync(runs)) {
-    for (const name of fs.readdirSync(runs)) files.push(path.join(runs, name, tail));
-  }
-  return files;
 }
 
 function readJsonFile(file, warnings, label) {
@@ -2288,20 +1516,6 @@ function readJsonFile(file, warnings, label) {
   }
 }
 
-function readJsonlFile(file, warnings, label) {
-  if (!file || !fs.existsSync(file)) return [];
-  const out = [];
-  fs.readFileSync(file, 'utf8').split(/\n/).forEach((line, index) => {
-    if (!line.trim()) return;
-    try {
-      out.push(JSON.parse(line));
-    } catch (err) {
-      warnings.push(`${label}:${index + 1} is not JSON (${err.message})`);
-    }
-  });
-  return out;
-}
-
 function readQuestionFile(file, warnings) {
   if (!file || !fs.existsSync(file)) return null;
   const data = readJsonFile(file, warnings, 'product-questions.json');
@@ -2312,17 +1526,6 @@ function readQuestionFile(file, warnings) {
     return [];
   }
   return list.filter((item) => item && typeof item.question === 'string' && typeof item.answer === 'string');
-}
-
-function withRepoShots(nav, navFile, root) {
-  if (!nav || !navFile) return nav;
-  const dir = path.dirname(navFile);
-  const nodes = (nav.nodes || []).map((node) => {
-    if (!node?.shot || String(node.shot).includes('/')) return node;
-    const rel = relToRoot(root, path.join(dir, node.shot));
-    return rel ? { ...node, shot: rel } : node;
-  });
-  return { ...nav, nodes };
 }
 
 export function findProjectRoot(start) {
@@ -2346,25 +1549,6 @@ export function findProjectRoot(start) {
 export function loadProductSources(root, options = {}) {
   const dir = path.resolve(root);
   const warnings = [];
-  const runDir = options.runDir ? path.resolve(options.runDir) : '';
-  let navFile = '';
-  if (options.navGraph) {
-    const requested = path.resolve(options.navGraph);
-    if (fs.existsSync(requested)) navFile = requested;
-    else warnings.push(`nav graph not found: ${requested}`);
-  } else {
-    navFile = preferExisting([
-      runDir ? path.join(runDir, 'design-review-shots', 'nav-graph.json') : '',
-      ...runCandidates(dir, path.join('design-review-shots', 'nav-graph.json')),
-      path.join(dir, 'design-review-shots', 'nav-graph.json'),
-    ]) || newestExisting(runCandidates(dir, path.join('design-review-shots', 'nav-graph.json')));
-  }
-  const appModelFile = options.appModel
-    ? path.resolve(options.appModel)
-    : preferExisting([
-      docsPath(dir, 'app-model.md'),
-      runDir ? path.join(runDir, 'app-model.md') : '',
-    ]);
   const ledgerPath = options.ledgerFile ? path.resolve(options.ledgerFile) : decisionsFile(dir);
   let decisions = [];
   if (fs.existsSync(ledgerPath)) {
@@ -2376,44 +1560,17 @@ export function loadProductSources(root, options = {}) {
   } else if (options.ledgerFile) {
     warnings.push(`ledger not found: ${ledgerPath}`);
   }
-  const findingsFile = preferExisting([
-    navFile ? path.join(path.dirname(path.dirname(navFile)), 'findings.jsonl') : '',
-    runDir ? path.join(runDir, 'findings.jsonl') : '',
-    ...runCandidates(dir, 'findings.jsonl'),
-  ]);
-  const designFile = navFile ? path.join(path.dirname(navFile), 'design-findings.json') : '';
-  const journeysFile = docsPath(dir, 'journeys.md');
-  const byDesignFile = docsPath(dir, 'by-design.md');
-  const scenarioFile = preferExisting([
-    runDir ? path.join(runDir, 'scenarios.md') : '',
-    docsPath(dir, 'scenarios.md'),
-    ...runCandidates(dir, 'scenarios.md'),
-  ]);
+  const bookFile = options.bookFile ? path.resolve(options.bookFile) : docsPath(dir, PRODUCT_MAP_FILES.book);
   const questionFile = docsPath(dir, PRODUCT_MAP_FILES.questions);
-  const bookFile = docsPath(dir, PRODUCT_MAP_FILES.book);
-  const nav = withRepoShots(readJsonFile(navFile, warnings, 'nav graph'), navFile, dir);
   return {
     productName: path.basename(dir),
-    appModel: appModelFile && fs.existsSync(appModelFile) ? fs.readFileSync(appModelFile, 'utf8') : '',
-    navGraph: nav,
-    decisions,
-    journeys: fs.existsSync(journeysFile) ? fs.readFileSync(journeysFile, 'utf8') : '',
-    byDesign: fs.existsSync(byDesignFile) ? fs.readFileSync(byDesignFile, 'utf8') : '',
-    scenarios: scenarioFile ? fs.readFileSync(scenarioFile, 'utf8') : '',
-    findings: readJsonlFile(findingsFile, warnings, 'findings'),
-    designFindings: readJsonFile(designFile, warnings, 'design findings'),
-    questions: readQuestionFile(questionFile, warnings),
     book: readJsonFile(bookFile, warnings, 'product-book.json'),
+    decisions,
+    questions: readQuestionFile(questionFile, warnings),
     sources: {
-      appModel: relToRoot(dir, appModelFile),
-      navGraph: relToRoot(dir, navFile),
-      ledger: fs.existsSync(ledgerPath) ? relToRoot(dir, ledgerPath) : null,
-      journeys: fs.existsSync(journeysFile) ? relToRoot(dir, journeysFile) : null,
-      byDesign: fs.existsSync(byDesignFile) ? relToRoot(dir, byDesignFile) : null,
-      scenarios: relToRoot(dir, scenarioFile),
-      findings: relToRoot(dir, findingsFile),
-      questions: fs.existsSync(questionFile) ? relToRoot(dir, questionFile) : null,
       book: fs.existsSync(bookFile) ? relToRoot(dir, bookFile) : null,
+      ledger: fs.existsSync(ledgerPath) ? relToRoot(dir, ledgerPath) : null,
+      questions: fs.existsSync(questionFile) ? relToRoot(dir, questionFile) : null,
     },
     warnings,
   };
@@ -2445,12 +1602,6 @@ export function writeProductMap(root, options = {}) {
   return { map, jsonPath, markdownPath, htmlPath, summaryPath, changed };
 }
 
-export function refreshProductMapNear(startDir, options = {}) {
-  const root = findProjectRoot(startDir);
-  if (!root) return null;
-  return writeProductMap(root, options);
-}
-
 export function productSummaryText(root) {
   const file = docsPath(root, PRODUCT_MAP_FILES.summary);
   if (!fs.existsSync(file)) return '';
@@ -2458,7 +1609,7 @@ export function productSummaryText(root) {
 }
 
 function parseArgs(args) {
-  const valueFlags = new Set(['dir', 'run-dir', 'nav-graph', 'ledger', 'app-model', 'question']);
+  const valueFlags = new Set(['dir', 'ledger', 'book', 'run-dir']);
   const flags = {};
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -2496,10 +1647,8 @@ export async function cmdProductMap(args = []) {
     throw new Error(`unknown mind-map command "${sub}". Try: ptal mind-map --help`);
   }
   const written = writeProductMap(root, {
-    runDir: flags['run-dir'] || '',
-    navGraph: flags['nav-graph'] || '',
     ledgerFile: flags.ledger || '',
-    appModel: flags['app-model'] || '',
+    bookFile: flags.book || '',
   });
   if (sub === 'summary') {
     process.stdout.write(fs.readFileSync(written.summaryPath, 'utf8'));

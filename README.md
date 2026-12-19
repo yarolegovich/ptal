@@ -1,9 +1,12 @@
 # PTAL — Please Take Agentic Look
 
 PTAL (Please Take Agentic Look) is a skill-driven QA, design review, redesign,
-and product mind-map toolkit for real web apps, HTTP APIs, and CLIs. Skills
-teach your coding agent the workflow and role rubrics; isolated slots, seeded
-HTTP and process chaos, and an interactive HTML report server run underneath.
+and Product Book toolkit for web apps, HTTP APIs, and CLIs. Skills teach your
+coding agent how to test directly with standard tools (Playwright, `curl`/`fetch`,
+isolated shells) and fresh-context adversarial debate; PTAL ships only the
+reusable utilities an LLM would otherwise waste tokens reinventing: interactive
+HTML report templates, the local `ptal ui` hub, and an optional multi-origin
+HTTP fault & process chaos proxy.
 
 ## Quickstart
 
@@ -17,33 +20,32 @@ reload, and run:
 
 Workflows: `/ptal` (QA, default), `/ptal-design`, `/ptal-redesign`, and
 `/ptal-mind-map` (on-demand). Run `npx ptal ui` in your project directory to
-browse saved reports, the Product Book, the mind map, and `.ptal/` knowledge
-files; the remaining `ptal` commands are internal utilities invoked by skills.
+browse saved reports, the Product Book, the mind map, and `.ptal/` knowledge.
 
 **Agent install steps** (Node.js ≥ 22):
 
 ```bash
 npm i -D github:yarolegovich/ptal
 npx ptal skills install
-npx ptal init          # if ptal.config.mjs does not exist yet
-npx ptal doctor        # run `npx playwright install chromium` if missing
+npx ptal init          # optional: scaffold .ptal/ baseline files & ptal.config.mjs
 ```
 
 ## Overview
 
-- **`/ptal` (QA)** — model the app, plan multi-user journeys, drive isolated
-  slots, inject live faults, verify screenshots, and serve an interactive report.
-- **`/ptal-design`** — tactical screen and flow polish with live CSS/DOM
-  before/after pairs.
+- **`/ptal` (QA)** — inspect the repo, rotate behavioral personas, drive web
+  apps with Playwright, APIs with `fetch`/`curl`, or CLIs in isolated sandboxes,
+  inject live HTTP/process chaos when useful, debate findings with fresh
+  advocate/judge subagents, and render an interactive HTML report.
+- **`/ptal-design`** — tactical UX/DX polish with live Playwright CSS/DOM
+  before/after PNGs (or terminal/JSON diffs for CLI/API).
 - **`/ptal-redesign`** — radical flow and IA exploration with standalone
-  HTML/CSS mockups; every proposal is debated by the advocate and judge.
-- **`/ptal-mind-map`** — explicit, on-demand build/update of
-  `.ptal/product-map.{json,md,html}` and `product-summary.md` (never auto-run).
-- **Interactive HTML report, UI hub & rejection log** — each run writes a new
-  report under `/tmp/ptal-reports/` and serves it locally; run `npx ptal ui` in
-  your project dir for a single hub with the reports browser, Product Book, mind
-  map, and `.ptal/` knowledge base. Flip decisions (`fix`, `file issue`,
-  `reject`), click **Copy decisions**, and rejections append to `.ptal/rejections.md`.
+  HTML/CSS or spec mockups; every proposal is debated by the advocate and judge.
+- **`/ptal-mind-map`** — explicit, on-demand editorial Product Book & mind map
+  (`.ptal/product-book.json` → `.ptal/product-map.{json,md,html}` + `product-summary.md`).
+- **HTML templates, `ptal ui` hub & reconciled ledger** — `ptal report` renders
+  unique reports under `<tmpdir>/ptal-reports/`; `npx ptal ui` browses all
+  reports, Product Book, mind map, and `.ptal/` knowledge on localhost. Rejecting
+  an item records to both `.ptal/decisions.jsonl` and `.ptal/rejections.md`.
 
 ## Docs
 
@@ -51,15 +53,15 @@ Site: [https://yarolegovich.github.io/ptal/](https://yarolegovich.github.io/ptal
 
 | Doc | Contents |
 | :--- | :--- |
-| [Quickstart](https://yarolegovich.github.io/ptal/quickstart.html) / [install.md](docs/install.md) | Agent install, doctor, Vite and direct mode |
+| [Quickstart](https://yarolegovich.github.io/ptal/quickstart.html) / [install.md](docs/install.md) | Agent install, Vite and direct mode |
 | [QA flow](https://yarolegovich.github.io/ptal/qa.html) / [artifacts.md](docs/artifacts.md) | QA flow and run artifacts |
 | [Design](https://yarolegovich.github.io/ptal/design.html) | Tactical design review & radical redesign |
 | [Advocate](https://yarolegovich.github.io/ptal/advocate.html) | Pushback / solution advocate |
-| [Decisions](https://yarolegovich.github.io/ptal/decisions.html) / [review-rounds.md](docs/review-rounds.md) | Rejection log, mind map, adjudication |
-| [cli.md](docs/cli.md) / [non-visual.md](docs/non-visual.md) | `ptal ui` hub, internal utility CLI, API/CLI targets, chaos, rounds & rechecks |
+| [Decisions](https://yarolegovich.github.io/ptal/decisions.html) / [review-rounds.md](docs/review-rounds.md) | Decisions ledger, rejections, mind map, adjudication |
+| [cli.md](docs/cli.md) / [non-visual.md](docs/non-visual.md) | `ptal ui` hub, report templates, fault proxy & process chaos |
 | [vite-api.md](docs/vite-api.md) / [direct-mode.md](docs/direct-mode.md) | Vite + API and deployed targets |
-| [layout.md](docs/layout.md) / [budget.md](docs/budget.md) | Repository layout and run budgets |
-| [history](docs/history/SURVEY-AND-ARCHITECTURE.md) / [rename.md](docs/rename.md) | Original survey and rename note |
+| [layout.md](docs/layout.md) / [history](docs/history/SURVEY-AND-ARCHITECTURE.md) | Repository layout and original survey |
+| [rename.md](docs/rename.md) | Rename note (`autoqa` → `ptal`) |
 
 ## License
 
