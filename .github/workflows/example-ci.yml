@@ -5,9 +5,15 @@ on:
     branches: [main]
   pull_request:
 
+# A newer push to the same branch or PR replaces a run still in progress.
+concurrency:
+  group: example-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   example:
-    runs-on: ubuntu-latest
+    # vars.CI_RUNNER: JSON label list (e.g. ["self-hosted","arm64"]); unset means ubuntu-latest.
+    runs-on: ${{ fromJSON(vars.CI_RUNNER || '"ubuntu-latest"') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -15,7 +21,8 @@ jobs:
         with:
           node-version: 22
       - run: npm install
-      - run: npx playwright install --with-deps chromium
+      # The self-hosted runner has Chromium's system libraries preinstalled and no sudo for --with-deps.
+      - run: npx playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
       - run: npm run check
       - run: npm test
       - name: start, drive, faults, dedup, report
