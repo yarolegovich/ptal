@@ -1,6 +1,7 @@
 /**
- * Shared UI primitives, CSS design tokens, report metadata tags, static MIME
- * maps, and browser-side JS helpers used across PTAL's HTML renderers:
+ * Shared UI primitives, unified "Studio Monograph" CSS design tokens, report
+ * metadata tags, static MIME maps, and browser-side JS helpers used across all
+ * PTAL HTML renderers:
  *   - `src/findings-report.mjs` (QA report)
  *   - `src/design-review-html.mjs` (Design / Redesign preview)
  *   - `src/product-map.mjs` (Product Book & Mind Map)
@@ -68,109 +69,188 @@ export function parseReportMetaTags(snippet) {
   };
 }
 
-/** Shared font stack CSS custom properties. */
+/** Shared offline font stack CSS custom properties (Vignelli Neo-Grotesk + Mono). */
 export const FONT_STACKS_CSS = `
-  --ptal-display: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
-  --ptal-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --ptal-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --ptal-display: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --ptal-sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --ptal-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 `;
 
-/** Warm editorial dark palette shared by the PTAL Hub and Product Book. */
-export const EDITORIAL_DARK_TOKENS_CSS = `
-  color-scheme: dark;
-  --bg: #0b0b0a;
-  --surface: #141412;
-  --surface2: #1b1b18;
-  --raised: #141412;
-  --raised2: #1b1b18;
-  --border: #2a2924;
-  --line: #2a2924;
-  --ink: #f3f1ea;
-  --muted: #9c998f;
-  --faint: #66645d;
-  --gold: #d9c49b;
-  --gold-soft: rgba(217, 196, 155, 0.14);
-  --green: #8fb8a3;
-  --green-soft: rgba(143, 184, 163, 0.14);
-  --free: #8fb8a3;
-  --free-soft: rgba(143, 184, 163, 0.12);
-  --blue: #93b4d4;
-  --blue-soft: rgba(147, 180, 212, 0.14);
-  --purple: #b8a4d9;
-  --gap: #e59a7a;
-  --gap-soft: rgba(229, 154, 122, 0.12);
+/**
+ * Unified "Vignelli Monograph" Light palette (Pure Gallery White + Ink + Surgical Vermilion).
+ * Shared across Hub, QA Report, Design Review, and Product Book.
+ */
+export const STUDIO_LIGHT_TOKENS_CSS = `
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-alt: #fafafa;
+  --surface2: #fafafa;
+  --surface-2: #fafafa;
+  --surface-3: #f4f4f5;
+  --raised: #ffffff;
+  --raised2: #fafafa;
+  --border: #e4e4e7;
+  --border-strong: #c4c4c9;
+  --rule-strong: #0b0b0b;
+  --line: #e4e4e7;
+  --ink: #0b0b0b;
+  --muted: #4a4a4a;
+  --stone: #6e6e73;
+  --faint: #6e6e73;
+  --accent: #0b0b0b;
+  --accent-ink: #ffffff;
+  --accent-bg: #fafafa;
+  --accent-border: #d4d4d8;
+  --brand: #0b0b0b;
+  --brand-soft: #fafafa;
+  --brand-bd: #d4d4d8;
+  --signal: #dc2626;
+  --signal-soft: #fef2f2;
+  --signal-bd: #fecaca;
+  --gold: #0b0b0b;
+  --gold-soft: #fafafa;
+  --green: #15803d;
+  --green-soft: #f0fdf4;
+  --free: #15803d;
+  --free-soft: #f0fdf4;
+  --ok: #15803d;
+  --ok-bg: #f0fdf4;
+  --ok-bd: #bbf7d0;
+  --blue: #1d4ed8;
+  --blue-soft: #eff6ff;
+  --info: #1d4ed8;
+  --info-bg: #eff6ff;
+  --info-bd: #bfdbfe;
+  --purple: #525252;
+  --gap: #dc2626;
+  --gap-soft: #fef2f2;
+  --p0: #dc2626;
+  --p0-bg: #fef2f2;
+  --p0-ink: #dc2626;
+  --p0-bd: #fecaca;
+  --p1: #c2410c;
+  --p1-bg: #fff7ed;
+  --p1-ink: #c2410c;
+  --p1-bd: #fed7aa;
+  --p2: #1d4ed8;
+  --p2-bg: #eff6ff;
+  --p2-ink: #1d4ed8;
+  --p2-bd: #bfdbfe;
+  --low: #737373;
+  --low-bg: #fafafa;
+  --low-ink: #737373;
+  --low-bd: #e5e5e5;
+  --fix-bg: transparent;
+  --fix-ink: #0b0b0b;
+  --fix-bd: #0b0b0b;
+  --issue-bg: transparent;
+  --issue-ink: #1d4ed8;
+  --issue-bd: #1d4ed8;
+  --rej: #949494;
+  --rej-bg: transparent;
+  --rej-ink: #737373;
+  --rej-bd: #d4d4d8;
+  --note-bg: #fafafa;
+  --note-ink: #525252;
+  --note-bd: #ebebeb;
   ${FONT_STACKS_CSS}
   --display: var(--ptal-display);
   --body: var(--ptal-sans);
-  --mono: var(--ptal-mono);
-`;
-
-/** Editorial light palette shared by the PTAL Hub and Product Book light mode. */
-export const EDITORIAL_LIGHT_TOKENS_CSS = `
-  color-scheme: light;
-  --bg: #f6f6f3;
-  --surface: #ffffff;
-  --surface2: #f0efe9;
-  --raised: #ffffff;
-  --raised2: #f0efe9;
-  --border: #e2e0d8;
-  --line: #e2e0d8;
-  --ink: #16181d;
-  --muted: #5c6270;
-  --faint: #787d88;
-  --gold: #8a5a18;
-  --gold-soft: rgba(138, 90, 24, 0.1);
-  --green: #0f766e;
-  --green-soft: rgba(15, 118, 110, 0.1);
-  --free: #0f766e;
-  --free-soft: rgba(15, 118, 110, 0.1);
-  --blue: #1d4ed8;
-  --blue-soft: rgba(29, 78, 216, 0.1);
-  --purple: #6d28d9;
-  --gap: #b45309;
-  --gap-soft: rgba(180, 83, 9, 0.1);
-`;
-
-/** Neutral light palette shared by QA findings reports and Design Review pages. */
-export const REPORT_LIGHT_TOKENS_CSS = `
-  color-scheme: light;
-  --bg: #f4f5f7;
-  --surface: #ffffff;
-  --surface-alt: #f0efe9;
-  --surface-2: #f8f9fb;
-  --surface-3: #eef0f4;
-  --border: #e2e6ee;
-  --border-strong: #cbd2df;
-  --ink: #111827;
-  --muted: #4b5563;
-  --stone: #6b7280;
-  --accent: #0f766e;
-  --accent-ink: #ffffff;
-  --accent-bg: rgba(15, 118, 110, 0.08);
-  --accent-border: rgba(15, 118, 110, 0.34);
-  ${FONT_STACKS_CSS}
   --sans: var(--ptal-sans);
   --mono: var(--ptal-mono);
 `;
 
-/** Neutral dark palette shared by QA findings reports and Design Review pages. */
-export const REPORT_DARK_TOKENS_CSS = `
+/**
+ * Unified "Vignelli Monograph" Dark palette (Gallery Obsidian + Crisp Ink + Soft Vermilion).
+ * Shared across Hub, QA Report, Design Review, and Product Book.
+ */
+export const STUDIO_DARK_TOKENS_CSS = `
   color-scheme: dark;
-  --bg: #0b0e14;
-  --surface: #121721;
-  --surface-alt: #181f2c;
-  --surface-2: #171d29;
-  --surface-3: #1e2636;
-  --border: #252e40;
-  --border-strong: #37435a;
-  --ink: #f1f5f9;
-  --muted: #9aa5b8;
-  --stone: #7b869a;
-  --accent: #2dd4bf;
-  --accent-ink: #07201e;
-  --accent-bg: rgba(45, 212, 191, 0.12);
-  --accent-border: rgba(45, 212, 191, 0.38);
+  --bg: #0b0b0c;
+  --surface: #0b0b0c;
+  --surface-alt: #121214;
+  --surface2: #121214;
+  --surface-2: #121214;
+  --surface-3: #1a1a1e;
+  --raised: #121214;
+  --raised2: #1a1a1e;
+  --border: #27272c;
+  --border-strong: #3f3f46;
+  --rule-strong: #f4f4f5;
+  --line: #27272c;
+  --ink: #f4f4f5;
+  --muted: #b4b4bc;
+  --stone: #84848f;
+  --faint: #84848f;
+  --accent: #f4f4f5;
+  --accent-ink: #0b0b0c;
+  --accent-bg: #121214;
+  --accent-border: #323238;
+  --brand: #f4f4f5;
+  --brand-soft: #121214;
+  --brand-bd: #323238;
+  --signal: #f87171;
+  --signal-soft: rgba(248, 113, 113, 0.09);
+  --signal-bd: rgba(248, 113, 113, 0.34);
+  --gold: #f4f4f5;
+  --gold-soft: #121214;
+  --green: #4ade80;
+  --green-soft: rgba(74, 222, 128, 0.09);
+  --free: #4ade80;
+  --free-soft: rgba(74, 222, 128, 0.09);
+  --ok: #4ade80;
+  --ok-bg: rgba(74, 222, 128, 0.09);
+  --ok-bd: rgba(74, 222, 128, 0.30);
+  --blue: #60a5fa;
+  --blue-soft: rgba(96, 165, 250, 0.10);
+  --info: #60a5fa;
+  --info-bg: rgba(96, 165, 250, 0.10);
+  --info-bd: rgba(96, 165, 250, 0.32);
+  --purple: #a1a1aa;
+  --gap: #f87171;
+  --gap-soft: rgba(248, 113, 113, 0.09);
+  --p0: #f87171;
+  --p0-bg: rgba(248, 113, 113, 0.12);
+  --p0-ink: #f87171;
+  --p0-bd: rgba(248, 113, 113, 0.36);
+  --p1: #fb923c;
+  --p1-bg: rgba(251, 146, 60, 0.12);
+  --p1-ink: #fb923c;
+  --p1-bd: rgba(251, 146, 60, 0.36);
+  --p2: #60a5fa;
+  --p2-bg: rgba(96, 165, 250, 0.12);
+  --p2-ink: #60a5fa;
+  --p2-bd: rgba(96, 165, 250, 0.34);
+  --low: #71717a;
+  --low-bg: #121214;
+  --low-ink: #a1a1aa;
+  --low-bd: #27272a;
+  --fix-bg: transparent;
+  --fix-ink: #f4f4f5;
+  --fix-bd: #f4f4f5;
+  --issue-bg: transparent;
+  --issue-ink: #60a5fa;
+  --issue-bd: #60a5fa;
+  --rej: #63636a;
+  --rej-bg: transparent;
+  --rej-ink: #71717a;
+  --rej-bd: #323238;
+  --note-bg: #121214;
+  --note-ink: #a1a1aa;
+  --note-bd: #202024;
+  ${FONT_STACKS_CSS}
+  --display: var(--ptal-display);
+  --body: var(--ptal-sans);
+  --sans: var(--ptal-sans);
+  --mono: var(--ptal-mono);
 `;
+
+// Backward-compatible aliases pointing to the unified Studio Monograph tokens
+export const EDITORIAL_DARK_TOKENS_CSS = STUDIO_DARK_TOKENS_CSS;
+export const EDITORIAL_LIGHT_TOKENS_CSS = STUDIO_LIGHT_TOKENS_CSS;
+export const REPORT_LIGHT_TOKENS_CSS = STUDIO_LIGHT_TOKENS_CSS;
+export const REPORT_DARK_TOKENS_CSS = STUDIO_DARK_TOKENS_CSS;
 
 /** Client-side HTML escaping function shared across inline report scripts. */
 export const CLIENT_ESC_JS = `function ptalEsc(s) {
@@ -182,16 +262,34 @@ export const CLIENT_ESC_JS = `function ptalEsc(s) {
 }`;
 
 /**
- * Build a small client-side light/dark theme toggle snippet bound to `buttonId`.
+ * Render simple inline Markdown (`code`, **bold**) safely to HTML without
+ * leaking literal `**` when bold wraps inline code spans.
+ */
+export function renderInlineMarkdown(text) {
+  const codeTokens = [];
+  const masked = String(text ?? '').replace(/`([^`]+)`/g, (_m, inner) => {
+    const idx = codeTokens.length;
+    codeTokens.push(`<code>${escapeHtml(inner)}</code>`);
+    return `\u0000CODE${idx}\u0000`;
+  });
+  const formatted = escapeHtml(masked).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  return formatted.replace(/\u0000CODE(\d+)\u0000/g, (_m, idx) => codeTokens[Number(idx)] || '');
+}
+
+/**
+ * Build a synchronized light/dark theme controller bound to `buttonId`.
+ * Uses one shared `ptal.theme` key and synchronizes live across Hub ↔ iframes
+ * via `postMessage` and `storage` events.
  */
 export function buildThemeToggleJs({
   storageKey = 'ptal.theme',
   buttonId = 'theme-toggle',
   defaultTheme = 'light',
   preferSystem = false,
-  labelForLight = 'Dark mode',
-  labelForDark = 'Light mode',
+  labelForLight = 'Dark',
+  labelForDark = 'Light',
   useAriaPressed = false,
+  broadcastToIframes = false,
 } = {}) {
   const fallbackExpr = preferSystem
     ? "(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')"
@@ -210,7 +308,13 @@ export function buildThemeToggleJs({
       if (persist) {
         try { localStorage.setItem(${JSON.stringify(storageKey)}, mode); } catch (e) {}
       }
+      ${broadcastToIframes ? `
+      var frames = document.querySelectorAll('iframe.viewer');
+      for (var i = 0; i < frames.length; i += 1) {
+        try { frames[i].contentWindow.postMessage({ type: 'ptal:theme', theme: mode }, '*'); } catch (e) {}
+      }` : ''}
     }
+    window.__ptalApplyTheme = applyTheme;
     var initial = ${fallbackExpr};
     try {
       var saved = localStorage.getItem(${JSON.stringify(storageKey)});
@@ -222,6 +326,16 @@ export function buildThemeToggleJs({
         applyTheme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', true);
       });
     }
+    window.addEventListener('storage', function (ev) {
+      if (ev.key === ${JSON.stringify(storageKey)} && (ev.newValue === 'light' || ev.newValue === 'dark')) {
+        applyTheme(ev.newValue, false);
+      }
+    });
+    window.addEventListener('message', function (ev) {
+      if (ev && ev.data && ev.data.type === 'ptal:theme' && (ev.data.theme === 'light' || ev.data.theme === 'dark')) {
+        applyTheme(ev.data.theme, false);
+      }
+    });
   })();`;
 }
 
