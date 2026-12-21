@@ -31,6 +31,10 @@ import {
 } from './ui-shared.mjs';
 import { escapeHtml, getArg, hasFlag, isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson } from './utils.mjs';
 
+function stripCodeTicks(value) {
+  return String(value || '').replace(/^`+|`+$/g, '').trim();
+}
+
 function parseRoundsTable(filePath) {
   if (!filePath || !fs.existsSync(filePath)) return [];
   const rows = [];
@@ -42,11 +46,11 @@ function parseRoundsTable(filePath) {
     const [date = '', commit = '', kind = 'web', slots = '', personas = '', novelty = '', findings = '', rechecks = '', notes = ''] = cells;
     rows.push({
       date,
-      commit,
+      commit: stripCodeTicks(commit),
       kind,
       slots: slots.split(',').map((s) => s.trim()).filter((s) => s && s !== '-'),
       personas,
-      novelty,
+      novelty: novelty.replace(/`([^`]+)`/g, '$1'),
       findings,
       rechecks,
       notes,
@@ -297,132 +301,200 @@ export function renderHubShellHtml(index) {
 <title>PTAL Hub — ${escapeHtml(index.projectName)}</title>
 <style>
   :root {
-    ${EDITORIAL_DARK_TOKENS_CSS}
-  }
-  :root[data-theme="light"] {
     ${EDITORIAL_LIGHT_TOKENS_CSS}
   }
+  :root[data-theme="dark"] {
+    ${EDITORIAL_DARK_TOKENS_CSS}
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      ${EDITORIAL_DARK_TOKENS_CSS}
+    }
+  }
   * { box-sizing: border-box; }
-  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.5 var(--body); }
-  body { display: grid; grid-template-rows: auto 1fr; overflow: hidden; }
-  header.nav {
-    display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
-    padding: 10px 18px; background: var(--surface); border-bottom: 1px solid var(--border);
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13.5px/1.55 var(--body); -webkit-font-smoothing: antialiased; }
+  body { overflow: hidden; }
+  .workspace {
+    display: grid; grid-template-columns: 244px minmax(0, 1fr);
+    height: 100vh; min-height: 0;
   }
-  .brand { display: flex; align-items: baseline; gap: 8px; margin-right: 8px; }
-  .brand b { font: 500 1.05rem var(--display); letter-spacing: 0.06em; color: var(--gold); }
-  .brand span { font-size: 13px; color: var(--muted); font-family: var(--mono); }
-  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-  .tab-btn {
-    border: 1px solid var(--border); background: var(--surface2); color: var(--muted);
-    padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; cursor: pointer;
-  }
-  .tab-btn:hover { color: var(--ink); border-color: var(--gold); }
-  .tab-btn.active { background: var(--gold-soft); color: var(--gold); border-color: var(--gold); }
-  .nav-right { margin-left: auto; display: flex; gap: 8px; align-items: center; }
-  .ghost-btn {
-    border: 1px solid var(--border); background: var(--surface2); color: var(--ink);
-    padding: 5px 10px; border-radius: 8px; font-size: 12px; cursor: pointer; text-decoration: none;
-  }
-  .ghost-btn:hover { border-color: var(--gold); }
-  .workspace { display: grid; grid-template-columns: 310px minmax(0, 1fr); min-height: 0; height: 100%; }
-  .workspace.full { grid-template-columns: minmax(0, 1fr); }
-  aside.sidebar {
-    background: var(--surface); border-right: 1px solid var(--border);
+  aside.rail {
+    background: var(--bg); border-right: 1px solid var(--border);
     display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+    padding: 24px 20px 18px;
   }
-  .side-head { padding: 12px 14px; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }
-  .side-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .side-head h2 { margin: 0; font: 400 1rem var(--display); }
+  .brand { margin-bottom: 24px; flex: none; }
+  .brand b { display: block; font: 700 14px/1 var(--display); letter-spacing: -0.02em; color: var(--ink); }
+  .brand span { display: block; margin-top: 4px; font: 400 11px/1.2 var(--mono); color: var(--faint); }
+  nav.tabs { display: flex; flex-direction: column; gap: 2px; flex: none; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
+  :is(button, a, input, summary):focus-visible { outline: 1.5px solid var(--rule-strong); outline-offset: 2px; }
+  .tab-btn {
+    display: flex; align-items: baseline; justify-content: space-between; width: calc(100% + 10px);
+    margin-left: -10px; padding: 7px 0 7px 10px;
+    border: 0; border-left: 2px solid transparent; background: transparent; color: var(--muted);
+    font: 500 13.5px/1.2 var(--body); cursor: pointer; text-align: left;
+  }
+  .tab-btn:hover { color: var(--ink); }
+  .tab-btn.active { color: var(--ink); font-weight: 600; border-left-color: var(--rule-strong); }
+  .tab-count { font: 500 11px/1 var(--mono); color: var(--faint); font-variant-numeric: tabular-nums; }
+  .tab-btn.active .tab-count { color: var(--signal); font-weight: 600; }
+
+  .reports-block {
+    flex: 1; min-height: 0; display: flex; flex-direction: column;
+    padding-top: 18px; overflow: hidden;
+  }
+  .side-head { display: grid; gap: 8px; padding-bottom: 10px; flex: none; }
+  .side-head h2 { margin: 0; font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--faint); }
   .side-search {
-    width: 100%; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--border);
-    background: var(--surface2); color: var(--ink); font-size: 12.5px;
+    width: 100%; padding: 5px 0; border: 0; border-bottom: 1px solid var(--border);
+    background: transparent; color: var(--ink); font: inherit; font-size: 12.5px; border-radius: 0;
   }
+  .side-search::placeholder { color: var(--faint); }
+  .side-search:focus { outline: none; border-bottom-color: var(--rule-strong); }
   .side-toggle { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; cursor: pointer; }
-  .report-list { overflow: auto; padding: 8px; display: grid; gap: 6px; align-content: start; }
+  .side-toggle input { accent-color: var(--ink); }
+  .report-list { overflow: auto; flex: 1; display: grid; gap: 0; align-content: start; margin-left: -10px; padding-left: 10px; margin-right: -4px; padding-right: 4px; }
   .report-item {
-    text-align: left; width: 100%; border: 1px solid var(--border); background: var(--surface2);
-    color: var(--ink); border-radius: 10px; padding: 9px 10px; cursor: pointer; display: grid; gap: 4px;
+    text-align: left; width: calc(100% + 10px); margin-left: -10px; padding: 10px 0 10px 10px;
+    border: 0; border-bottom: 1px solid var(--border); border-left: 2px solid transparent;
+    background: transparent; color: var(--muted); cursor: pointer;
+    display: grid; gap: 3px; position: relative;
   }
-  .report-item:hover { border-color: var(--gold); }
-  .report-item.active { border-color: var(--gold); background: var(--gold-soft); }
-  .report-item .r-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-  .report-item .r-title { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .report-item .r-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); }
-  .pill {
-    font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
-    padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); flex: none;
+  .report-item:hover { color: var(--ink); }
+  .report-item.active { color: var(--ink); border-left-color: var(--rule-strong); }
+  .report-item.active .r-title { font-weight: 600; color: var(--ink); }
+  .report-item .r-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .report-item .r-title { font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .report-item .r-meta { font: 400 10.5px/1.2 var(--mono); color: var(--faint); }
+  .r-kind {
+    font: 600 9.5px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--faint); flex: none;
   }
-  .pill.qa { color: var(--green); background: var(--green-soft); border-color: transparent; }
-  .pill.design { color: var(--blue); background: var(--blue-soft); border-color: transparent; }
-  .pill.book { color: var(--gold); background: var(--gold-soft); border-color: transparent; }
-  main.pane { position: relative; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
-  .pane-bar {
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--border); font-size: 12.5px;
+  .report-item.active .r-kind.qa { color: var(--signal); }
+  .report-item.active .r-kind.design { color: var(--ink); }
+
+  .rail-foot {
+    flex: none; padding-top: 14px; margin-top: auto; border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   }
-  .pane-bar code { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+  .rail-actions { display: flex; align-items: center; gap: 12px; }
+  .text-act {
+    border: 0; background: transparent; color: var(--muted); padding: 2px 0;
+    font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.06em;
+    cursor: pointer; text-decoration: none; border-bottom: 1px solid transparent;
+  }
+  .text-act:hover { color: var(--ink); border-bottom-color: var(--rule-strong); }
+
+  .v-tag {
+    font: 600 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--muted); white-space: nowrap;
+  }
+  .v-tag.v-accept { color: var(--ok); }
+  .v-tag.v-defer { color: var(--signal); }
+  .v-tag.v-reject { color: var(--faint); }
+
+  main.pane { position: relative; min-height: 0; overflow: auto; display: flex; flex-direction: column; background: var(--bg); }
   iframe.viewer { border: 0; width: 100%; flex: 1; background: var(--bg); }
   .empty-state {
-    margin: auto; max-width: 520px; text-align: center; padding: 36px 24px;
-    background: var(--surface); border: 1px solid var(--border); border-radius: 16px; display: grid; gap: 12px;
+    margin: auto; max-width: 440px; padding: 36px 24px;
+    border-top: 1px solid var(--rule-strong); display: grid; gap: 12px;
   }
-  .empty-state h2 { margin: 0; font: 400 1.5rem var(--display); }
-  .empty-state p { margin: 0; color: var(--muted); }
+  .empty-state h2 { margin: 0; font: 600 22px/1.15 var(--display); letter-spacing: -0.025em; }
+  .empty-state p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.6; }
+  .empty-state code { font: 500 12px/1 var(--mono); color: var(--ink); }
   .primary-btn {
-    justify-self: center; border: 1px solid var(--gold); background: var(--gold-soft); color: var(--gold);
-    padding: 8px 16px; border-radius: 999px; font-weight: 600; cursor: pointer; font-size: 13px;
+    justify-self: start; border: 0; background: var(--accent); color: var(--accent-ink);
+    padding: 9px 16px; border-radius: 0; font: 600 12px/1 var(--body); letter-spacing: 0.02em; cursor: pointer;
   }
-  .primary-btn:hover { opacity: 0.9; }
-  .kb-wrap { max-width: 1060px; width: 100%; margin: 0 auto; padding: 22px 20px 64px; display: grid; gap: 18px; }
-  .kb-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
-  .kb-card h3 { margin: 0 0 10px; font: 400 1.2rem var(--display); }
-  .kb-pre {
-    margin: 0; padding: 12px; background: var(--surface2); border: 1px solid var(--border);
-    border-radius: 10px; font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow: auto;
+  .primary-btn:hover { opacity: 0.86; }
+
+  .kb-wrap { max-width: 880px; width: 100%; padding: 36px 48px 80px; display: grid; gap: 40px; }
+  .kb-hero { padding-bottom: 20px; border-bottom: 1px solid var(--rule-strong); }
+  .kb-hero .eyebrow { font: 500 10.5px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
+  .kb-hero h1 { margin: 0; font: 600 30px/1.08 var(--display); letter-spacing: -0.035em; }
+  .kb-nav { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 14px; }
+  .kb-nav a { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); text-decoration: none; padding-bottom: 2px; border-bottom: 1px solid transparent; }
+  .kb-nav a:hover { color: var(--ink); border-bottom-color: var(--rule-strong); }
+  .kb-sec { scroll-margin-top: 24px; }
+  .kb-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--rule-strong); margin-bottom: 14px; }
+  .kb-sec-head h3 { margin: 0; font: 600 15px/1.2 var(--display); letter-spacing: -0.015em; }
+  .kb-sec-head code { font: 400 11px/1 var(--mono); color: var(--faint); }
+  .kb-fold { scroll-margin-top: 24px; border-top: 1px solid var(--rule-strong); padding-top: 14px; }
+  .kb-fold > summary {
+    list-style: none; cursor: pointer; display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+    padding-bottom: 8px;
   }
-  table.kb-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-  table.kb-table th, table.kb-table td { padding: 8px 10px; border-top: 1px solid var(--border); text-align: left; vertical-align: top; }
-  table.kb-table thead th { border-top: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+  .kb-fold > summary::-webkit-details-marker { display: none; }
+  .kb-fold-title { font: 600 15px/1.2 var(--display); letter-spacing: -0.015em; color: var(--ink); }
+  .kb-fold-title::before { content: "▸ "; font: 500 11px/1 var(--mono); color: var(--faint); margin-right: 4px; }
+  .kb-fold[open] > summary .kb-fold-title::before { content: "▾ "; }
+  .kb-fold-meta { font: 400 11px/1 var(--mono); color: var(--faint); display: inline-flex; gap: 10px; }
+  .kb-fold[open] > .kb-md { margin-top: 10px; padding-left: 16px; border-left: 2px solid var(--border-strong); }
+  .kb-md { display: grid; gap: 8px; font-size: 13.5px; line-height: 1.62; color: var(--muted); }
+  .kb-md h4 { margin: 10px 0 0; font: 600 10.5px/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.09em; color: var(--ink); }
+  .kb-md p { margin: 0; }
+  .kb-md ul { margin: 0; padding-left: 16px; display: grid; gap: 6px; }
+  .kb-md li { color: var(--muted); }
+  .kb-md strong { color: var(--ink); font-weight: 600; }
+  .kb-md code { font: 400 0.92em/1 var(--mono); letter-spacing: -0.01em; color: inherit; background: transparent; padding: 0; }
+  table.kb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.kb-table th, table.kb-table td { padding: 10px 14px 10px 0; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  table.kb-table th + th, table.kb-table td + td { border-left: 1px solid var(--border); padding-left: 14px; }
+  table.kb-table td:first-child { white-space: nowrap; }
+  table.kb-table thead th { font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.09em; color: var(--faint); padding-top: 0; border-bottom: 1px solid var(--border-strong); white-space: nowrap; }
+  table.kb-table code { font: 500 12px/1.2 var(--mono); color: var(--ink); white-space: nowrap; }
   .hidden { display: none !important; }
   @media (max-width: 820px) {
-    .workspace { grid-template-columns: 1fr; grid-template-rows: 220px 1fr; }
-    aside.sidebar { border-right: 0; border-bottom: 1px solid var(--border); }
+    body { overflow: auto; }
+    .workspace { grid-template-columns: 1fr; height: auto; min-height: 100vh; }
+    aside.rail { border-right: 0; border-bottom: 1px solid var(--border); padding: 18px 18px 14px; }
+    .reports-block { max-height: 200px; }
+    main.pane { min-height: 75vh; }
+    .kb-wrap { padding: 24px 18px 56px; }
   }
 </style>
 </head>
 <body>
-  <header class="nav">
-    <div class="brand">
-      <b>PTAL</b>
-      <span id="project-label">${escapeHtml(index.projectName)} (${escapeHtml(index.targetKind)})</span>
-    </div>
-    <nav class="tabs" aria-label="PTAL views">
-      <button type="button" class="tab-btn active" data-view="reports">Reports (<span id="report-count">${index.reports.length}</span>)</button>
-      <button type="button" class="tab-btn" data-view="book">Product Book</button>
-      <button type="button" class="tab-btn" data-view="mindmap">Mind Map</button>
-      <button type="button" class="tab-btn" data-view="knowledge">Knowledge Base</button>
-    </nav>
-    <div class="nav-right">
-      <button type="button" class="ghost-btn" id="refresh-btn">Refresh</button>
-      <button type="button" class="ghost-btn" id="theme-btn">Light mode</button>
-    </div>
-  </header>
-
   <div class="workspace" id="workspace">
-    <aside class="sidebar" id="sidebar">
-      <div class="side-head">
-        <div class="side-row">
-          <h2>Reports browser</h2>
-          <span class="pill book" id="match-pill"></span>
-        </div>
-        <input type="search" class="side-search" id="report-search" placeholder="Filter reports…" aria-label="Filter reports" />
-        <label class="side-toggle">
-          <input type="checkbox" id="show-all-projects" />
-          <span>Show reports from all projects</span>
-        </label>
+    <aside class="rail" id="rail">
+      <div class="brand">
+        <b>PTAL</b>
+        <span id="project-label">${escapeHtml(index.projectName)}</span>
       </div>
-      <div class="report-list" id="report-list"></div>
+      <nav class="tabs" aria-label="PTAL views">
+        <button type="button" class="tab-btn active" data-view="reports">
+          <span>Reports</span>
+          <span class="tab-count" id="report-count">${index.reports.filter((r) => r.matchesProject).length || index.reports.length}</span>
+        </button>
+        <button type="button" class="tab-btn" data-view="book">
+          <span>Product Book</span>
+          <span class="tab-count">${index.hasProductMap || index.hasProductBook ? '●' : '—'}</span>
+        </button>
+        <button type="button" class="tab-btn" data-view="knowledge">
+          <span>Knowledge</span>
+          <span class="tab-count">${String(index.rounds?.length || 0).padStart(2, '0')}</span>
+        </button>
+      </nav>
+
+      <div class="reports-block" id="sidebar">
+        <div class="side-head">
+          <h2>Reports</h2>
+          <input type="search" class="side-search" id="report-search" placeholder="Filter…" aria-label="Filter reports" />
+          <label class="side-toggle" id="show-all-wrap">
+            <input type="checkbox" id="show-all-projects" />
+            <span>All projects</span>
+          </label>
+        </div>
+        <div class="report-list" id="report-list"></div>
+      </div>
+
+      <div class="rail-foot">
+        <div class="rail-actions">
+          <a class="text-act hidden" id="open-tab-btn" href="#" target="_blank" rel="noopener">Open ↗</a>
+          <button type="button" class="text-act" id="refresh-btn">Refresh</button>
+        </div>
+        <button type="button" class="text-act" id="theme-btn">Dark</button>
+      </div>
     </aside>
 
     <main class="pane" id="pane"></main>
@@ -436,16 +508,51 @@ export function renderHubShellHtml(index) {
   let activeReport = '';
   let showAllProjects = false;
 
-  const workspace = document.getElementById('workspace');
   const sidebar = document.getElementById('sidebar');
   const reportList = document.getElementById('report-list');
   const reportSearch = document.getElementById('report-search');
   const showAllBox = document.getElementById('show-all-projects');
-  const matchPill = document.getElementById('match-pill');
+  const showAllWrap = document.getElementById('show-all-wrap');
+  const openTabBtn = document.getElementById('open-tab-btn');
   const pane = document.getElementById('pane');
-  ${buildThemeToggleJs({ storageKey: 'ptal.hub.theme', buttonId: 'theme-btn', defaultTheme: 'dark' })}
+  ${buildThemeToggleJs({ storageKey: 'ptal.theme', buttonId: 'theme-btn', preferSystem: true, broadcastToIframes: true })}
   ${CLIENT_ESC_JS}
   const esc = ptalEsc;
+
+  function renderKbInline(text) {
+    const tokens = [];
+    const masked = String(text || '').replace(/\`([^\`]+)\`/g, (_, inner) => {
+      tokens.push('<code>' + esc(inner) + '</code>');
+      return '\\u0000C' + (tokens.length - 1) + '\\u0000';
+    });
+    return esc(masked)
+      .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>')
+      .replace(/\\u0000C(\\d+)\\u0000/g, (_, idx) => tokens[Number(idx)] || '');
+  }
+
+  function renderKbMd(md) {
+    const raw = String(md || '').trim();
+    if (!raw) return '<p style="color:var(--faint)">None recorded yet.</p>';
+    const lines = raw.replace(/\\r\\n/g, '\\n').split('\\n');
+    const out = [];
+    let list = [];
+    const flush = () => {
+      if (!list.length) return;
+      out.push('<ul>' + list.map((it) => '<li>' + renderKbInline(it) + '</li>').join('') + '</ul>');
+      list = [];
+    };
+    for (const line of lines) {
+      const t = line.trim();
+      if (!t) { flush(); continue; }
+      const h = /^#{1,3}\\s+(.+)$/.exec(t);
+      if (h) { flush(); out.push('<h4>' + renderKbInline(h[1]) + '</h4>'); continue; }
+      if (/^[-*]\\s+/.test(t)) { list.push(t.replace(/^[-*]\\s+/, '')); continue; }
+      flush();
+      out.push('<p>' + renderKbInline(t) + '</p>');
+    }
+    flush();
+    return '<div class="kb-md">' + out.join('') + '</div>';
+  }
 
   function filteredReports() {
     const q = (reportSearch.value || '').trim().toLowerCase();
@@ -456,13 +563,14 @@ export function renderHubShellHtml(index) {
 
   function renderSidebar() {
     const projectOnly = state.reports.filter((r) => r.matchesProject);
-    matchPill.textContent = showAllProjects || projectOnly.length === 0
-      ? state.reports.length + ' total'
-      : projectOnly.length + ' for repo';
-    document.getElementById('report-count').textContent = String(state.reports.length);
+    const hasOtherProjects = state.reports.some((r) => !r.matchesProject);
+    if (showAllWrap) showAllWrap.classList.toggle('hidden', !hasOtherProjects);
+    const showingAll = showAllProjects || projectOnly.length === 0;
+    const scopedCount = showingAll ? state.reports.length : projectOnly.length;
+    document.getElementById('report-count').textContent = String(scopedCount).padStart(2, '0');
     const list = filteredReports();
     if (!list.length) {
-      reportList.innerHTML = '<div style="padding:14px;color:var(--muted);font-size:12.5px">No HTML reports yet. Run <code>/ptal</code> or <code>/ptal-design</code> in your agent.</div>';
+      reportList.innerHTML = '<div style="padding:10px 0;color:var(--faint);font-size:12px">No HTML reports yet. Run <code>/ptal</code> or <code>/ptal-design</code>.</div>';
       return;
     }
     if (!activeReport || !list.some((r) => r.file === activeReport)) {
@@ -472,8 +580,8 @@ export function renderHubShellHtml(index) {
       const when = r.updatedAt.slice(0, 16).replace('T', ' ');
       const active = r.file === activeReport ? ' active' : '';
       return '<button type="button" class="report-item' + active + '" data-file="' + esc(r.file) + '">' +
-        '<div class="r-top"><span class="r-title">' + esc(r.title) + '</span><span class="pill ' + esc(r.kind) + '">' + esc(r.kind) + '</span></div>' +
-        '<div class="r-meta">' + esc(when) + ' · ' + Math.max(1, Math.round(r.size / 1024)) + ' KB</div>' +
+        '<div class="r-top"><span class="r-title">' + esc(r.title) + '</span><span class="r-kind ' + esc(r.kind) + '">' + esc(r.kind) + '</span></div>' +
+        '<div class="r-meta">' + esc(when) + '</div>' +
       '</button>';
     }).join('');
     for (const btn of reportList.querySelectorAll('.report-item')) {
@@ -485,21 +593,41 @@ export function renderHubShellHtml(index) {
     }
   }
 
-  function renderIframeView(title, url, badge) {
-    pane.innerHTML =
-      '<div class="pane-bar">' +
-        '<div><strong>' + esc(title) + '</strong> ' + (badge ? '<span class="pill book">' + esc(badge) + '</span>' : '') + '</div>' +
-        '<a class="ghost-btn" href="' + esc(url) + '" target="_blank" rel="noopener">Open full tab ↗</a>' +
-      '</div>' +
-      '<iframe class="viewer" src="' + esc(url) + '" title="' + esc(title) + '"></iframe>';
+  function setOpenTabUrl(url) {
+    if (!openTabBtn) return;
+    if (url) {
+      openTabBtn.href = url;
+      openTabBtn.classList.remove('hidden');
+    } else {
+      openTabBtn.removeAttribute('href');
+      openTabBtn.classList.add('hidden');
+    }
+  }
+
+  let mountedFrameKey = '';
+  function renderIframeView(title, url, versionKey) {
+    setOpenTabUrl(url);
+    const nextKey = url + '|' + (versionKey || '');
+    const existing = pane.querySelector('iframe.viewer');
+    if (existing && mountedFrameKey === nextKey) return;
+    mountedFrameKey = nextKey;
+    pane.innerHTML = '<iframe class="viewer" src="' + esc(url) + '" title="' + esc(title) + '"></iframe>';
+    const frame = pane.querySelector('iframe.viewer');
+    if (frame) {
+      frame.addEventListener('load', () => {
+        const theme = document.documentElement.getAttribute('data-theme') || 'light';
+        try { frame.contentWindow.postMessage({ type: 'ptal:theme', theme }, '*'); } catch {}
+      });
+    }
   }
 
   function renderMissingBook() {
+    setOpenTabUrl('');
     pane.innerHTML =
       '<div class="empty-state">' +
-        '<h2>No Product Book built yet</h2>' +
-        '<p>Run <code>/ptal-mind-map</code> in your coding agent to author a rich <code>.ptal/product-book.json</code> and compile <code>.ptal/product-map.html</code>, or generate a baseline map now from existing repo files.</p>' +
-        '<button type="button" class="primary-btn" id="build-book-btn">Build baseline map now</button>' +
+        '<h2>No Product Book yet</h2>' +
+        '<p>Run <code>/ptal-mind-map</code> in your coding agent to author <code>.ptal/product-book.json</code> and compile <code>.ptal/product-map.html</code>.</p>' +
+        '<button type="button" class="primary-btn" id="build-book-btn">Compile now</button>' +
       '</div>';
     document.getElementById('build-book-btn').addEventListener('click', async (e) => {
       e.target.disabled = true;
@@ -513,37 +641,73 @@ export function renderHubShellHtml(index) {
     });
   }
 
+  function verdictTagClass(v) {
+    const s = String(v || '').toLowerCase();
+    if (s.startsWith('accept')) return 'v-accept';
+    if (s === 'reject') return 'v-reject';
+    return 'v-defer';
+  }
+
+  function countBullets(md) {
+    return String(md || '').split('\\n').filter((l) => /^\\s*[-*]\\s+/.test(l)).length;
+  }
+
+  function renderKbFold(id, label, filePath, md, { open = false, emptyNote = 'None recorded yet.', stripEmptyBoilerplate = false } = {}) {
+    const bullets = countBullets(md);
+    const hasBody = Boolean(String(md || '').trim());
+    const bodyHtml = (!hasBody || (stripEmptyBoilerplate && bullets === 0))
+      ? '<div class="kb-md"><p style="color:var(--faint)">' + esc(emptyNote) + '</p></div>'
+      : renderKbMd(md);
+    const countMeta = bullets > 0 ? (bullets + (bullets === 1 ? ' item' : ' items')) : (stripEmptyBoilerplate ? '0 items' : (hasBody ? 'notes' : 'empty'));
+    return '<details class="kb-fold" id="' + esc(id) + '"' + (open ? ' open' : '') + '>' +
+      '<summary><span class="kb-fold-title">' + esc(label) + '</span><span class="kb-fold-meta"><span>' + esc(countMeta) + '</span><code>' + esc(filePath) + '</code></span></summary>' +
+      bodyHtml +
+    '</details>';
+  }
+
   function renderKnowledge() {
+    mountedFrameKey = '';
+    setOpenTabUrl('');
     const k = state.knowledge || {};
     const roundsRows = (state.rounds || []).slice().reverse().map((r) =>
       '<tr><td>' + esc(r.date) + '</td><td><code>' + esc(r.commit) + '</code></td><td>' + esc(r.kind) + '</td><td>' + esc((r.slots || []).join(', ')) + '</td><td>' + esc(r.personas) + '</td><td>' + esc(r.novelty) + '</td><td>' + esc(r.findings) + '</td></tr>'
     ).join('');
     const decRows = (k.decisions || []).map((d) =>
-      '<tr><td><code>' + esc(d.id || '') + '</code></td><td>' + esc(d.verdict || '') + '</td><td>' + esc(d.fingerprint?.claim || d.rationale || '') + '</td><td>' + esc(d.decided_by || '') + '</td></tr>'
+      '<tr><td><code>' + esc(d.id || '') + '</code></td><td><span class="v-tag ' + verdictTagClass(d.verdict) + '">' + esc(d.verdict || '') + '</span></td><td>' + esc(d.fingerprint?.claim || d.rationale || '') + '</td><td style="color:var(--muted)">' + esc(d.decided_by || '') + '</td></tr>'
     ).join('');
     pane.innerHTML =
       '<div class="kb-wrap">' +
-        '<div class="kb-card"><h3>Rounds history (.ptal/rounds.md)</h3>' +
+        '<div class="kb-hero">' +
+          '<div class="eyebrow">Knowledge Base · ' + esc(state.projectName) + '</div>' +
+          '<h1>Project Memory</h1>' +
+          '<nav class="kb-nav"><a href="#kb-rounds">Rounds</a><a href="#kb-decisions">Decisions</a><a href="#kb-rejections">Rejections</a><a href="#kb-by-design">By-design</a><a href="#kb-journeys">Journeys</a>' + (k.summary ? '<a href="#kb-summary">Summary</a>' : '') + '</nav>' +
+        '</div>' +
+        '<section class="kb-sec" id="kb-rounds"><div class="kb-sec-head"><h3>01 / Rounds</h3><code>.ptal/rounds.md</code></div>' +
           (roundsRows
             ? '<table class="kb-table"><thead><tr><th>Date</th><th>Commit</th><th>Kind</th><th>Slots</th><th>Personas</th><th>Novelty &amp; Seeds</th><th>Findings</th></tr></thead><tbody>' + roundsRows + '</tbody></table>'
-            : '<p style="color:var(--muted)">No rounds recorded yet.</p>') +
-        '</div>' +
-        '<div class="kb-card"><h3>Decisions ledger (.ptal/decisions.jsonl)</h3>' +
+            : '<p style="color:var(--faint)">No rounds recorded yet.</p>') +
+        '</section>' +
+        '<section class="kb-sec" id="kb-decisions"><div class="kb-sec-head"><h3>02 / Decisions</h3><code>.ptal/decisions.jsonl</code></div>' +
           (decRows
             ? '<table class="kb-table"><thead><tr><th>ID</th><th>Verdict</th><th>Claim</th><th>By</th></tr></thead><tbody>' + decRows + '</tbody></table>'
-            : '<p style="color:var(--muted)">No decisions recorded yet.</p>') +
-        '</div>' +
-        '<div class="kb-card"><h3>Rejections baseline (.ptal/rejections.md)</h3><pre class="kb-pre">' + esc(k.rejections || '(none yet)') + '</pre></div>' +
-        '<div class="kb-card"><h3>By-design exclusions (.ptal/by-design.md)</h3><pre class="kb-pre">' + esc(k.byDesign || '(none yet)') + '</pre></div>' +
-        '<div class="kb-card"><h3>Journeys (.ptal/journeys.md)</h3><pre class="kb-pre">' + esc(k.journeys || '(none yet)') + '</pre></div>' +
-        (k.summary ? '<div class="kb-card"><h3>Product summary (.ptal/product-summary.md)</h3><pre class="kb-pre">' + esc(k.summary) + '</pre></div>' : '') +
+            : '<p style="color:var(--faint)">No decisions recorded yet.</p>') +
+        '</section>' +
+        renderKbFold('kb-rejections', '03 / Rejections', '.ptal/rejections.md', k.rejections, { open: countBullets(k.rejections) > 0, emptyNote: 'No rejections recorded yet.', stripEmptyBoilerplate: true }) +
+        renderKbFold('kb-by-design', '04 / By-design rules', '.ptal/by-design.md', k.byDesign, { open: false }) +
+        renderKbFold('kb-journeys', '05 / Journeys', '.ptal/journeys.md', k.journeys, { open: false }) +
+        (k.summary ? renderKbFold('kb-summary', '06 / Product summary', '.ptal/product-summary.md', k.summary, { open: false }) : '') +
       '</div>';
+    for (const link of pane.querySelectorAll('.kb-nav a')) {
+      link.addEventListener('click', () => {
+        const target = document.getElementById((link.getAttribute('href') || '').slice(1));
+        if (target && target.tagName === 'DETAILS') target.open = true;
+      });
+    }
   }
 
   function renderPane() {
     const showSidebar = activeView === 'reports';
     sidebar.classList.toggle('hidden', !showSidebar);
-    workspace.classList.toggle('full', !showSidebar);
 
     for (const btn of document.querySelectorAll('.tab-btn')) {
       btn.classList.toggle('active', btn.dataset.view === activeView);
@@ -553,26 +717,22 @@ export function renderHubShellHtml(index) {
       const list = filteredReports();
       const found = list.find((r) => r.file === activeReport) || list[0];
       if (!found) {
+        mountedFrameKey = '';
+        setOpenTabUrl('');
         pane.innerHTML =
           '<div class="empty-state">' +
-            '<h2>No reports in this browser yet</h2>' +
+            '<h2>No reports yet</h2>' +
             '<p>Run <code>/ptal</code>, <code>/ptal-design</code>, or <code>/ptal-redesign</code> to generate interactive HTML reports. They appear here automatically.</p>' +
           '</div>';
         return;
       }
-      renderIframeView(found.title, found.href, found.kind.toUpperCase());
+      renderIframeView(found.title, found.href, found.mtimeMs);
       return;
     }
 
     if (activeView === 'book') {
-      if (!state.hasProductMap) return renderMissingBook();
-      renderIframeView(state.projectName + ' — Product Book', '/product-book', state.hasProductBook ? 'Product Book' : 'Auto Map');
-      return;
-    }
-
-    if (activeView === 'mindmap') {
-      if (!state.hasProductMap) return renderMissingBook();
-      renderIframeView(state.projectName + ' — Interactive Mind Map', '/product-book#concept', 'Mind Map');
+      if (!state.hasProductMap) { mountedFrameKey = ''; return renderMissingBook(); }
+      renderIframeView(state.projectName + ' — Product Book', '/product-book', state.productMapUpdatedAt);
       return;
     }
 
@@ -580,11 +740,16 @@ export function renderHubShellHtml(index) {
   }
 
   async function refreshIndex() {
+    const btn = document.getElementById('refresh-btn');
     const res = await fetch('/api/index');
     if (res.ok) {
       state = await res.json();
       renderSidebar();
       renderPane();
+      if (btn) {
+        btn.textContent = 'Refreshed';
+        setTimeout(() => { btn.textContent = 'Refresh'; }, 1400);
+      }
     }
   }
 

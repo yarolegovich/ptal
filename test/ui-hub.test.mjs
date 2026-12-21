@@ -93,10 +93,10 @@ test('ptal ui hub serves reports browser, on-demand Product Book/mind map, knowl
     assert.equal(shellRes.status, 200);
     const shellHtml = await shellRes.text();
     assert.match(shellHtml, /PTAL Hub — demo-shop/);
-    assert.match(shellHtml, /Reports browser/);
+    assert.match(shellHtml, /<h2>Reports<\/h2>/);
     assert.match(shellHtml, /Product Book/);
-    assert.match(shellHtml, /Mind Map/);
-    assert.match(shellHtml, /Knowledge Base/);
+    assert.match(shellHtml, /Knowledge/);
+    assert.doesNotMatch(shellHtml, /data-view="mindmap"/);
     assert.doesNotMatch(shellHtml, /<(?:script|link|img)\b[^>]+(?:src|href)="https?:/i);
     for (const m of shellHtml.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)) {
       if (m[0].includes('application/json')) continue;
