@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Design review — PTAL</title>
-  <meta name="description" content="PTAL design review: navigation graph, tactical before/after captures, radical mockups, and an offline review page." />
+  <meta name="description" content="PTAL design review: live Playwright before/after captures, radical mockups, advocate/judge debate, and an interactive preview." />
   <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
@@ -27,60 +27,53 @@
   <header class="doc-hero">
     <div class="doc-hero-inner">
       <h1>Design review</h1>
-      <p>Principal screen review with a navigation graph, tactical before/after pairs, and radical mockups.</p>
+      <p>Tactical UX/DX polish with live before/after captures, plus radical flow and IA mockups debated by fresh advocate and judge subagents.</p>
     </div>
   </header>
 
   <main class="wrap prose">
-    <h2>Capture sweep</h2>
-    <p><code>ptal capture</code> crawls or replays open/GET click steps across
-      viewports, light/dark, and font scales. It captures empty, loading, and
-      error states with fault presets, then writes shots plus a deduplicated
-      <code>design-review-shots/</code> bundle.</p>
-    <pre><code>npx ptal capture
-npx ptal capture --from-shots --run-dir &lt;runDir&gt;</code></pre>
-    <p><code>ptal capture</code> (and <code>--from-shots</code> on existing QA shots)
-      writes <code>nav-graph.json</code>: one node per unique screen, edges
-      labelled with the transition action and frequency, plus entry points and
-      dead ends.</p>
+    <h2>Live capture &amp; inspection</h2>
+    <p>During <code>/ptal-design</code> and <code>/ptal-redesign</code>, your agent
+      drives Playwright directly across desktop (<code>1440×900</code>) and mobile
+      (<code>390×844</code>, <code>375×667</code>) viewports — or captures real CLI
+      <code>--help</code> / API JSON outputs — saving assets under
+      <code>&lt;runDir&gt;/design-review-shots/</code> and inspecting every screenshot
+      with its own eyes.</p>
 
     <h2>Findings</h2>
     <p>Write <code>design-findings.json</code> and an optional
-      <code>design-assessment.md</code>, then validate them with
-      <code>ptal report --design --check</code>.</p>
+      <code>design-assessment.md</code>, run fresh advocate and judge subagents,
+      then render with <code>npx ptal report --design</code>.</p>
     <div class="table-wrap">
       <table>
         <thead><tr><th>Tier</th><th>Meaning</th><th>Evidence</th></tr></thead>
         <tbody>
           <tr>
             <td><code>tactical</code></td>
-            <td>Local CSS/DOM change</td>
-            <td><code>drive inject-css</code> / <code>patch</code> then <code>drive shot</code> for an after capture</td>
+            <td>Local CSS/DOM, CLI copy, or API envelope fix (<code>/ptal-design</code>)</td>
+            <td>Live Playwright <code>addStyleTag</code> / DOM before/after PNGs + <code>375×667</code> regression check (or <code>beforeText</code>/<code>afterText</code> diffs)</td>
           </tr>
           <tr>
             <td><code>radical</code></td>
-            <td>Flow or information-architecture change</td>
-            <td><code>drive mockup</code> renders HTML/CSS to a screenshot; always goes through the advocate</td>
+            <td>Flow, IA, command-tree, or API redesign (<code>/ptal-redesign</code>)</td>
+            <td>Standalone HTML/CSS mockup under <code>proposals/</code> (or spec diff); always goes through the advocate and judge</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p>Each finding also carries <code>direction</code>. Taste-only disputes
-      default to <code>defer-human</code>.
-      <code>ptal report --design --captures</code> checks that every tactical item
-      has a before/after pair and every radical item has a mockup.</p>
+    <p>Each finding carries a <code>direction</code>. Pure taste disputes with no
+      harm evidence default to <code>defer-human</code>.</p>
 
     <h2>Before / after page</h2>
-    <p>After adjudication, <code>ptal report --design</code> writes a unique
+    <p>After adjudication, <code>npx ptal report --design</code> writes a unique
       interactive HTML preview under your OS temp directory and serves it locally:</p>
     <ul>
       <li>Assessment at the top</li>
-      <li>Clickable navigation graph</li>
-      <li>Per-screen findings</li>
-      <li>Tactical fixes: slider or side-by-side before/after</li>
-      <li>Radical redesigns: rendered mockup</li>
-      <li>Advocate counter-case screenshots beside those views</li>
-      <li>Filters for tier, dimension, and verdict</li>
+      <li>Per-screen findings with severity, rationale, and risk</li>
+      <li>Tactical fixes: draggable compare slider or side-by-side before/after</li>
+      <li>Radical redesigns: embedded standalone mockup preview</li>
+      <li>Advocate counter-case screenshots and judge rationale inline</li>
+      <li>Filters for tier, dimension, and verdict, plus live Reject → ledger sync</li>
     </ul>
   </main>
 

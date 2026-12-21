@@ -44,15 +44,15 @@
       </div></article>
       <article class="flow-step"><div>
         <h3>Execute</h3>
-        <p><code>ptal start</code> opens one browser per slot. Drive scripts live under <code>&lt;runDir&gt;/slots/&lt;slot&gt;/drive</code>.</p>
+        <p><code>ptal start</code> exposes isolated localhost slot URLs (or use a running URL directly). Parallel testers drive Playwright, <code>fetch</code>/<code>curl</code>, or isolated temp-<code>HOME</code> shells.</p>
       </div></article>
       <article class="flow-step"><div>
         <h3>Faults</h3>
-        <p><code>ptal faults</code> (and presets) fail APIs through the proxy or the in-browser engine. Responses carry <code>X-PTAL-Fault</code>.</p>
+        <p><code>ptal faults</code> and <code>ptal chaos</code> inject live HTTP failures (tagged <code>X-PTAL-Fault</code>) and scoped process faults without restarting the run.</p>
       </div></article>
       <article class="flow-step"><div>
         <h3>Report</h3>
-        <p>Findings land in <code>findings.jsonl</code>; <code>ptal report</code> builds offline <code>report.html</code>.</p>
+        <p>After fresh-context verification, advocate pushback, and judge verdicts, <code>ptal report</code> renders and serves an interactive HTML report.</p>
       </div></article>
     </div>
 
@@ -63,17 +63,16 @@
         <tbody>
           <tr><td>1</td><td><code>app-model.md</code></td><td>Screens, entities, roles, permissions, key states</td></tr>
           <tr><td>2</td><td><code>scenarios.md</code></td><td>Ranked journeys + multi-user case</td></tr>
-          <tr><td>3</td><td><code>findings.jsonl</code></td><td>Candidate lines; updated in place</td></tr>
-          <tr><td>4</td><td><code>timeline.jsonl</code></td><td>Actions, requests, console, faults, finding ids</td></tr>
-          <tr><td>5</td><td><code>report.md</code> / <code>report.html</code></td><td>Accepted findings + audit trail</td></tr>
+          <tr><td>3</td><td><code>findings.jsonl</code> / <code>report-input.json</code></td><td>Verified findings, CUJs, rechecks, and evidence pointers</td></tr>
+          <tr><td>4</td><td><code>shots/</code>, <code>traces/</code>, <code>transcripts/</code></td><td>Screenshots, HTTP traces, CLI transcripts, and fault/chaos logs</td></tr>
+          <tr><td>5</td><td><code>report.md</code> / <code>report.html</code></td><td>Interactive HTML report with live Reject → ledger sync</td></tr>
         </tbody>
       </table>
     </div>
     <p>Full walkthrough (tree, design-review shots, sample images):
-      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/artifacts.md">artifacts.md</a>. The decisions ledger and product
-      mind map sit beside the run under <code>.ptal/</code>. Resume with
-      <code>npx ptal workflow status --mode qa</code> and
-      <code>npx ptal workflow next --mode qa</code>.</p>
+      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/artifacts.md">artifacts.md</a>. The decisions ledger,
+      rejections baseline, rounds table, and on-demand Product Book sit under <code>.ptal/</code> and can be browsed together
+      via <code>npx ptal ui</code>.</p>
 
     <h2>Multi-user isolation</h2>
     <p>Each slot has its own origin (for example <code>http://127.0.0.1:8101</code>).

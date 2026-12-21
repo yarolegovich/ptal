@@ -1,6 +1,6 @@
 # Deployed targets (direct mode)
 
-A deployed site uses `target.url` on its own. That is direct mode: PTAL does not start a proxy, a backend, or Vite. Each slot is a separate Playwright context, and auth comes from that slot's `storageState`.
+A deployed site uses `target.url` on its own (or `npx ptal start --url <url>`). In direct mode, PTAL does not start a fault-injection proxy, a backend, or Vite — it launches only the local control server (`/_ptal/sync`) and prints a run directory and safety advisory.
 
 ```js
 export default {
@@ -21,10 +21,10 @@ export default {
 };
 ```
 
-`storageState` is a Playwright [storage state](https://playwright.dev/docs/auth) file or object (`cookies` plus `origins` / `localStorage`). Paths are resolved from the config file. Omit it for an anonymous context. A runnable sample pointed at a public page is in [examples/deployed-web/ptal.config.mjs](../examples/deployed-web/ptal.config.mjs).
+Drive the deployed URL directly with Playwright (using one `browser.newContext({ storageState })` per user so cookies and `localStorage` stay isolated) or `curl`/`fetch` for HTTP APIs. A runnable sample pointed at a public page is in [examples/deployed-web/ptal.config.mjs](../examples/deployed-web/ptal.config.mjs).
 
-`ptal start` requires `target.url` to already be up. It opens that URL in one headless browser per slot. Cookies and `localStorage` are not shared across slots. PTAL does not start a proxy. Slots with `faultInjected: true` apply the same presets and `fail-next` rules in the browser, including cross-origin APIs such as `api.example`. `ptal faults` updates that engine, appends `faults.jsonl`, and marks responses with `X-PTAL-Fault`. Slots without `faultInjected` are unchanged, and the default preset is `off`. Combining `target.url` with `target.backend` or `target.frontend` is rejected. Use the [Vite + API config](vite-api.md) when PTAL should launch or proxy local processes.
+Because direct mode does not route traffic through the local proxy, `ptal faults` and `ptal chaos` do not intercept live deployed traffic. If you need simulated network failures on a deployed target, use Playwright's `page.route(...)` directly in your test script. Combining `target.url` with `target.backend` or `target.frontend` is rejected; use the [Vite + API config](vite-api.md) when PTAL should launch or proxy local processes.
 
-> **Do not run writes against production.** Direct mode drives a real deployed host. Form submits, deletes, checkouts, and seed hooks change data there. Requests that are not faulted still reach that host. Prefer a staging URL and read-only journeys. Point `target.url` at production only when you intend to modify real data.
+> **Do not run writes against production.** Direct mode targets a real deployed host. Form submits, deletes, checkouts, and mutations change real data there. Prefer a staging URL and read-only journeys. Point `target.url` at production only when you intend to modify real data.
 
 `ptal start` prints that warning. Hosts whose names do not look like staging, dev, test, or local get an extra confirmation line.

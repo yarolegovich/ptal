@@ -60,13 +60,13 @@
           <article class="flow-step">
             <div>
               <h3>Drive &amp; inject faults</h3>
-              <p>Isolated slots run CUJs. A live proxy (or browser fault engine) fails APIs without restarting the page.</p>
+              <p>Isolated proxy slots run CUJs directly with Playwright or <code>curl</code>/<code>fetch</code>. Live fault presets and process chaos fail APIs without restarting.</p>
             </div>
           </article>
           <article class="flow-step">
             <div>
-              <h3>Capture &amp; review screens</h3>
-              <p>Design sweeps cover viewports, themes, and empty/loading/error states, then dedup into a navigation graph.</p>
+              <h3>Verify &amp; review screens</h3>
+              <p>Fresh verifiers inspect screenshots, traces, and transcripts; tactical design passes prove fixes with live Playwright before/after pairs.</p>
             </div>
           </article>
           <article class="flow-step">
@@ -89,8 +89,7 @@
         <p class="lede">Node.js ≥ 22. Paste the repo to your agent to install, then restart your harness.</p>
         <pre><code>npm i -D github:yarolegovich/ptal
 npx ptal skills install
-npx ptal init
-npx ptal doctor</code></pre>
+npx ptal init</code></pre>
       </section>
 
       <section class="section">
@@ -99,11 +98,11 @@ npx ptal doctor</code></pre>
         <div class="pair">
           <a class="panel" href="qa.html" style="text-decoration:none;color:inherit">
             <h3>QA flow</h3>
-            <p>Artifacts from app-model through report.html, timelines, and multi-user slots.</p>
+            <p>Artifacts from app-model through report.html, isolated slots, and live fault/chaos injection.</p>
           </a>
           <a class="panel" href="design.html" style="text-decoration:none;color:inherit">
             <h3>Design review</h3>
-            <p>Navigation graph, tactical before/after, radical mockups, offline review page.</p>
+            <p>Live Playwright before/after captures, radical mockups, and interactive side-by-side HTML preview.</p>
           </a>
           <a class="panel" href="advocate.html" style="text-decoration:none;color:inherit">
             <h3>Solution advocate</h3>

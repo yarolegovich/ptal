@@ -16,4 +16,4 @@ The `.ptal/decisions.jsonl` ledger is append-only. The next round adds a line an
 
 When a human selects `reject` in a served HTML report or in `ptal ui`, PTAL records a final `decided_by: "human:ui"` rejection in `.ptal/decisions.jsonl` and mirrors a concise bullet into `.ptal/rejections.md` so both the structured ledger (used by `ptal mind-map` and `ptal ui`) and the human-readable baseline stay in sync.
 
-Each completed round appends one summary row to `.ptal/rounds.md` (`npx ptal rounds record --run-dir <dir>`). Subsequent rounds read `.ptal/rounds.md` to rotate behavioral personas across slots and build `<runDir>/wildcard-context.md` from recent `git log` commits. When `--recheck` is enabled, open issues matching `"Found by PTAL"` are assigned to non-chaos slots before chaos begins.
+Each completed round appends one summary row to `.ptal/rounds.md`. Subsequent rounds read `.ptal/rounds.md` to rotate behavioral personas across slots and check recent `git log` commits for a wildcard pass. Open GitHub issues matching `"Found by PTAL"` can optionally be checked via `gh` and assigned to clean sessions before chaos begins.

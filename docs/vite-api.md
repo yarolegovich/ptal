@@ -2,13 +2,13 @@
 
 These steps are enough to point PTAL at a Vite frontend and a separate API. Run them in the app repo.
 
-1. Scaffold the files doctor requires:
+1. Scaffold `ptal.config.mjs` and `.ptal/` baseline files:
 
 ```bash
 npx ptal init
 ```
 
-2. Replace the generated `ptal.config.mjs` with this. `cmd` is what `ptal start` launches. The URLs are what doctor and the proxy call. Change the script names if your `package.json` differs.
+2. Replace the generated `ptal.config.mjs` with this. `cmd` is what `ptal start` launches. The URLs are what `ptal start` polls for readiness and proxies to. Change the script names if your `package.json` differs.
 
 ```js
 export default {
@@ -42,14 +42,11 @@ export default {
       // 'app.apiBaseUrl': '{{slot.origin}}',
     },
   },
-  driver: {
-    viewport: 'iphone-15',
-    locale: 'en-US',
-    colorScheme: 'light',
-    autoAuditOnShot: true,
-    dedupThreshold: 0.98,
-  },
-  slots: './.ptal/personas.mjs',
+  slots: [
+    { id: 'user-primary', port: 8101, role: 'user', faultInjected: false },
+    { id: 'user-peer', port: 8102, role: 'user', faultInjected: false },
+    { id: 'chaos-network', port: 8199, role: 'user', faultInjected: true },
+  ],
   docs: {
     journeys: './.ptal/journeys.md',
     byDesign: './.ptal/by-design.md',
@@ -85,7 +82,7 @@ await api('/api/items');
 
 If the client today uses `VITE_API_URL`, leave that variable empty during a PTAL run so `fetch(\`${import.meta.env.VITE_API_URL}/api/items\`)` stays on the slot origin. A client that calls `http://127.0.0.1:8080` talks to the API directly, so slot isolation and fault injection do not apply to those requests.
 
-The proxy sets `Host` to the API host and forwards the browser's `Origin` (the slot). If the API checks `Origin`, allow the slot origins from `.ptal/personas.mjs` (`http://127.0.0.1:8101`, `http://127.0.0.1:8102`, and `http://127.0.0.1:8199` in the scaffold). Store session cookies without a `Domain` attribute so they stick to the slot host. The proxy forwards the `Cookie` header.
+The proxy sets `Host` to the API host and forwards the browser's `Origin` (the slot). If the API checks `Origin`, allow the slot origins configured in `slots` (`http://127.0.0.1:8101`, `http://127.0.0.1:8102`, and `http://127.0.0.1:8199` in the scaffold). Store session cookies without a `Domain` attribute so they stick to the slot host. The proxy forwards the `Cookie` header.
 
 5. Make the API listen on `127.0.0.1:8080` and return a 2xx from `/healthz` (or set `backend.health` to a path that does). `healthPaths` are extra paths the slot proxy sends to the API instead of Vite. Keep frontend routes out of that list.
 
@@ -98,12 +95,12 @@ The proxy sets `Host` to the API host and forwards the browser's `Origin` (the s
 }
 ```
 
-6. `npx ptal init` wrote `.ptal/personas.mjs`, `.ptal/journeys.md`, `.ptal/by-design.md`, `.ptal/brand-rubric.md`, and `.ptal/rejections.md`. Doctor fails when those Markdown files are missing. An existing rejections log is not overwritten. The scaffold slots are `user-primary` (`8101`), `user-power` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about, `by-design.md` with intentional behavior the review should leave alone, and `brand-rubric.md` with voice, palette, and type.
+6. `npx ptal init` wrote `.ptal/journeys.md`, `.ptal/by-design.md`, `.ptal/brand-rubric.md`, `.ptal/rejections.md`, and `.ptal/rounds.md`. Existing files are left untouched. The scaffold slots are `user-primary` (`8101`), `user-peer` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about, `by-design.md` with intentional behavior the review should leave alone, and `brand-rubric.md` with voice, palette, and type.
 
-7. Run `npx ptal doctor`. With `cmd` set, a stopped Vite process and a stopped API still pass: the check says `start` will launch them. Then run `/ptal`.
+7. Run `npx ptal start` to verify both servers boot and the proxy cluster comes up (then `npx ptal stop`), or go straight to `/ptal`.
 
-`start` prints a run directory, `manifest.json`, the control URL `http://127.0.0.1:8100/_ptal/status`, and one `drive` script per slot at `<runDir>/slots/<slot>/drive`. The slot pages load Vite over HTTP through the proxy. The proxy does not upgrade WebSocket connections, so reload the slot page to see source edits.
+`start` prints a run directory, `manifest.json`, the control URL `http://127.0.0.1:8100/_ptal/status`, and the isolated slot URLs (`http://127.0.0.1:8101`, `:8102`, `:8199`) that your agent drives directly with Playwright. The slot pages load Vite over HTTP through the proxy. The proxy does not upgrade WebSocket connections, so reload the slot page to see source edits.
 
-To attach to servers you already started, delete both `cmd` lines. Doctor then requires `http://127.0.0.1:5173/` and `http://127.0.0.1:8080/healthz` to be up. A runnable local sample in this repo is [examples/basic-web/ptal.config.mjs](../examples/basic-web/ptal.config.mjs). [examples/catalog](../examples/catalog/) is a multi-page sample app.
+To attach to servers you already started, delete both `cmd` lines and make sure `http://127.0.0.1:5173/` and `http://127.0.0.1:8080/healthz` are already running. A runnable local sample in this repo is [examples/basic-web/ptal.config.mjs](../examples/basic-web/ptal.config.mjs). [examples/catalog](../examples/catalog/) is a multi-page sample app.
 
 <a id="review-rounds"></a>

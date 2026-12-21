@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Quickstart — PTAL</title>
-  <meta name="description" content="Install PTAL, run doctor, and point it at a Vite + API app or a deployed host." />
+  <meta name="description" content="Install PTAL skills and point it at a Vite + API app or a deployed host." />
   <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
@@ -27,7 +27,7 @@
   <header class="doc-hero">
     <div class="doc-hero-inner">
       <h1>Quickstart</h1>
-      <p>Install the package and skills, clear doctor, then start a round from the agent.</p>
+      <p>Install the package and skills, scaffold config if needed, then start a round from your agent.</p>
     </div>
   </header>
 
@@ -35,18 +35,18 @@
     <h2>Install</h2>
     <pre><code>npm i -D github:yarolegovich/ptal
 npx ptal skills install
-npx ptal doctor</code></pre>
+npx ptal init          # optional: scaffold .ptal/ baseline &amp; ptal.config.mjs</code></pre>
     <p>Requires Node.js ≥ 22. If the GitHub shorthand cannot authenticate, use
       <code>npm i -D git+ssh://git@github.com/yarolegovich/ptal.git</code>.
-      When Chromium is missing, doctor names
-      <code>npx playwright install --with-deps chromium</code>.</p>
+      For web apps, ensure Chromium is available via
+      <code>npx playwright install chromium</code>.</p>
 
     <h2>Start a round</h2>
     <pre><code>/ptal
 # or
 /ptal-design</code></pre>
     <p><code>npx ptal init</code> writes <code>ptal.config.mjs</code> and
-      <code>.ptal/{personas.mjs,journeys.md,by-design.md,brand-rubric.md,rejections.md,rounds.md}</code>.
+      <code>.ptal/{journeys.md,by-design.md,brand-rubric.md,rejections.md,rounds.md}</code>.
       Run <code>npx ptal ui</code> anytime in your project directory to open the
       local hub (reports browser, Product Book, mind map, and <code>.ptal/</code> knowledge base).</p>
 
@@ -85,18 +85,17 @@ npx ptal doctor</code></pre>
       a staging URL and read-only journeys. Combining <code>target.url</code> with
       <code>target.backend</code> or <code>target.frontend</code> is rejected.</p>
 
-    <h2>Budgets</h2>
+    <h2>Scope &amp; pacing</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Preset</th><th>Subagents</th><th>Shots / slot</th><th>Wall clock</th></tr></thead>
+        <thead><tr><th>Scope</th><th>Subagents</th><th>Evidence</th><th>Advocate &amp; judge</th></tr></thead>
         <tbody>
-          <tr><td><code>quick</code></td><td>2</td><td>4</td><td>3 minutes</td></tr>
-          <tr><td><code>deep</code> (default)</td><td>8</td><td>40</td><td>30 minutes</td></tr>
+          <tr><td><strong>Quick pass</strong></td><td>1–2 focused sessions</td><td>Targeted shots / traces</td><td>P0/P1 &amp; contested items</td></tr>
+          <tr><td><strong>Deep pass</strong></td><td>3–6 persona + wildcard</td><td>Desktop + mobile + faults/chaos</td><td>All open findings &amp; radical proposals</td></tr>
         </tbody>
       </table>
     </div>
-    <pre><code>npx ptal start --quick</code></pre>
-    <p>Advocate caps and flags: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/budget.md">budget.md</a>. Layout map:
+    <p>More on scoping: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/budget.md">budget.md</a>. Layout map:
       <a href="https://github.com/yarolegovich/ptal/blob/main/docs/layout.md">layout.md</a>.</p>
   </main>
 

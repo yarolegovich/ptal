@@ -52,7 +52,7 @@
         <tbody>
           <tr><td>Severity</td><td>At least P2 (P0 is most severe)</td></tr>
           <tr><td>Radical design findings</td><td>Any severity; still counts as one advocate call</td></tr>
-          <tr><td>Per-run call cap</td><td>Budget preset (<code>quick</code> / <code>deep</code>)</td></tr>
+          <tr><td>Per-run scope</td><td>All open findings on deep passes; P0/P1 &amp; contested on quick passes</td></tr>
         </tbody>
       </table>
     </div>
@@ -62,9 +62,9 @@
     <h2>Plain-Markdown debate</h2>
     <p>The orchestrator dispatches a fresh-context advocate subagent with the
       open findings and their evidence (no reviewer private notes). The advocate
-      investigates the repo and optional <code>advocate</code> browser slot,
-      then replies directly in plain Markdown with checkable pointers — no
-      strict JSONL pipeline required.</p>
+      inspects the repo, git history, design-system specs, and optional read-only
+      Playwright checks, then replies directly in plain Markdown with checkable
+      pointers — no strict JSONL pipeline required.</p>
   </main>
 
   <footer class="site-footer">

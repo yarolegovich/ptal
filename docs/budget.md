@@ -1,17 +1,10 @@
-# Budget and run controls
+# Scope & pacing
 
-`ptal.config.mjs` may set `budget.preset` to `quick` or `deep` (the default is deep). CLI flags win: `--quick`, `--deep`, `--max-subagents`, `--screenshots-per-slot`, `--wall-clock-ms`, `--advocate-severity`, and `--max-advocate-calls`.
+PTAL is skill-driven rather than enforcing rigid CLI budget timers: ask your agent for a **quick** targeted pass or a **deep** multi-persona sweep directly in your prompt (for example, `/ptal focus on checkout` vs. `/ptal full pass with chaos`).
 
-| Preset | Subagents | Screenshots / slot | Wall clock | Advocate |
-|---|---:|---:|---:|---|
-| `quick` | 2 | 4 | 180000 ms (3 minutes) | severity at least P1, 2 advocate calls |
-| `deep` | 8 | 40 | 1800000 ms (30 minutes) | severity at least P2, 24 advocate calls |
+| Scope | Suggested subagents | Evidence | Advocate & Judge |
+| :--- | :--- | :--- | :--- |
+| **Quick pass** | 1–2 focused sessions | Targeted screenshots / traces for the changed flow | Run on P0/P1 findings and any contested item |
+| **Deep pass** | 3–6 parallel persona + wildcard sessions | Desktop + mobile PNGs, HTTP faults, and seeded process chaos | Run on all open findings (P0, P1, P2) and all radical proposals |
 
-P0 is the most severe. The default threshold P2 means the advocate runs for P0, P1, and P2. A radical finding qualifies at any severity and still counts as one advocate call. `ptal start` writes `<runDir>/budget.json`, and `shot` refuses another PNG after the slot cap or after `deadlineAt`.
-
-```bash
-npx ptal start --quick
-npx ptal start --wall-clock 60m
-```
-
-The stated limit for `--quick` is 180000 ms. A quick pass of the example finishes inside that limit. Command details are in [docs/cli.md](docs/cli.md).
+P0 is the most severe. Every radical `/ptal-redesign` proposal goes through the fresh-context advocate and judge regardless of severity. Command details are in [docs/cli.md](docs/cli.md).

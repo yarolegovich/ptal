@@ -112,7 +112,7 @@ test('Vite + API integrate guide lives in docs/vite-api.md', () => {
     'journeys.md',
     'by-design.md',
     'faultInjected',
-    'npx ptal doctor',
+    'npx ptal start',
     '/ptal',
     "host: '127.0.0.1'",
     'strictPort: true',

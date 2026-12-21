@@ -1,7 +1,7 @@
 # Finding Triage, Deduplication & Report Template
 
-After all CUJ tester subagents finish and `ptal logs --errors` + `ptal capture --from-shots`
-have run, synthesize raw session notes into one actionable report.
+After all CUJ tester subagents finish and `ptal logs --errors` has been inspected,
+synthesize raw session notes into one actionable report.
 
 ## 1. Deduplication & Root-Cause Grouping Rules
 
@@ -15,9 +15,10 @@ have run, synthesize raw session notes into one actionable report.
    - If a chaos slot encountered an `[injected:*]` error, verify whether the
      app handled it gracefully (filter out) or mishandled it (keep under
      **Network Resilience**).
-3. **Include DOM Layout Audit signals**: Review `design-review-shots/INDEX.md`
-   for automated `mid-word-wrap`, `fixed-bar-occlusion`, `horizontal-overflow`,
-   `small-tap-target`, and `offscreen-alert` warnings corroborated by PNGs.
+3. **Include visual screenshot checks**: Inspect saved PNGs under `shots/<slot>/`
+   with your own eyes for layout clipping, fixed-bar occlusion, horizontal
+   overflow, broken contrast, or unusable tap targets on narrow viewports
+   (`390×844` / `375×667`).
 4. **Group by primary lens** (sorted by severity within each group):
    - **Correctness / Bugs** — broken functionality, wrong state, data loss,
      security/guardrail failures, severe layout clipping/occlusion, unhandled
@@ -50,7 +51,7 @@ no separate JSONL file is required):
 - `graceful-fault` — a fault-injected slot showed a handled error response
 - `nitpick` — a purely subjective aesthetic note without usability impact (typically P2)
 - `edge-case` — an empty-state or rare-path note without meaningful user impact (typically P2)
-- `no-evidence` — lacks concrete evidence (not observed in screenshots, sidecars, `netlog`, or logs)
+- `no-evidence` — lacks concrete evidence (not observed in screenshots, `.trace.json`, `.transcript.json`, `faults.jsonl`, `chaos.jsonl`, or server logs)
 
 ---
 
@@ -66,7 +67,7 @@ no separate JSONL file is required):
 - **Sessions Run**: `<N>` concurrent slots (`<M>` normal + `<K>` fault-injected)
 - **Non-Injected Backend Errors**: `<count>` (from `server.log`)
 - **Injected Faults Exercised**: `<count>` (from `faults.jsonl`)
-- **Curated Screenshots**: `<uniqueCount>` unique / `<totalScanned>` total (`design-review-shots/INDEX.md`)
+- **Captured Evidence**: `<count>` screenshots / traces / transcripts (`<runDir>/`)
 
 ## Executive Summary
 
@@ -95,7 +96,7 @@ no separate JSONL file is required):
 - **Repro steps**: 1. ... 2. ... 3. ...
 - **Observed**: ...
 - **Expected**: ...
-- **Evidence**: Screenshot path, `meta.json` audit warning, `netlog`, or `server.log` reference
+- **Evidence**: Screenshot path, `.trace.json` / `.transcript.json`, `faults.jsonl` / `chaos.jsonl`, `server.log`, or `file:line` reference
 
 ### Network Resilience
 *(same structure, or "No actionable issues found.")*
