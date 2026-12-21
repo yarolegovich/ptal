@@ -346,7 +346,7 @@ test('finding text is escaped and a taste default does not override a ledger ver
   assert.equal(html.split('<script').length - 1, 1);
 });
 
-test('ptal design-review --html writes an offline page and leaves findings unchanged', () => {
+test('ptal report --design writes an offline page and leaves findings unchanged', () => {
   const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-html-'));
   try {
     const outDir = path.join(runDir, 'design-review-shots');

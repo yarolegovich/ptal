@@ -101,6 +101,17 @@ test('writeFindingsReport renders compact UI, 2-paragraph What/Why, Fix/Risks, d
     assert.match(html, /src\/App\.jsx:58/);
     assert.match(html, /DF-0001/);
     assert.match(html, /custom-id-99/);
+    // P0, P1, and P2 severity badges use distinct semantic color tokens
+    assert.match(html, /\.sev-p0\s*\{[^}]*--p0-ink/);
+    assert.match(html, /\.sev-p1\s*\{[^}]*--p1-ink/);
+    assert.match(html, /\.sev-p2\s*\{[^}]*--p2-ink/);
+    const p0Color = html.match(/--p0:\s*([^;]+);/)?.[1];
+    const p1Color = html.match(/--p1:\s*([^;]+);/)?.[1];
+    const p2Color = html.match(/--p2:\s*([^;]+);/)?.[1];
+    assert.ok(p0Color && p1Color && p2Color);
+    assert.notEqual(p0Color, p1Color);
+    assert.notEqual(p1Color, p2Color);
+    assert.notEqual(p0Color, p2Color);
 
     fs.rmSync(out1.htmlPath, { force: true });
     fs.rmSync(out2.htmlPath, { force: true });
