@@ -246,12 +246,6 @@ export const STUDIO_DARK_TOKENS_CSS = `
   --mono: var(--ptal-mono);
 `;
 
-// Backward-compatible aliases pointing to the unified Studio Monograph tokens
-export const EDITORIAL_DARK_TOKENS_CSS = STUDIO_DARK_TOKENS_CSS;
-export const EDITORIAL_LIGHT_TOKENS_CSS = STUDIO_LIGHT_TOKENS_CSS;
-export const REPORT_LIGHT_TOKENS_CSS = STUDIO_LIGHT_TOKENS_CSS;
-export const REPORT_DARK_TOKENS_CSS = STUDIO_DARK_TOKENS_CSS;
-
 /** Client-side HTML escaping function shared across inline report scripts. */
 export const CLIENT_ESC_JS = `function ptalEsc(s) {
   return String(s == null ? '' : s)

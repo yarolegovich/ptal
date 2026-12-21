@@ -27,7 +27,3 @@ export const DECISION_FIELDS = [
 ];
 
 export const VERDICTS = ['accept', 'accept-modified', 'reject', 'defer-human', 'needs-evidence'];
-
-export const FILTER_REASONS = ['by-design', 'graceful-fault', 'nitpick', 'edge-case', 'no-evidence'];
-
-export const FILTER_ACTOR = 'filter';

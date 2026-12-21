@@ -7,7 +7,6 @@ export function defaultSlots() {
       role: 'standard',
       seeded: false,
       faultInjected: false,
-      viewport: 'iphone-15',
       journey: 'Add a mug, capture the stale cart count, then open the lift-cta fix.',
     },
     {
@@ -17,7 +16,6 @@ export function defaultSlots() {
       role: 'standard',
       seeded: false,
       faultInjected: true,
-      viewport: 'iphone-15',
       journey: 'Checkout once under fail-next POST /api/checkout html-502.',
     },
     {
@@ -27,7 +25,6 @@ export function defaultSlots() {
       role: 'standard',
       seeded: false,
       faultInjected: false,
-      viewport: 'iphone-se',
       journey: 'Compare the catalog with the lift-cta fix on a 375px viewport.',
     },
   ];

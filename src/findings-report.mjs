@@ -21,8 +21,8 @@ import { recordHumanRejection } from './rejections.mjs';
 import {
   IMAGE_MIME,
   REPORT_ASSET_MIME,
-  REPORT_DARK_TOKENS_CSS,
-  REPORT_LIGHT_TOKENS_CSS,
+  STUDIO_DARK_TOKENS_CSS,
+  STUDIO_LIGHT_TOKENS_CSS,
   buildThemeToggleJs,
   buildToastJs,
   renderReportMetaTags,
@@ -630,14 +630,14 @@ ${renderReportMetaTags({ kind: 'qa', project, runDir })}
 <title>${escapeHtml(title)}</title>
   <style>
   :root {
-    ${REPORT_LIGHT_TOKENS_CSS}
+    ${STUDIO_LIGHT_TOKENS_CSS}
   }
   :root[data-theme="dark"] {
-    ${REPORT_DARK_TOKENS_CSS}
+    ${STUDIO_DARK_TOKENS_CSS}
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      ${REPORT_DARK_TOKENS_CSS}
+      ${STUDIO_DARK_TOKENS_CSS}
     }
   }
   * { box-sizing: border-box; }

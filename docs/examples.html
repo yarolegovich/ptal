@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Examples — PTAL</title>
-  <meta name="description" content="Runnable PTAL examples: basic-web, catalog, buggy-shop, deployed-web, and rn-splittab." />
+  <meta name="description" content="Runnable PTAL examples: basic-web, catalog, buggy-shop, buggy-api, buggy-cli, deployed-web, and rn-splittab." />
   <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
@@ -27,7 +27,7 @@
   <header class="doc-hero">
     <div class="doc-hero-inner">
       <h1>Examples</h1>
-      <p>Five sample apps under <code>examples/</code> — local proxy, crawl target, planted bugs, direct mode, and React Native Web.</p>
+      <p>Seven sample apps under <code>examples/</code> — local proxy, multi-page catalog, planted web/API/CLI bugs, direct mode, and React Native Web.</p>
     </div>
   </header>
 
@@ -49,6 +49,16 @@
         <pre style="margin-top:0.75rem;box-shadow:none"><code>node examples/buggy-shop/run-ci.mjs</code></pre>
       </article>
       <article class="panel">
+        <h3>buggy-api</h3>
+        <p>HTTP API target (<code>target.kind: 'api'</code>) with multi-user
+          slots and fault/chaos proxy support.</p>
+      </article>
+      <article class="panel">
+        <h3>buggy-cli</h3>
+        <p>CLI target (<code>target.kind: 'cli'</code>) exercised in isolated
+          temp-<code>HOME</code> sandboxes with concurrency and signal tests.</p>
+      </article>
+      <article class="panel">
         <h3>rn-splittab</h3>
         <p>Simple 3-tab React Native expense splitter (rendered via
           <code>react-native-web</code> + Vite) with a shared Node API, multi-user
@@ -64,7 +74,7 @@
     </div>
 
     <h2>Sample report</h2>
-    <p>Static HTML report used in the README:</p>
+    <p>Static HTML report shown in the artifact walkthrough:</p>
     <ul>
       <li><a href="samples/report.html">samples/report.html</a></li>
       <li><a href="samples/report-findings.png">report-findings.png</a></li>

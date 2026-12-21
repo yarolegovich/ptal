@@ -87,5 +87,5 @@ npx ptal report \
 
 - Writes a **new** unique file under your OS temp directory (`<tmpdir>/ptal-reports/`, i.e. `os.tmpdir()` — never overwrites previous reports or any `report.md`).
 - Serves the HTML on `http://127.0.0.1:<random-port>/` and prints the clickable link.
-- Selecting `reject` in the UI saves the entry (with the comment as reason, if provided) to `.ptal/rejections.md`.
+- Selecting `reject` in the UI records the rejection (with the comment as reason, if provided) to both `.ptal/decisions.jsonl` and `.ptal/rejections.md`.
 - Every row includes an optional **comment** field; **Copy decisions** copies an LLM-ready Markdown summary associating each decision and comment (including comments on undecided items) with its finding.

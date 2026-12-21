@@ -8,7 +8,6 @@ export function defaultSlots() {
       role: 'admin',
       seeded: true,
       faultInjected: false,
-      viewport: 'iphone-15',
       journey: 'Add an expense, verify totals/balances update, delete an expense, and invite a member.',
     },
     {
@@ -19,7 +18,6 @@ export function defaultSlots() {
       role: 'member',
       seeded: true,
       faultInjected: false,
-      viewport: 'iphone-15',
       journey: 'Observe expenses added by Alice, check that Alice-paid expenses cannot be deleted, and test settling up.',
     },
     {
@@ -30,7 +28,6 @@ export function defaultSlots() {
       role: 'member',
       seeded: true,
       faultInjected: true,
-      viewport: 'iphone-15',
       journey: 'Exercise add-expense, settle-up, and invite under write-500, html-502, and offline -> off.',
     },
     {
@@ -41,7 +38,6 @@ export function defaultSlots() {
       role: 'admin',
       seeded: true,
       faultInjected: false,
-      viewport: 'iphone-se',
       journey: 'Inspect header wrapping, FAB overlap at the bottom of the list, tap targets, and modal layout on 375px.',
     },
   ];

@@ -48,7 +48,7 @@ export async function cmdReport(args = []) {
   if (hasFlag(args, '--design')) {
     const { cmdDesignReview } = await import('./design-review-html.mjs');
     const passthrough = args.filter((arg) => arg !== '--design');
-    return await cmdDesignReview(['--html', ...passthrough]);
+    return await cmdDesignReview(passthrough);
   }
 
   const inputArg = getArg(args, '--input', '');

@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { injectProcessFault, planChaosSchedule } from '../src/chaos.mjs';
+import { BUILTIN_PROCESS_FAULTS, injectProcessFault, planChaosSchedule } from '../src/chaos.mjs';
 import { cmdStart, cmdStop } from '../src/harness.mjs';
 import { createFaultEngine } from '../src/proxy.mjs';
 
@@ -43,6 +42,7 @@ test('createFaultEngine with identical seed reproduces exact probabilistic custo
 });
 
 test('planChaosSchedule is deterministic for a given seed', () => {
+  assert.deepEqual(BUILTIN_PROCESS_FAULTS, ['server-freeze', 'server-kill', 'server-restart']);
   const p1 = planChaosSchedule({ seed: 4242, count: 6, interval: '10:30', hold: '2:8' });
   const p2 = planChaosSchedule({ seed: 4242, count: 6, interval: '10:30', hold: '2:8' });
   const p3 = planChaosSchedule({ seed: 4243, count: 6, interval: '10:30', hold: '2:8' });
@@ -152,5 +152,3 @@ s.listen(${backendPort}, '127.0.0.1');
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
-
-void http;

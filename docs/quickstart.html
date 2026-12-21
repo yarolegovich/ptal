@@ -64,10 +64,14 @@ npx ptal init          # optional: scaffold .ptal/ baseline &amp; ptal.config.mj
     frontend: { mode: 'proxy', cmd: 'npm run dev', url: 'http://127.0.0.1:5173', health: '/' },
   },
   proxy: { apiPrefixes: ['/api/'], healthPaths: ['/healthz'] },
-  slots: './.ptal/personas.mjs',
+  slots: [
+    { id: 'user-primary', port: 8101, role: 'user', faultInjected: false },
+    { id: 'chaos-network', port: 8199, role: 'user', faultInjected: true },
+  ],
 };</code></pre>
     <p>Bind Vite with <code>host: '127.0.0.1'</code>, <code>port: 5173</code>,
-      <code>strictPort: true</code>. Full config is in the README.</p>
+      <code>strictPort: true</code>. Full config is in
+      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/vite-api.md">vite-api.md</a>.</p>
 
     <h2 id="direct">Deployed host (direct mode)</h2>
     <p>Set <code>target.url</code> alone. PTAL does not start a proxy or local

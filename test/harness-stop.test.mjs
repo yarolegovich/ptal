@@ -201,7 +201,7 @@ test('stop kills backend and frontend process groups, not only shell wrappers', 
   const fixture = await makeFixture();
   let started = false;
   try {
-    await cmdStart(['--config', fixture.configPath, '--no-browsers', '--skip-seed']);
+    await cmdStart(['--config', fixture.configPath, '--skip-seed']);
     started = true;
 
     const state = JSON.parse(fs.readFileSync(path.join(fixture.workDir, 'state.json'), 'utf8'));
@@ -268,7 +268,7 @@ test('startup failure kills backend and frontend process groups', {
   let started = false;
   try {
     await assert.rejects(
-      () => cmdStart(['--config', fixture.configPath, '--no-browsers', '--skip-seed']),
+      () => cmdStart(['--config', fixture.configPath, '--skip-seed']),
       /frontend dev server not reachable/i,
     );
 

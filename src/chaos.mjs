@@ -2,10 +2,10 @@
 /**
  * Seeded, replayable process-level chaos engine (`ptal chaos`).
  *
- * Scoped strictly to processes owned by the active PTAL run (recorded in
- * `state.json` and `<runDir>/slots/<slot>/bg.json`). Never touches unrelated
- * host processes. Every injected fault is appended to `<runDir>/chaos.jsonl`
- * with the seed so any chaos schedule can be replayed with `--seed <n>`.
+ * Scoped strictly to managed backend processes owned by the active PTAL run
+ * (recorded in `state.json`). Never touches unrelated host processes. Every
+ * injected fault is appended to `<runDir>/chaos.jsonl` with the seed so any
+ * chaos schedule can be replayed with `--seed <n>`.
  */
 
 import { execSync, spawn } from 'node:child_process';
@@ -16,36 +16,17 @@ import { pathToFileURL } from 'node:url';
 import { resolveStateFile } from './config.mjs';
 import { getArg, hasFlag, mulberry32, normalizeSeed } from './utils.mjs';
 
-function loadBgRegistry(slotDir) {
-  const file = path.join(slotDir, 'bg.json');
-  if (!fs.existsSync(file)) return [];
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveBgRegistry(slotDir, entries) {
-  const file = path.join(slotDir, 'bg.json');
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(entries, null, 2)}\n`, 'utf8');
-}
-
 export const BUILTIN_PROCESS_FAULTS = [
   'server-freeze',
   'server-kill',
   'server-restart',
-  'slot-bg-freeze',
-  'slot-bg-kill',
 ];
 
 export const CHAOS_HELP = `ptal chaos — seeded process-level chaos scoped to the active PTAL run
 
 Usage:
   ptal chaos start [--seed <n>] [--interval 60:180] [--hold 5:30] [--minutes 25] [--faults list]
-  ptal chaos once <fault> [--hold <sec>] [--target backend|<slot>:<bgId>] [--seed <n>]
+  ptal chaos once <fault> [--hold <sec>] [--seed <n>]
   ptal chaos status
   ptal chaos stop
 
@@ -129,21 +110,6 @@ function appendChaosLog(logPath, entry) {
   return line;
 }
 
-function listSlotBgTargets(runDir) {
-  const slotsRoot = path.join(runDir, 'slots');
-  if (!fs.existsSync(slotsRoot)) return [];
-  const targets = [];
-  for (const slotId of fs.readdirSync(slotsRoot)) {
-    const slotDir = path.join(slotsRoot, slotId);
-    for (const entry of loadBgRegistry(slotDir)) {
-      if (isPidAlive(entry.pid)) {
-        targets.push({ slotId, slotDir, entry });
-      }
-    }
-  }
-  return targets;
-}
-
 function respawnBackend(stateFile, state) {
   const spec = state.backendSpec;
   if (!spec?.cmd) return { restarted: false, reason: 'backend was attached (no cmd to restart)' };
@@ -176,9 +142,7 @@ export async function injectProcessFault({
   runDir,
   seed,
   holdSec = 5,
-  targetFilter = '',
   customFaults = {},
-  rng = mulberry32(seed),
   activeFrozen = new Set(),
 }) {
   const chaosLogPath = path.join(runDir, 'chaos.jsonl');
@@ -267,35 +231,6 @@ export async function injectProcessFault({
     });
   }
 
-  if (fault === 'slot-bg-freeze' || fault === 'slot-bg-kill') {
-    let candidates = listSlotBgTargets(runDir);
-    if (targetFilter) {
-      candidates = candidates.filter((c) => `${c.slotId}:${c.entry.id}` === targetFilter || c.slotId === targetFilter);
-    }
-    const chosen = pick(rng, candidates);
-    if (!chosen) {
-      return appendChaosLog(chaosLogPath, { seed, fault, target: targetFilter || 'slot-bg', outcome: 'skipped', detail: 'no live slot bg daemons' });
-    }
-    const label = `${chosen.slotId}:${chosen.entry.id}`;
-    const pid = chosen.entry.pid;
-    if (fault === 'slot-bg-freeze') {
-      signalGroup(pid, 'SIGSTOP');
-      activeFrozen.add(pid);
-      appendChaosLog(chaosLogPath, { seed, fault, target: label, pid, holdSec, outcome: 'started' });
-      try {
-        await sleep(holdSec * 1000);
-      } finally {
-        signalGroup(pid, 'SIGCONT');
-        activeFrozen.delete(pid);
-      }
-      return appendChaosLog(chaosLogPath, { seed, fault, target: label, pid, holdSec, outcome: 'resumed' });
-    }
-    signalGroup(pid, 'SIGKILL');
-    const rest = loadBgRegistry(chosen.slotDir).filter((e) => e.id !== chosen.entry.id);
-    saveBgRegistry(chosen.slotDir, rest);
-    return appendChaosLog(chaosLogPath, { seed, fault, target: label, pid, outcome: 'killed' });
-  }
-
   throw new Error(`Unknown process chaos fault "${fault}". Valid: ${BUILTIN_PROCESS_FAULTS.join(', ')}`);
 }
 
@@ -380,7 +315,6 @@ async function runDaemonLoop(cfg) {
       seed,
       holdSec,
       customFaults,
-      rng,
       activeFrozen,
     });
   }
@@ -428,14 +362,12 @@ export async function cmdChaos(args = []) {
       throw new Error(`usage: ptal chaos once <fault> (valid: ${BUILTIN_PROCESS_FAULTS.join(', ')})`);
     }
     const holdSec = Number(getArg(args, '--hold', '2'));
-    const targetFilter = getArg(args, '--target', '');
     const entry = await injectProcessFault({
       fault,
       stateFile,
       runDir,
       seed,
       holdSec: Number.isFinite(holdSec) ? holdSec : 2,
-      targetFilter,
       customFaults: config.chaos?.custom || {},
     });
     console.log(JSON.stringify(entry));
@@ -450,7 +382,7 @@ export async function cmdChaos(args = []) {
     const rawFaults = getArg(args, '--faults', '');
     const faults = rawFaults
       ? rawFaults.split(',').map((f) => f.trim()).filter(Boolean)
-      : config.chaos?.faults || ['server-freeze', 'server-restart', 'server-kill', 'slot-bg-freeze', 'slot-bg-kill'];
+      : config.chaos?.faults || [...BUILTIN_PROCESS_FAULTS];
 
     const cfgPath = path.join(runDir, 'chaos-config.json');
     writeJsonSafe(cfgPath, {

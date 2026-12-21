@@ -22,8 +22,8 @@ import { PRODUCT_MAP_FILES, writeProductMap } from './product-map.mjs';
 import { readRejections, recordHumanRejection, rejectionsFile } from './rejections.mjs';
 import {
   CLIENT_ESC_JS,
-  EDITORIAL_DARK_TOKENS_CSS,
-  EDITORIAL_LIGHT_TOKENS_CSS,
+  STUDIO_DARK_TOKENS_CSS,
+  STUDIO_LIGHT_TOKENS_CSS,
   IMAGE_MIME,
   REPORT_ASSET_MIME,
   buildThemeToggleJs,
@@ -301,14 +301,14 @@ export function renderHubShellHtml(index) {
 <title>PTAL Hub — ${escapeHtml(index.projectName)}</title>
 <style>
   :root {
-    ${EDITORIAL_LIGHT_TOKENS_CSS}
+    ${STUDIO_LIGHT_TOKENS_CSS}
   }
   :root[data-theme="dark"] {
-    ${EDITORIAL_DARK_TOKENS_CSS}
+    ${STUDIO_DARK_TOKENS_CSS}
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
-      ${EDITORIAL_DARK_TOKENS_CSS}
+      ${STUDIO_DARK_TOKENS_CSS}
     }
   }
   * { box-sizing: border-box; }

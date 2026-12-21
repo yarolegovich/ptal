@@ -2,9 +2,9 @@
  * Interactive design review page.
  *
  * `ptal report --design` reads design findings and renders an editorial
- * side-by-side comparison page (inspired by a dark before/after showcase):
+ * side-by-side comparison page:
  * - Sticky top bar with Side-by-side / Compare slider toggle and "Copy feedback"
- * - Scrollable section pill nav jumping to assessment, graph, and each change
+ * - Scrollable section pill nav jumping to assessment and each change
  * - Side-by-side Current vs. Suggested preview (images and standalone HTML mockups)
  * - Per-change decision selector (accept / file issue / reject) + optional comment
  *   persisted in localStorage and associated with each change in "Copy feedback"
@@ -20,8 +20,8 @@ import { serveReport, uniqueReportPath } from './findings-report.mjs';
 import { VERDICTS } from './constants.mjs';
 import {
   IMAGE_MIME,
-  REPORT_DARK_TOKENS_CSS,
-  REPORT_LIGHT_TOKENS_CSS,
+  STUDIO_DARK_TOKENS_CSS,
+  STUDIO_LIGHT_TOKENS_CSS,
   buildThemeToggleJs,
   buildToastJs,
   renderInlineMarkdown,
@@ -568,7 +568,7 @@ export function buildDesignReviewModel({
   inlineOutsideRun = false,
 } = {}) {
   if (!runDir || !htmlDir) throw new Error('design review html requires a run directory');
-  assertDesignFindings(doc, graph);
+  assertDesignFindings(doc);
   const safeGraph = graph && typeof graph === 'object' ? graph : { nodes: [], edges: [] };
   const extraDirs = [safeGraph.outputDir, ...assetDirs].filter(Boolean);
   const scope = { runDir, htmlDir, extraDirs, served, inlineOutsideRun };
@@ -1289,7 +1289,7 @@ function buildClientScript(clientData) {
 }
 
 const DESIGN_DARK_OVERRIDES = `
-  ${REPORT_DARK_TOKENS_CSS}
+  ${STUDIO_DARK_TOKENS_CSS}
   --topbar-bg: rgba(11, 11, 12, 0.94);
   --nav-bg: rgba(11, 11, 12, 0.94);
   --shadow-card: none;
@@ -1302,7 +1302,7 @@ const DESIGN_DARK_OVERRIDES = `
 
 const PAGE_STYLE = `
 :root {
-  ${REPORT_LIGHT_TOKENS_CSS}
+  ${STUDIO_LIGHT_TOKENS_CSS}
   --topbar-bg: rgba(255, 255, 255, 0.94);
   --nav-bg: rgba(255, 255, 255, 0.94);
   --shadow-card: none;
