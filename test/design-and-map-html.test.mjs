@@ -299,7 +299,7 @@ test('product mind-map renders full Product Book sections from .ptal/product-boo
           conceptFlow: {
             title: 'What goes in, what comes out',
             columns: [
-              { heading: 'YOU ENTER', nodes: [{ title: 'Expenses', sub: 'amount, split', tier: 'free' }] },
+              { title: 'YOU ENTER', nodes: [{ t: 'Expenses', s: 'amount, split', tier: 'free' }] },
               {
                 heading: 'ENGINE',
                 nodes: [{ title: 'Balance solver', sub: 'min transfers', tier: 'core' }],
@@ -337,12 +337,12 @@ test('product mind-map renders full Product Book sections from .ptal/product-boo
           mechanics: {
             plans: {
               tiers: ['Free', 'Pro'],
-              rows: [{ feature: 'Basic splits', values: ['●', '●'] }, { feature: 'Auto-settle', values: ['lock', '●'] }],
+              rows: [{ label: 'Basic splits', vals: ['●', '●'] }, { feature: 'Auto-settle', values: ['lock', '●'] }],
               footnote: 'Server enforces plan checks.',
             },
             pipeline: {
               title: 'How a balance gets made',
-              stages: [{ title: 'App', detail: 'POST /expense' }, { title: 'Server', detail: 'recomputes ledger' }],
+              stages: ['Capture input', { title: 'Server', detail: 'recomputes ledger' }],
             },
             invariants: { title: 'Idempotency', items: ['Duplicate POST keys are ignored'] },
             limits: [{ value: '50', label: 'expenses / day (Free)' }],
@@ -363,6 +363,11 @@ test('product mind-map renders full Product Book sections from .ptal/product-boo
     assert.match(html, /class="flow"/);
     assert.match(html, /id="cadence"/);
     assert.match(html, /Return triggers on one timeline/);
+    assert.match(html, /YOU ENTER/);
+    assert.match(html, /Expenses/);
+    assert.match(html, /amount, split/);
+    assert.match(html, /Basic splits/);
+    assert.match(html, /Capture input/);
     assert.match(html, /How a balance gets made/);
     assert.match(html, /Hard guardrails/);
     assert.match(html, /Gap today/);
