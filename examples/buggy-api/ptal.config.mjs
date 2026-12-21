@@ -9,7 +9,6 @@ export default {
       logFile: 'server.log',
     },
   },
-  smoke: { cmd: 'curl -sf http://127.0.0.1:18190/healthz' },
   proxy: {
     apiPrefixes: ['/'],
     healthPaths: ['/healthz'],

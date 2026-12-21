@@ -19,7 +19,6 @@ export default {
   },
   proxy: {
     controlPort: 18200,
-    driverBasePort: 19801,
     apiPrefixes: ['/api/'],
     healthPaths: ['/healthz'],
     writeMethods: ['POST', 'PUT', 'PATCH', 'DELETE'],
@@ -27,13 +26,6 @@ export default {
       'splittab.userEmail': slot.email || 'alice@example.test',
       'splittab.userName': slot.name || 'Alice',
     }),
-  },
-  driver: {
-    viewport: 'iphone-15',
-    locale: 'en-US',
-    colorScheme: 'light',
-    autoAuditOnShot: true,
-    dedupThreshold: 0.98,
   },
   slots: './.ptal/personas.mjs',
   docs: {

@@ -1,5 +1,4 @@
-// Example app for `ptal discover`. The frontend is a static site.
-// Discover crawls it with GET only and does not submit the write forms.
+// Multi-page static example app for modeling and design review.
 
 export default {
   name: 'catalog',

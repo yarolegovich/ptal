@@ -1,10 +1,7 @@
-// Direct mode: one Playwright context per slot, no fault-injection proxy.
-// Auth for a real app is a Playwright storageState file on the slot
-// (cookies + localStorage). This sample points at a public read-only page and
-// uses anonymous contexts.
-//
-// A slot with faultInjected: true applies presets and fail-next in the browser,
-// including cross-origin APIs such as https://api.example. The proxy is not used.
+// Direct mode: targets a deployed URL with no local fault-injection proxy.
+// Drive each slot directly in Playwright with its own BrowserContext (and
+// optional storageState for auth). This sample points at a public read-only
+// page.
 //
 // Do not run writes against production. Point target.url at staging unless you
 // intend to modify real data, and prefer read-only journeys.
@@ -26,9 +23,4 @@ export default {
       journey: 'Open the deployed site as account B.',
     },
   ],
-  driver: {
-    viewport: 'desktop-1440',
-    locale: 'en-US',
-    colorScheme: 'light',
-  },
 };

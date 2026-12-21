@@ -27,17 +27,6 @@ export default {
       'app.testSlot': '{{slot.id}}',
     },
   },
-  driver: {
-    viewport: 'iphone-15', // 'iphone-se' | 'iphone-15' | 'pixel-8' | 'desktop-1440' | 'WxH'
-    locale: 'en-US',
-    colorScheme: 'light',
-    autoAuditOnShot: true,
-    dedupThreshold: 0.98,
-  },
-  // `npx ptal start --quick` switches to the 3-minute quick preset.
-  budget: {
-    preset: 'deep',
-  },
   slots: './.ptal/personas.mjs',
   docs: {
     journeys: './.ptal/journeys.md',

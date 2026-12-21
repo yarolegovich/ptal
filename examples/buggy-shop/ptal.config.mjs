@@ -16,18 +16,10 @@ export default {
   },
   proxy: {
     controlPort: 18100,
-    driverBasePort: 19701,
     apiPrefixes: ['/api/'],
     healthPaths: ['/healthz'],
     authPaths: ['/api/auth'],
     writeMethods: ['POST', 'PUT', 'PATCH', 'DELETE'],
-  },
-  driver: {
-    viewport: 'iphone-15',
-    locale: 'en-US',
-    colorScheme: 'light',
-    autoAuditOnShot: true,
-    dedupThreshold: 0.98,
   },
   slots: './.ptal/personas.mjs',
   docs: {

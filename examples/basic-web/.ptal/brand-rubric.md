@@ -1,6 +1,6 @@
 # Brand rubric
 
-Scaffold for the design-review pass. Replace the placeholders with this product's voice, palette, and type. `ptal discover` creates this file when it is missing and leaves an existing file untouched.
+Scaffold for the design-review pass. Replace the placeholders with this product's voice, palette, and type. `ptal init` creates this file when it is missing and leaves an existing file untouched.
 
 ## Voice
 
