@@ -39,24 +39,6 @@ function reservePort() {
   });
 }
 
-function canBind(port) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once('error', () => resolve(false));
-    server.listen(port, '127.0.0.1', () => {
-      server.close(() => resolve(true));
-    });
-  });
-}
-
-async function reserveDriverBase() {
-  for (let attempt = 0; attempt < 30; attempt += 1) {
-    const base = 20000 + Math.floor(Math.random() * 20000);
-    if ((await canBind(base)) && (await canBind(base + 1))) return base;
-  }
-  throw new Error('could not reserve two consecutive driver ports');
-}
-
 function listen(handler) {
   return new Promise((resolve) => {
     const server = http.createServer(handler);
@@ -251,11 +233,10 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
     res.end('ok');
   });
   const configPath = path.join(dir, 'ptal.config.mjs');
-  const driverBasePort = await reserveDriverBase();
   const controlPort = await reservePort();
   fs.writeFileSync(
     configPath,
-    `export default {\n  name: 'sync-direct',\n  workDir: ${JSON.stringify(workDir)},\n  target: { url: ${JSON.stringify(`http://127.0.0.1:${target.address().port}`)} },\n  proxy: { controlPort: ${controlPort}, driverBasePort: ${driverBasePort} },\n  slots: [{ id: 'user-a' }, { id: 'user-b' }],\n};\n`,
+    `export default {\n  name: 'sync-direct',\n  workDir: ${JSON.stringify(workDir)},\n  target: { url: ${JSON.stringify(`http://127.0.0.1:${target.address().port}`)} },\n  proxy: { controlPort: ${controlPort} },\n  slots: [{ id: 'user-a' }, { id: 'user-b' }],\n};\n`,
   );
 
   const publicDir = path.join(dir, 'public');
@@ -268,19 +249,18 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
   fs.writeFileSync(path.join(localDocs, 'by-design.md'), '# by design\n');
   const localWork = path.join(localDir, 'work');
   const localConfig = path.join(localDir, 'ptal.config.mjs');
-  const [localControl, slotA, slotB, localDriver] = await Promise.all([
+  const [localControl, slotA, slotB] = await Promise.all([
     reservePort(),
     reservePort(),
     reservePort(),
-    reserveDriverBase(),
   ]);
   fs.writeFileSync(
     localConfig,
-    `export default {\n  name: 'sync-local',\n  workDir: ${JSON.stringify(localWork)},\n  target: { frontend: { mode: 'static', dir: ${JSON.stringify(publicDir)} } },\n  proxy: { controlPort: ${localControl}, driverBasePort: ${localDriver} },\n  slots: [{ id: 'user-a', port: ${slotA} }, { id: 'user-b', port: ${slotB} }],\n};\n`,
+    `export default {\n  name: 'sync-local',\n  workDir: ${JSON.stringify(localWork)},\n  target: { frontend: { mode: 'static', dir: ${JSON.stringify(publicDir)} } },\n  proxy: { controlPort: ${localControl} },\n  slots: [{ id: 'user-a', port: ${slotA} }, { id: 'user-b', port: ${slotB} }],\n};\n`,
   );
 
   try {
-    const logs = await captureLogs(() => cmdStart(['--config', configPath, '--no-browsers']));
+    const logs = await captureLogs(() => cmdStart(['--config', configPath]));
     assert.match(logs.join('\n'), /scenario\.log/);
     const state = JSON.parse(fs.readFileSync(path.join(workDir, 'state.json'), 'utf8'));
     const scenarioLog = path.join(state.runDir, 'scenario.log');
@@ -300,7 +280,7 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
     assert.equal(lines[0].slot, 'user-a');
     await cmdStop(['--config', configPath]);
 
-    const proxyLogs = await captureLogs(() => cmdStart(['--config', localConfig, '--no-browsers', '--skip-seed']));
+    const proxyLogs = await captureLogs(() => cmdStart(['--config', localConfig, '--skip-seed']));
     assert.match(proxyLogs.join('\n'), /scenario\.log/);
     const localState = JSON.parse(fs.readFileSync(path.join(localWork, 'state.json'), 'utf8'));
     const proxyConfig = JSON.parse(fs.readFileSync(path.join(localState.runDir, 'proxy-config.json'), 'utf8'));

@@ -127,8 +127,7 @@ async function makeFixture({ noListenBackend = false, noListenFrontend = false, 
   const workDir = path.join(dir, 'work');
   const backendPidFile = path.join(dir, 'backend-pids.json');
   const frontendPidFile = path.join(dir, 'frontend-pids.json');
-  const [backendPort, frontendPort, controlPort, slotPort, driverPort] = await Promise.all([
-    reservePort(),
+  const [backendPort, frontendPort, controlPort, slotPort] = await Promise.all([
     reservePort(),
     reservePort(),
     reservePort(),
@@ -167,7 +166,7 @@ async function makeFixture({ noListenBackend = false, noListenFrontend = false, 
         readyTimeoutMs: frontendTimeout,
       },
     },
-    proxy: { controlPort, driverBasePort: driverPort },
+    proxy: { controlPort },
     slots: [{ id: 'user-primary', port: slotPort, role: 'standard', faultInjected: false }],
   };
   fs.writeFileSync(configPath, `export default ${JSON.stringify(config, null, 2)};\n`);

@@ -52,10 +52,11 @@ test('config and proxy defaults are app-agnostic with expected presets', () => {
   assert.equal(cfg.target.backend, null);
   assert.equal(cfg.target.frontend.mode, 'proxy');
   assert.equal(cfg.target.frontend.url, 'http://127.0.0.1:3000');
-  assert.equal(cfg.driver.viewport, 'iphone-15');
-  assert.equal(cfg.driver.locale, 'en-US');
-  assert.equal(cfg.driver.colorScheme, 'light');
+  assert.equal(cfg.proxy.controlPort, 8100);
   assert.deepEqual(cfg.proxy.apiPrefixes, ['/api/', '/v1/']);
+  assert.equal(cfg.driver, undefined);
+  assert.equal(cfg.smoke, undefined);
+  assert.equal(cfg.recheck, undefined);
 });
 
 test('buildInjectedHtml injects bootstrapStorage template values and __PTAL_SLOT__', () => {

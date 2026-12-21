@@ -74,14 +74,6 @@ export const DEFAULT_PROXY_CONFIG = {
   errorEnvelope: (status, code, message) => ({ error: { code, message } }),
 };
 
-export const DEFAULT_DRIVER_CONFIG = {
-  viewport: 'iphone-15',
-  locale: 'en-US',
-  colorScheme: 'light',
-  autoAuditOnShot: true,
-  dedupThreshold: 0.98,
-};
-
 /** Shown at start and in the docs. Direct mode mutates whatever host `target.url` names. */
 export const DIRECT_MODE_PRODUCTION_WARNING = 'Do not run writes against production.';
 
@@ -121,9 +113,9 @@ export function directModeAdvisory(url) {
     // Keep the raw text when the URL is not parseable yet.
   }
   const lines = [
-    'Direct mode drives this deployed site with no fault-injection proxy.',
-    'Fault-injected slots apply the same presets and fail-next rules in the browser, including cross-origin APIs.',
-    'Writes (form submits, deletes, seed hooks, and POST/PUT/PATCH/DELETE) change data on that host when they are not faulted.',
+    'Direct mode targets this deployed site with no fault-injection proxy.',
+    'Only the local PTAL control server (/_ptal/sync) is started; drive the target URL directly with Playwright or curl/fetch.',
+    'Writes (form submits, deletes, seed hooks, and POST/PUT/PATCH/DELETE) change real data on that host.',
     `${DIRECT_MODE_PRODUCTION_WARNING} Prefer a staging URL and read-only journeys.`,
   ];
   if (!NON_PROD_HOST.test(host)) {
@@ -132,33 +124,6 @@ export function directModeAdvisory(url) {
     );
   }
   return lines;
-}
-
-/**
- * Resolve a slot's Playwright `storageState` to an absolute file path.
- * Strings are existing files (relative to the config directory). Objects are
- * written into the run directory so the driver can load them without putting
- * secrets on the command line.
- */
-export function materializeStorageState(slot, baseDir, destPath) {
-  const raw = slot?.storageState;
-  if (raw == null || raw === '') return null;
-  const slotId = slot?.id || '(unknown slot)';
-  if (typeof raw === 'string') {
-    const abs = path.resolve(baseDir, raw);
-    if (!fs.existsSync(abs)) {
-      throw new Error(`storageState for slot "${slotId}" not found at ${abs}`);
-    }
-    return abs;
-  }
-  if (typeof raw === 'object') {
-    fs.mkdirSync(path.dirname(destPath), { recursive: true });
-    fs.writeFileSync(destPath, JSON.stringify(raw, null, 2) + '\n', { mode: 0o600 });
-    return destPath;
-  }
-  throw new Error(
-    `storageState for slot "${slotId}" must be a file path or a Playwright storage state object`,
-  );
 }
 
 function normalizeCommandHook(raw, baseDir, defaultTimeoutMs = 30_000) {
@@ -209,14 +174,6 @@ function normalizeTarget(rawTarget, baseDir) {
     return {
       kind: 'cli',
       mode: 'cli',
-      buildCmd: rawTarget.buildCmd || '',
-      buildCwd: rawTarget.buildCwd ? path.resolve(baseDir, rawTarget.buildCwd) : baseDir,
-      buildEnv: rawTarget.buildEnv || {},
-      binDir: rawTarget.binDir ? path.resolve(baseDir, rawTarget.binDir) : '',
-      cwd: rawTarget.cwd ? path.resolve(baseDir, rawTarget.cwd) : baseDir,
-      env: rawTarget.env && typeof rawTarget.env === 'object' ? { ...rawTarget.env } : {},
-      stubBrowser: rawTarget.stubBrowser !== false,
-      upstreamProxy: Boolean(rawTarget.upstreamProxy),
       backend,
       frontend: null,
     };
@@ -236,7 +193,6 @@ function normalizeTarget(rawTarget, baseDir) {
         kind,
         mode: 'direct',
         url: normalizeDirectUrl(directUrl),
-        readyTimeoutMs: Number(rawTarget.readyTimeoutMs) || 20_000,
         backend: null,
         frontend: null,
       };
@@ -260,9 +216,6 @@ function normalizeTarget(rawTarget, baseDir) {
       ? {
           mode: 'static',
           dir: path.resolve(baseDir, rawFrontend.dir || './dist'),
-          buildCmd: rawFrontend.buildCmd || '',
-          buildCwd: rawFrontend.buildCwd ? path.resolve(baseDir, rawFrontend.buildCwd) : baseDir,
-          buildEnv: rawFrontend.buildEnv || {},
         }
       : {
           mode: 'proxy',
@@ -297,7 +250,6 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
   const defaultApiPrefixes = target.kind === 'api' ? ['/'] : DEFAULT_PROXY_CONFIG.apiPrefixes;
   const proxy = {
     controlPort: Number(raw.proxy?.controlPort || process.env.PTAL_CONTROL_PORT || 8100),
-    driverBasePort: Number(raw.proxy?.driverBasePort || process.env.PTAL_DRIVER_BASE_PORT || 9701),
     apiPrefixes: Array.isArray(raw.proxy?.apiPrefixes)
       ? raw.proxy.apiPrefixes
       : defaultApiPrefixes,
@@ -320,14 +272,6 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
         : DEFAULT_PROXY_CONFIG.errorEnvelope,
   };
 
-  const driver = {
-    viewport: raw.driver?.viewport || DEFAULT_DRIVER_CONFIG.viewport,
-    locale: raw.driver?.locale || DEFAULT_DRIVER_CONFIG.locale,
-    colorScheme: raw.driver?.colorScheme || DEFAULT_DRIVER_CONFIG.colorScheme,
-    autoAuditOnShot: raw.driver?.autoAuditOnShot ?? DEFAULT_DRIVER_CONFIG.autoAuditOnShot,
-    dedupThreshold: Number(raw.driver?.dedupThreshold ?? DEFAULT_DRIVER_CONFIG.dedupThreshold),
-  };
-
   const docs = {
     journeys: raw.docs?.journeys ? path.resolve(baseDir, raw.docs.journeys) : null,
     byDesign: raw.docs?.byDesign ? path.resolve(baseDir, raw.docs.byDesign) : null,
@@ -335,9 +279,7 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     rounds: raw.docs?.rounds ? path.resolve(baseDir, raw.docs.rounds) : docsPath(baseDir, 'rounds.md'),
   };
 
-  const smoke = normalizeCommandHook(raw.smoke, baseDir, 30_000);
   const teardown = normalizeCommandHook(raw.teardown, baseDir, 15_000);
-  const secrets = Array.isArray(raw.secrets) ? raw.secrets.map((s) => String(s)).filter(Boolean) : [];
   const chaos = {
     enabled: Boolean(raw.chaos?.enabled),
     seed: raw.chaos?.seed != null ? Number(raw.chaos.seed) : null,
@@ -346,17 +288,8 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     faults: Array.isArray(raw.chaos?.faults) ? raw.chaos.faults : null,
     custom: raw.chaos?.custom && typeof raw.chaos.custom === 'object' ? raw.chaos.custom : {},
   };
-  const recheck = {
-    enabled: Boolean(raw.recheck?.enabled),
-    provider: raw.recheck?.provider || 'gh',
-    query: raw.recheck?.query || '"Found by PTAL" in:body',
-    label: raw.recheck?.label || '',
-    limit: Number(raw.recheck?.limit) || 50,
-  };
   const rounds = {
     file: raw.rounds?.file ? path.resolve(baseDir, raw.rounds.file) : docs.rounds,
-    wildcard: raw.rounds?.wildcard !== false,
-    personas: raw.rounds?.personas !== false,
   };
 
   return {
@@ -366,14 +299,10 @@ export function normalizeConfig(raw = {}, baseDir = process.cwd()) {
     workDir,
     target,
     proxy,
-    driver,
     slots: raw.slots ?? null,
     seed: raw.seed ?? null,
-    smoke,
     teardown,
-    secrets,
     chaos,
-    recheck,
     rounds,
     docs,
   };
@@ -471,10 +400,8 @@ export async function resolveStateFile(args = []) {
 
 export async function resolveRunDir(args = []) {
   let runDir = getArg(args, '--run-dir', '');
-  let threshold = Number(getArg(args, '--threshold', '0.98'));
   if (!runDir) {
     const { config, stateFile } = await resolveStateFile(args);
-    threshold = Number(getArg(args, '--threshold', String(config.driver.dedupThreshold)));
     runDir = fs.existsSync(stateFile)
       ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).runDir
       : fs.existsSync(path.join(config.workDir, 'current'))
@@ -484,5 +411,5 @@ export async function resolveRunDir(args = []) {
   if (!runDir) {
     throw new Error('No run directory found. Pass --run-dir <path>.');
   }
-  return { runDir, threshold };
+  return { runDir };
 }
