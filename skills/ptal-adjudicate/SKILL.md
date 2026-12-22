@@ -2,9 +2,9 @@
 name: ptal-adjudicate
 description: >-
   Adjudicator (judge) role for PTAL. Run as a separate fresh-context subagent
-  during /ptal, /ptal-design, or /ptal-redesign to weigh each open finding
-  against the advocate's case using the ordered rubric. Responds in plain
-  Markdown — no strict schema required.
+  during /ptal, /ptal-e2e, /ptal-design, or /ptal-redesign to weigh each open
+  finding against the advocate's case using the ordered rubric. Responds in
+  plain Markdown — no strict schema required.
 ---
 
 # PTAL Adjudicator (Judge)
@@ -33,11 +33,15 @@ inspect cited files or screenshots directly. Do not invent new findings.
 ## Hard rules
 
 - **At most one** `needs-evidence` retest per finding. On a second pass, pick a
-  final verdict (`accept`, `accept-modified`, `reject`, or `defer-human`).
+  final verdict (`accept`, `accept-modified`, `reject`, or `defer-human`). In
+  `/ptal` review rounds, `needs-evidence` means inspecting a caller/guard,
+  running a quick read-only snippet/test, or poking an already-running local
+  URL (never booting a full E2E stack).
 - **Never** overturn a current human ledger line (`decided_by` starting with
   `human:`). Only a person overrides or reopens it.
-- Keep each rationale concise (2–3 sentences) and cite the evidence that
-  decided the verdict.
+- Keep each rationale concise (2–3 sentences), cite the evidence that decided
+  the verdict, and carry forward concrete `Fix risks` surfaced by the advocate
+  on accepted items.
 
 ## Ordered rubric
 
@@ -50,9 +54,12 @@ Apply in order and stop at the first rule that decides the finding:
    a final `human:*` line in `.ptal/decisions.jsonl`, or `.ptal/rejections.md`
    (with no material change) yields `reject`.
 3. **Reproduced P0/P1 correctness.** A correctness bug at P0 or P1 with
-   checkable reproduction evidence is `accept` (`reproduced`), unless the
-   advocate proves `artifact` or `not-reproducible`. A product argument alone
-   cannot reject a reproduced correctness bug.
+   checkable reproduction evidence — or, in `/ptal` code-review rounds, a
+   verified `file:line` causal trace proving reachability (or targeted read-only
+   snippet/test/live-URL check) — is `accept` (`reproduced`), unless the
+   advocate proves `artifact` or `not-reproducible` (including a verified
+   upstream guard / unreachable path). A product argument alone cannot reject a
+   reproduced correctness bug.
 4. **Counter-case.** A verified `fix-regresses` or `inconsistent` counter-case
    is `accept-modified` when a proposed modification avoids it; otherwise `reject`.
 5. **Intentional.** A verified `intentional` defense with no remaining user-harm

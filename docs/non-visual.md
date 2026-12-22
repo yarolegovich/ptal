@@ -67,10 +67,10 @@ Use `npx ptal chaos once <fault> --hold 2` to inject a single deterministic faul
 
 | Feature | Files / Mechanism | Purpose |
 | :--- | :--- | :--- |
-| Rounds log | `.ptal/rounds.md` | Append-only table of date, commit, kind, slots, personas, seeds, findings, and rechecks updated at the end of `/ptal` and displayed in `ptal ui`. |
+| Rounds log | `.ptal/rounds.md` | Append-only table of date, commit, kind, slots/scope, personas/lenses, seeds, findings, and rechecks updated at the end of `/ptal` and `/ptal-e2e`, and displayed in `ptal ui`. |
 | Wildcard pass | `git log -n 15 --oneline` + `git status --short` | Dedicated tester pass targeting recently changed files/commits and under-covered areas. |
-| Behavioral personas | Rotated by `/ptal` from `.ptal/rounds.md` | Assigns orthogonal personas (`newcomer`, `impatient`, `careless`, `scripter`, `adversary`, `long-session`, `keyboard-a11y`) across slots without repeating the previous round. |
+| Behavioral personas | Rotated by `/ptal-e2e` from `.ptal/rounds.md` | Assigns orthogonal personas (`newcomer`, `impatient`, `careless`, `scripter`, `adversary`, `long-session`, `keyboard-a11y`) across slots without repeating the previous round. |
 
 ## Optional open-issue rechecks
 
-During `/ptal`, the agent can optionally run `gh issue list --state open --search '"Found by PTAL" in:body'` and assign matching issues as "recheck first" on clean sessions before chaos begins. Results included in `report-input.json` under `rechecks` render in the HTML report's **Open-issue rechecks** panel. If `gh` is unavailable or unauthenticated, rechecks skip cleanly.
+During `/ptal-e2e`, the agent can optionally run `gh issue list --state open --search '"Found by PTAL" in:body'` and assign matching issues as "recheck first" on clean sessions before chaos begins. Results included in `report-input.json` under `rechecks` render in the HTML report's **Open-issue rechecks** panel. If `gh` is unavailable or unauthenticated, rechecks skip cleanly.

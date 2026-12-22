@@ -45,10 +45,10 @@
         <h2>What a round does</h2>
         <p class="lede">
           Paste the repo link to install, restart your agent, then run
-          <code>/ptal</code> (QA), <code>/ptal-design</code>,
-          <code>/ptal-redesign</code>, or <code>/ptal-mind-map</code>.
-          Each slot is an isolated browser on its own localhost origin, sharing
-          one backend.
+          <code>/ptal</code> (multi-angle review), <code>/ptal-e2e</code> (live QA),
+          <code>/ptal-design</code>, <code>/ptal-redesign</code>, or
+          <code>/ptal-mind-map</code>. Every workflow shares the same advocate,
+          judge, ledger, and offline HTML report.
         </p>
         <div class="flow">
           <article class="flow-step">
@@ -59,8 +59,8 @@
           </article>
           <article class="flow-step">
             <div>
-              <h3>Drive &amp; inject faults</h3>
-              <p>Isolated proxy slots run CUJs directly with Playwright or <code>curl</code>/<code>fetch</code>. Live fault presets and process chaos fail APIs without restarting.</p>
+              <h3>Review or drive live</h3>
+              <p><code>/ptal</code> runs parallel read-only reviewers across correctness/invariants/state-lifecycle, security, and performance. <code>/ptal-e2e</code> drives live Playwright, <code>curl</code>/<code>fetch</code>, or CLI sessions with live faults and process chaos.</p>
             </div>
           </article>
           <article class="flow-step">

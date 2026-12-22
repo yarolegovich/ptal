@@ -1,20 +1,20 @@
 ---
 name: ptal-cuj
 description: >-
-  Execute phase for `/ptal` (QA). Guides parallel tester subagents driving web
+  Execute phase for `/ptal-e2e` (runtime QA). Guides parallel tester subagents driving web
   apps with Playwright, HTTP APIs with fetch/curl, and CLIs in isolated temp
   HOME sandboxes, plus live HTTP faults and seeded process chaos.
 ---
 
 # PTAL Journey & Chaos Execution
 
-This skill is the **execute** phase of [ptal](../ptal/SKILL.md) (`/ptal`).
+This skill is the **execute** phase of [ptal-e2e](../ptal-e2e/SKILL.md) (`/ptal-e2e`).
 Testers report verified findings and artifact paths back to the orchestrator in
 plain Markdown. Testers do **not** advocate or adjudicate.
 
 ## How to Drive Each Target Directly
 
-Use standard tools — no bespoke wrapper DSLs:
+Use standard tools — no bespoke wrapper DSLs. Store `<runDir>` inside the workspace under gitignored `.ptal/runs/<run-id>/` (rather than `/tmp/`) when handing off to verifier/advocate/judge subagents so they can read screenshots, traces, and transcripts directly without per-file permission prompts.
 
 ### Web apps (`playwright`)
 - Use **Playwright** directly (a concise Node `.mjs` script importing `playwright`, or your agent's Playwright/browser tools).

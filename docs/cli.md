@@ -3,7 +3,7 @@
 Reference for the `ptal` binary. Run **`npx ptal ui`** directly in your project
 directory to browse saved reports, the Product Book, the mind map, and `.ptal/`
 knowledge files. The remaining commands are reusable utilities (HTML templates
-and optional fault/chaos proxy) invoked by `/ptal`, `/ptal-design`,
+and optional fault/chaos proxy) invoked by `/ptal`, `/ptal-e2e`, `/ptal-design`,
 `/ptal-redesign`, and `/ptal-mind-map` skills.
 
 Requires **Node.js >= 22**.
@@ -14,7 +14,7 @@ Requires **Node.js >= 22**.
 | :--- | :--- |
 | `ptal ui [--dir <path>] [--port <n>] [--open] [--stop]` | Start the single local project hub (default port `4820`, falling back to any free port) with the **Reports browser**, **Product Book**, interactive **Mind Map**, and **Knowledge Base** (`.ptal/decisions.jsonl`, `rejections.md`, `rounds.md`, `by-design.md`, `journeys.md`), plus live `/api/reject`. |
 | `ptal init [--kind web\|api\|cli] [--dir <path>] [--force]` | Scaffold minimal `ptal.config.mjs` and `.ptal/` baseline files (`by-design.md`, `journeys.md`, `rejections.md`, `rounds.md`, `brand-rubric.md`). |
-| `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the bundled skills (`ptal`, `ptal-design`, `ptal-redesign`, `ptal-mind-map`, `ptal-cuj`, `ptal-verify`, `ptal-advocate`, `ptal-adjudicate`) into `.claude/skills` and `.agents/skills`. |
+| `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Copy the bundled skills (`ptal`, `ptal-e2e`, `ptal-design`, `ptal-redesign`, `ptal-mind-map`, `ptal-cuj`, `ptal-verify`, `ptal-advocate`, `ptal-adjudicate`) into `.claude/skills` and `.agents/skills`. |
 | `ptal report [--design] [--input <file>] [--run-dir <dir>] [--title <text>] [--out <file>] [--rejections <path>] [--no-serve\|--stop]` | Render a self-contained interactive HTML report to a unique file under `<tmpdir>/ptal-reports/` and serve it locally. Pass `--design` for the side-by-side before/after & mockup preview (draggable compare slider + comments + Copy feedback). Selecting **Reject** appends to both `.ptal/decisions.jsonl` (`decided_by: "human:ui"`) and `.ptal/rejections.md`. |
 | `ptal mind-map [build\|summary] [--dir <path>] [--run-dir <dir>]` | On-demand compiler turning `.ptal/product-book.json` + `.ptal/decisions.jsonl` into `.ptal/product-map.{json,md,html}` and `.ptal/product-summary.md`. Never runs automatically. |
 | `ptal start [--config <path>] [--url <url>] [--kind web\|api\|cli] [--fault-preset <p>] [--fault-seed <n>]` | Optional local harness: boots configured backend/frontend commands, starts isolated multi-origin fault-injection proxy slots (`http://127.0.0.1:8101`, `:8102`, `:8199`), and prints the slot URLs so your agent drives them directly with Playwright or `curl`/`fetch`. **Do not run writes against production.** |

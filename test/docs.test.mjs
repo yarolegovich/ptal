@@ -34,6 +34,7 @@ test('README is a short front door with quickstart and docs links', () => {
   const ptalAt = lead.indexOf('/ptal');
   const skillsAt = lead.indexOf('npx ptal skills install');
   assert.ok(installAt >= 0 && ptalAt > installAt && skillsAt > ptalAt);
+  assert.match(readme, /\/ptal-e2e/);
   assert.match(readme, /\/ptal-design/);
   assert.match(readme, /\/ptal-redesign/);
   assert.match(readme, /\/ptal-mind-map/);

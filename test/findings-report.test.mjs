@@ -394,3 +394,47 @@ test('QA report detects HTTP serving at runtime for /api/reject and includes mob
   assert.match(html, /td\.col-dec\s*\{\s*position:\s*relative;/);
   assert.match(html, /#recheck-panel \.cuj-top\s*\{[^}]*display:\s*flex[^}]*gap:/);
 });
+
+test('writeFindingsReport renders review-kind reports with Areas reviewed, scope/lenses metadata, and ptal-kind=review', () => {
+  const dir = tempDir('ptal-review-report-');
+  try {
+    const inputFile = path.join(dir, 'report-input.json');
+    fs.writeFileSync(inputFile, JSON.stringify({
+      title: 'Repo Review',
+      roundMeta: {
+        kind: 'review',
+        commit: 'deadbeef',
+        scope: 'src/',
+        lenses: ['correctness', 'security', 'performance'],
+      },
+      lenses: [
+        { id: 'correctness', title: 'Correctness, Invariants & State Lifecycle', status: 'issue', notes: '1 finding' },
+        { id: 'security', title: 'Security & Trust Boundaries', status: 'passed', notes: 'No issues' },
+      ],
+      items: [
+        {
+          id: 'F-0001',
+          severity: 'P1',
+          title: 'Timer leaks when socket closes early',
+          what: 'Aborting the connection skips `clearTimeout`.',
+          why: 'Keeps handles open across reconnects.',
+          fix: 'Clear the timer inside the `close` listener.',
+          risks: 'Ensure callback checks closed state before resolving.',
+          steps: ['Start request in `src/proxy.mjs:10`.', 'Client disconnects before response.', 'Timer stays active.'],
+        },
+      ],
+    }));
+
+    const out = writeFindingsReport({ inputFile, runDir: dir, out: path.join(dir, 'review.html') });
+    const html = fs.readFileSync(out.htmlPath, 'utf8');
+    assert.match(html, /<meta name="ptal-kind" content="review" \/>/);
+    assert.match(html, /<h2>Areas reviewed<\/h2>/);
+    assert.match(html, /Show 1 passed area<\/summary>/);
+    assert.match(html, /"coverageVerb":"reviewed"/);
+    assert.match(html, /kind: review/);
+    assert.match(html, /scope: src\//);
+    assert.match(html, /lenses: correctness, security, performance/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

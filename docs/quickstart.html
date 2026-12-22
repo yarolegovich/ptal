@@ -42,9 +42,9 @@ npx ptal init          # optional: scaffold .ptal/ baseline &amp; ptal.config.mj
       <code>npx playwright install chromium</code>.</p>
 
     <h2>Start a round</h2>
-    <pre><code>/ptal
-# or
-/ptal-design</code></pre>
+    <pre><code>/ptal             # lean multi-angle review (default, zero config)
+/ptal-e2e         # live Playwright / API / CLI E2E + chaos QA
+/ptal-design      # tactical UX/DX review</code></pre>
     <p><code>npx ptal init</code> writes <code>ptal.config.mjs</code> and
       <code>.ptal/{journeys.md,by-design.md,brand-rubric.md,rejections.md,rounds.md}</code>.
       Run <code>npx ptal ui</code> anytime in your project directory to open the
@@ -94,8 +94,8 @@ npx ptal init          # optional: scaffold .ptal/ baseline &amp; ptal.config.mj
       <table>
         <thead><tr><th>Scope</th><th>Subagents</th><th>Evidence</th><th>Advocate &amp; judge</th></tr></thead>
         <tbody>
-          <tr><td><strong>Quick pass</strong></td><td>1–2 focused sessions</td><td>Targeted shots / traces</td><td>P0/P1 &amp; contested items</td></tr>
-          <tr><td><strong>Deep pass</strong></td><td>3–6 persona + wildcard</td><td>Desktop + mobile + faults/chaos</td><td>All open findings &amp; radical proposals</td></tr>
+          <tr><td><strong>Quick review (<code>/ptal</code>)</strong></td><td>3–4 parallel lenses</td><td>Verified <code>file:line</code> traces + optional read-only checks</td><td>All open findings + fix risks</td></tr>
+          <tr><td><strong>Runtime E2E (<code>/ptal-e2e</code>)</strong></td><td>3–6 persona + wildcard</td><td>Desktop + mobile + faults/chaos</td><td>All open findings &amp; radical proposals</td></tr>
         </tbody>
       </table>
     </div>

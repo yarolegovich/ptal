@@ -97,7 +97,7 @@ The proxy sets `Host` to the API host and forwards the browser's `Origin` (the s
 
 6. `npx ptal init` wrote `.ptal/journeys.md`, `.ptal/by-design.md`, `.ptal/brand-rubric.md`, `.ptal/rejections.md`, and `.ptal/rounds.md`. Existing files are left untouched. The scaffold slots are `user-primary` (`8101`), `user-peer` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about, `by-design.md` with intentional behavior the review should leave alone, and `brand-rubric.md` with voice, palette, and type.
 
-7. Run `npx ptal start` to verify both servers boot and the proxy cluster comes up (then `npx ptal stop`), or go straight to `/ptal`.
+7. Run `npx ptal start` to verify both servers boot and the proxy cluster comes up (then `npx ptal stop`), or go straight to `/ptal-e2e`.
 
 `start` prints a run directory, `manifest.json`, the control URL `http://127.0.0.1:8100/_ptal/status`, and the isolated slot URLs (`http://127.0.0.1:8101`, `:8102`, `:8199`) that your agent drives directly with Playwright. The slot pages load Vite over HTTP through the proxy. The proxy does not upgrade WebSocket connections, so reload the slot page to see source edits.
 

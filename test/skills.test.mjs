@@ -73,7 +73,7 @@ test('skills install copies every bundled skill and can target one directory', (
     );
 
     for (const target of ALLOWED_SKILL_TARGETS) {
-      for (const name of ['ptal', 'ptal-cuj', 'ptal-design', 'ptal-redesign', 'ptal-mind-map', 'ptal-advocate', 'ptal-adjudicate', 'ptal-verify']) {
+      for (const name of ['ptal', 'ptal-e2e', 'ptal-cuj', 'ptal-design', 'ptal-redesign', 'ptal-mind-map', 'ptal-advocate', 'ptal-adjudicate', 'ptal-verify']) {
         const dest = path.join(project, target, name, 'SKILL.md');
         const src = path.join(repoRoot, 'skills', name, 'SKILL.md');
         assert.equal(fs.readFileSync(dest, 'utf8'), fs.readFileSync(src, 'utf8'));
@@ -107,15 +107,16 @@ test('CLI skills install defaults to both targets and honors --target and --dir'
   try {
     const both = runCli(['skills', 'install', '--dir', project], repoRoot);
     assert.equal(both.status, 0, both.stderr);
-    assert.match(both.stdout, /installed 8 skills into \.claude\/skills/);
+    assert.match(both.stdout, /installed 9 skills into \.claude\/skills/);
     assert.match(both.stdout, /\.claude\/skills\/ptal$/m);
+    assert.match(both.stdout, /\.claude\/skills\/ptal-e2e/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-cuj/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-design/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-redesign/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-advocate/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-adjudicate/);
     assert.match(both.stdout, /\.claude\/skills\/ptal-mind-map/);
-    assert.match(both.stdout, /installed 8 skills into \.agents\/skills/);
+    assert.match(both.stdout, /installed 9 skills into \.agents\/skills/);
     assert.match(both.stdout, /\.agents\/skills\/ptal-verify/);
     assert.match(both.stdout, /\.agents\/skills\/ptal-design/);
 
@@ -178,7 +179,7 @@ test('Claude Code plugin manifest bundles the packaged skills', () => {
   const skills = listBundledSkills(path.join(repoRoot, 'skills'));
   assert.deepEqual(
     skills.map((skill) => skill.name),
-    ['ptal', 'ptal-adjudicate', 'ptal-advocate', 'ptal-cuj', 'ptal-design', 'ptal-mind-map', 'ptal-redesign', 'ptal-verify'],
+    ['ptal', 'ptal-adjudicate', 'ptal-advocate', 'ptal-cuj', 'ptal-design', 'ptal-e2e', 'ptal-mind-map', 'ptal-redesign', 'ptal-verify'],
   );
   for (const skill of skills) {
     assert.equal(fs.existsSync(path.join(skill.path, 'SKILL.md')), true);
@@ -208,6 +209,7 @@ test('package metadata installs the CLI, library, skills, and plugin manifest', 
     'src/skills.mjs',
     'src/harness.mjs',
     'skills/ptal/SKILL.md',
+    'skills/ptal-e2e/SKILL.md',
     'skills/ptal/references/report-format.md',
     'src/constants.mjs',
     'src/findings.mjs',

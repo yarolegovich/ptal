@@ -284,6 +284,7 @@ export function loadReportInput({ inputFile = '', runDir = '' } = {}) {
   let metaTitle = '';
   let metaNote = '';
   let rawCujs = [];
+  let coverageKind = '';
   let rawRechecks = [];
   let rawRoundMeta = null;
   if (text.trim().startsWith('{')) {
@@ -292,15 +293,26 @@ export function loadReportInput({ inputFile = '', runDir = '' } = {}) {
       if (typeof parsed.title === 'string') metaTitle = parsed.title.trim();
       if (typeof parsed.note === 'string') metaNote = parsed.note.trim();
       const cujList = parsed.cujs ?? parsed.journeys ?? parsed.scenarios;
-      if (Array.isArray(cujList)) rawCujs = cujList;
+      const areaList = parsed.lenses ?? parsed.areas;
+      if (Array.isArray(cujList)) {
+        rawCujs = cujList;
+        coverageKind = 'cujs';
+      } else if (Array.isArray(areaList)) {
+        rawCujs = areaList;
+        coverageKind = 'areas';
+      }
       if (Array.isArray(parsed.rechecks)) rawRechecks = parsed.rechecks;
-      if (parsed.roundMeta && typeof parsed.roundMeta === 'object') rawRoundMeta = parsed.roundMeta;
+      if (parsed.roundMeta && typeof parsed.roundMeta === 'object') {
+        rawRoundMeta = parsed.roundMeta;
+      } else if (typeof parsed.kind === 'string' && parsed.kind.trim()) {
+        rawRoundMeta = { kind: parsed.kind.trim() };
+      }
     } catch {
       // JSONL
     }
   }
   const rawItems = parseFindingsText(text);
-  return { file, rawItems, metaTitle, metaNote, rawCujs, rawRechecks, rawRoundMeta };
+  return { file, rawItems, metaTitle, metaNote, rawCujs, coverageKind, rawRechecks, rawRoundMeta };
 }
 
 function normalizeCujs(rawCujs = [], runDir = '') {
@@ -392,6 +404,7 @@ export function renderReportHtml({
   note = '',
   items = [],
   cujs = [],
+  coverageKind = '',
   rechecks = [],
   roundMeta = null,
   project = '',
@@ -516,9 +529,15 @@ export function renderReportHtml({
         ${hasDetails ? `<tr class="detail-row hidden" data-detail-for="${item.index}"><td colspan="5"><div class="detail-box">${detailBlocks.join('')}</div></td></tr>` : ''}`;
       }).join('\n');
 
+  const isReviewKind = String(roundMeta?.kind || '').trim().toLowerCase() === 'review';
+  const isAreas = coverageKind === 'areas' || (!coverageKind && isReviewKind);
+  const coverageTitle = isAreas ? 'Areas reviewed' : 'CUJs tested';
+  const coverageVerb = isAreas ? 'reviewed' : 'tested';
+  const coverageSingular = isAreas ? 'area' : 'journey';
+  const coveragePlural = isAreas ? 'areas' : 'journeys';
   const cujList = Array.isArray(cujs) ? cujs : [];
   const renderCujRow = (cuj, idx) => {
-    const st = String(cuj.status || 'tested').toLowerCase();
+    const st = String(cuj.status || coverageVerb).toLowerCase();
     const stCls = st === 'passed' || st === 'ok' || st === 'done' ? 'ok'
       : st === 'failed' || st === 'issue' || st === 'blocked' ? 'bad'
         : st === 'skipped' || st === 'untested' || st === 'pending' ? 'muted'
@@ -534,7 +553,7 @@ export function renderReportHtml({
     const evLabel = evParts.length ? `Evidence · ${evParts.join(' · ')}` : 'Evidence';
     return `<div class="cuj-card${cuj.checked ? ' is-checked' : ''}" data-cuj-idx="${idx}" data-status="${escapeHtml(st)}">
       <div class="cuj-row">
-        <input type="checkbox" class="cuj-check" data-cuj-idx="${idx}" aria-label="Mark ${escapeHtml(cuj.title)} tested"${cuj.checked ? ' checked' : ''} />
+        <input type="checkbox" class="cuj-check" data-cuj-idx="${idx}" aria-label="Mark ${escapeHtml(cuj.title)} ${coverageVerb}"${cuj.checked ? ' checked' : ''} />
         <div class="cuj-body">
           <div class="cuj-top">
             <span class="cuj-title">${escapeHtml(cuj.title)}</span>
@@ -549,15 +568,15 @@ export function renderReportHtml({
       ${more.length ? `<details class="cuj-more"><summary>${escapeHtml(evLabel)}</summary><div class="cuj-more-body">${more.join('')}</div></details>` : ''}
     </div>`;
   };
-  const cujIndexed = cujList.map((cuj, idx) => ({ cuj, idx, st: String(cuj.status || 'tested').toLowerCase() }));
+  const cujIndexed = cujList.map((cuj, idx) => ({ cuj, idx, st: String(cuj.status || coverageVerb).toLowerCase() }));
   const cujFlagged = cujIndexed.filter((x) => !['passed', 'ok', 'done'].includes(x.st));
   const cujPassed = cujIndexed.filter((x) => ['passed', 'ok', 'done'].includes(x.st));
   const cujHasSplit = cujFlagged.length > 0 && cujPassed.length > 0;
   const cujPanelHtml = cujList.length === 0 ? '' : `
-    <section class="cuj-panel" id="cuj-panel" aria-label="CUJs tested">
+    <section class="cuj-panel" id="cuj-panel" aria-label="${coverageTitle}">
       <div class="cuj-head">
         <div class="cuj-head-left">
-          <h2>CUJs tested</h2>
+          <h2>${coverageTitle}</h2>
           <span class="cuj-counts" id="cuj-counts"></span>
           ${cujHasSplit ? `<span class="cuj-split-meta"><span class="cuj-bad-n">${cujFlagged.length} issue${cujFlagged.length === 1 ? '' : 's'}</span> · ${cujPassed.length} passed</span>` : ''}
           <div class="cuj-bar" aria-hidden="true"><i id="cuj-bar-fill"></i></div>
@@ -567,7 +586,7 @@ export function renderReportHtml({
       <div class="cuj-grid" id="cuj-grid">
         ${cujHasSplit
           ? `${cujFlagged.map((x) => renderCujRow(x.cuj, x.idx)).join('\n        ')}
-        <details class="cuj-passed"><summary>Show ${cujPassed.length} passed journey${cujPassed.length === 1 ? '' : 's'}</summary><div class="cuj-passed-body">${cujPassed.map((x) => renderCujRow(x.cuj, x.idx)).join('\n        ')}</div></details>`
+        <details class="cuj-passed"><summary>Show ${cujPassed.length} passed ${cujPassed.length === 1 ? coverageSingular : coveragePlural}</summary><div class="cuj-passed-body">${cujPassed.map((x) => renderCujRow(x.cuj, x.idx)).join('\n        ')}</div></details>`
           : cujIndexed.map((x) => renderCujRow(x.cuj, x.idx)).join('\n        ')}
       </div>
     </section>`;
@@ -597,6 +616,11 @@ export function renderReportHtml({
   const roundChips = [];
   if (roundMeta?.kind) roundChips.push(`kind: ${roundMeta.kind}`);
   if (roundMeta?.commit) roundChips.push(`commit: ${roundMeta.commit}`);
+  if (roundMeta?.scope) roundChips.push(`scope: ${roundMeta.scope}`);
+  const lensesText = Array.isArray(roundMeta?.lenses)
+    ? roundMeta.lenses.map((l) => String(l ?? '').trim()).filter(Boolean).join(', ')
+    : (typeof roundMeta?.lenses === 'string' ? roundMeta.lenses.trim() : '');
+  if (lensesText) roundChips.push(`lenses: ${lensesText}`);
   if (roundMeta?.faultSeed) roundChips.push(`fault-seed: ${roundMeta.faultSeed}`);
   if (roundMeta?.chaosSeed) roundChips.push(`chaos-seed: ${roundMeta.chaosSeed}`);
   if (roundMeta?.personasSummary) roundChips.push(`personas: ${roundMeta.personasSummary}`);
@@ -609,6 +633,7 @@ export function renderReportHtml({
     title,
     rejectionsPath,
     served,
+    coverageVerb,
     commit: roundMeta?.commit || '',
     rechecks: recheckList.map((rc) => ({
       number: rc.number || null,
@@ -633,7 +658,7 @@ export function renderReportHtml({
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-${renderReportMetaTags({ kind: 'qa', project, runDir })}
+${renderReportMetaTags({ kind: isReviewKind ? 'review' : 'qa', project, runDir })}
 <title>${escapeHtml(title)}</title>
   <style>
   :root {
@@ -1005,7 +1030,7 @@ ${renderReportMetaTags({ kind: 'qa', project, runDir })}
     if (!cujCountsEl || !Array.isArray(data.cujs)) return;
     const total = data.cujs.length;
     const done = data.cujs.filter((c) => c.checked).length;
-    cujCountsEl.textContent = done + ' / ' + total + ' tested';
+    cujCountsEl.textContent = done + ' / ' + total + ' ' + (data.coverageVerb || 'tested');
     if (cujBarFill) cujBarFill.style.width = (total ? Math.round((done / total) * 100) : 0) + '%';
   };
   const persistCujs = () => {
@@ -1432,6 +1457,7 @@ export function writeFindingsReport({
     note: resolvedNote,
     items,
     cujs,
+    coverageKind: loaded.coverageKind,
     rechecks,
     roundMeta,
     project: resolvedProject,

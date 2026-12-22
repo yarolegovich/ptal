@@ -76,6 +76,19 @@ test('ptal ui hub serves reports browser, on-demand Product Book/mind map, knowl
       out: path.join(reportsDir, 'demo-shop-qa-20261219.html'),
       title: 'demo-shop QA',
     });
+    const reviewInputPath = path.join(newRunDir, 'review.json');
+    fs.writeFileSync(reviewInputPath, JSON.stringify({
+      title: 'demo-shop Review',
+      roundMeta: { kind: 'review', commit: 'abc1234', scope: 'src/' },
+      items: [{ severity: 'P1', title: 'Timer leak' }],
+    }));
+    const reviewRep = writeFindingsReport({
+      inputFile: reviewInputPath,
+      runDir: newRunDir,
+      project: 'demo-shop',
+      out: path.join(reportsDir, 'demo-shop-review-20261219.html'),
+      title: 'demo-shop Review',
+    });
     fs.writeFileSync(
       path.join(reportsDir, 'demo-shop-design-20261219.html'),
       '<!doctype html><html><head><title>demo-shop Design Review</title></head><body data-compare="slider">ok</body></html>',
@@ -111,14 +124,17 @@ test('ptal ui hub serves reports browser, on-demand Product Book/mind map, knowl
     assert.equal(idx.hasProductMap, false);
     assert.equal(idx.hasProductBook, true);
     assert.equal(idx.rounds.length, 1);
-    assert.equal(idx.reports.length, 4);
+    assert.equal(idx.reports.length, 5);
     const oldQaEntry = idx.reports.find((r) => r.file === path.basename(oldQaRep.htmlPath));
     const qaEntry = idx.reports.find((r) => r.file === path.basename(qaRep.htmlPath));
+    const reviewEntry = idx.reports.find((r) => r.file === path.basename(reviewRep.htmlPath));
     const designEntry = idx.reports.find((r) => r.file === 'demo-shop-design-20261219.html');
     const otherEntry = idx.reports.find((r) => r.file === 'other-app-qa-20261219.html');
     assert.equal(oldQaEntry.matchesProject, true);
     assert.equal(qaEntry.kind, 'qa');
     assert.equal(qaEntry.matchesProject, true);
+    assert.equal(reviewEntry.kind, 'review');
+    assert.equal(reviewEntry.matchesProject, true);
     assert.equal(designEntry.kind, 'design');
     assert.equal(designEntry.matchesProject, true);
     // Explicit ptal-project="other-app" prevents false substring match on title

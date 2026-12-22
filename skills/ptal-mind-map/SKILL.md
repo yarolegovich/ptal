@@ -4,14 +4,14 @@ description: >-
   On-demand editorial Product Book & mind-map builder (`/ptal-mind-map`).
   Authors `.ptal/product-book.json` and generates `.ptal/product-map.{json,md,html}`
   and `.ptal/product-summary.md`. Never run automatically during /ptal,
-  /ptal-design, or /ptal-redesign.
+  /ptal-e2e, /ptal-design, or /ptal-redesign.
 ---
 
 # PTAL Product Book & Mind Map (`/ptal-mind-map`)
 
 Use this skill **only** when the user explicitly runs `/ptal-mind-map` (or asks
 to build/refresh the product book / mind map). It does **not** run automatically
-during `/ptal`, `/ptal-design`, or `/ptal-redesign`.
+during `/ptal`, `/ptal-e2e`, `/ptal-design`, or `/ptal-redesign`.
 
 ## Outputs (under `.ptal/`)
 

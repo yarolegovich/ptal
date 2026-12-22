@@ -107,7 +107,7 @@ function readHeadSnippet(file, maxBytes = 8192) {
 }
 
 function classifyReport(name, snippet, metaKind = '') {
-  if (metaKind === 'design' || metaKind === 'qa') return metaKind;
+  if (metaKind === 'design' || metaKind === 'qa' || metaKind === 'review') return metaKind;
   if (/design-review|Design Review|Redesign|data-compare="slider"/i.test(snippet) || /design|redesign/i.test(name)) {
     return 'design';
   }
@@ -341,6 +341,7 @@ export function renderHubShellHtml(index) {
     color: var(--faint); flex: none;
   }
   .report-item.active .r-kind.qa { color: var(--signal); }
+  .report-item.active .r-kind.review { color: var(--info); }
   .report-item.active .r-kind.design { color: var(--ink); }
 
   .rail-foot {
@@ -564,7 +565,7 @@ export function renderHubShellHtml(index) {
       if (!showAllProjects && hasOtherProjects) {
         reportList.innerHTML = '<div style="padding:10px 0;color:var(--faint);font-size:12px">No reports for <code>' + esc(state.projectName) + '</code> yet. Toggle <b>All projects</b> above to view reports from other projects.</div>';
       } else {
-        reportList.innerHTML = '<div style="padding:10px 0;color:var(--faint);font-size:12px">No HTML reports yet. Run <code>/ptal</code> or <code>/ptal-design</code>.</div>';
+        reportList.innerHTML = '<div style="padding:10px 0;color:var(--faint);font-size:12px">No HTML reports yet. Run <code>/ptal</code>, <code>/ptal-e2e</code>, or <code>/ptal-design</code>.</div>';
       }
       return;
     }
@@ -734,7 +735,7 @@ export function renderHubShellHtml(index) {
           pane.innerHTML =
             '<div class="empty-state">' +
               '<h2>No reports for ' + esc(state.projectName) + '</h2>' +
-              '<p>Run <code>/ptal</code>, <code>/ptal-design</code>, or <code>/ptal-redesign</code> in this project, or toggle <b>All projects</b> to inspect ' + state.reports.length + ' report(s) from other projects.</p>' +
+              '<p>Run <code>/ptal</code>, <code>/ptal-e2e</code>, <code>/ptal-design</code>, or <code>/ptal-redesign</code> in this project, or toggle <b>All projects</b> to inspect ' + state.reports.length + ' report(s) from other projects.</p>' +
               '<button type="button" class="primary-btn" id="toggle-all-projects-btn">Show all projects (' + state.reports.length + ')</button>' +
             '</div>';
           const btn = document.getElementById('toggle-all-projects-btn');
@@ -751,7 +752,7 @@ export function renderHubShellHtml(index) {
         pane.innerHTML =
           '<div class="empty-state">' +
             '<h2>No reports yet</h2>' +
-            '<p>Run <code>/ptal</code>, <code>/ptal-design</code>, or <code>/ptal-redesign</code> to generate interactive HTML reports. They appear here automatically.</p>' +
+            '<p>Run <code>/ptal</code>, <code>/ptal-e2e</code>, <code>/ptal-design</code>, or <code>/ptal-redesign</code> to generate interactive HTML reports. They appear here automatically.</p>' +
           '</div>';
         return;
       }

@@ -35,19 +35,25 @@ Follow these rules so a reviewer can verify each finding in seconds:
 - **Concrete fix (`fix`):** 1–2 sentences or 2–4 short bullets naming the exact change. When multiple findings share a fix, note the shared fix clearly.
 - **Verify every citation:** Confirm every cited `file:line`, symbol, and behavior before writing.
 
-## Optional top-level `cujs` (coverage clicker UI)
+## Optional top-level `cujs` / `lenses` (coverage clicker UI)
 
-When passing an object (`{ title, note, cujs, items }`), include a `cujs`
-array (aliases: `journeys`, `scenarios`) so the report renders an interactive
-**CUJs tested** checklist with a progress bar above the findings table. Each
-entry can be a string or `{ id, title, slot, status, notes, steps, shots }`:
+When passing an object (`{ title, note, roundMeta, cujs, items }`), include a
+coverage array so the report renders an interactive checklist with a progress
+bar above the findings table:
+- Use `cujs` (aliases: `journeys`, `scenarios`) for `/ptal-e2e` runtime QA — renders **CUJs tested**.
+- Use `lenses` (alias: `areas`) for `/ptal` multi-angle review — renders **Areas reviewed**.
+
+Each entry can be a string or `{ id, title, slot, status, notes, steps, shots }`:
 
 ```json
-"cujs": [
-  { "id": "onboarding", "title": "Fresh guest onboarding", "slot": "fresh-basic", "status": "passed", "notes": "14 steps + AI consent" },
-  { "id": "checkout", "title": "Checkout under write-500", "slot": "chaos", "status": "issue", "notes": "Input preserved; see #1" }
+"lenses": [
+  { "id": "correctness", "title": "Correctness, Invariants & State Lifecycle", "status": "issue", "notes": "2 findings (src/proxy.mjs, src/sync.mjs)" },
+  { "id": "security", "title": "Security & Trust Boundaries", "status": "passed", "notes": "No high-impact issues" },
+  { "id": "performance", "title": "Performance & Resource Bounds", "status": "passed", "notes": "No unbounded growth found" }
 ]
 ```
+
+Optional `roundMeta` (`{ kind, commit, scope, lenses, personasSummary, faultSeed, chaosSeed }`) renders metadata pills in the header and sets `<meta name="ptal-kind">` (use `kind: "review"` for `/ptal` reviews so `ptal ui` badges them as `review`).
 
 ## Example
 

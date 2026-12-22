@@ -17,9 +17,9 @@ export const SKILLS_HELP = `ptal skills — install the bundled PTAL agent skill
 Usage:
   ptal skills install [--target .claude/skills|.agents/skills] [--dir <path>]
 
-Copies the bundled skills (ptal, ptal-design, ptal-redesign, ptal-mind-map,
-ptal-cuj, ptal-verify, ptal-advocate, and ptal-adjudicate) into the project so
-agents can see them.
+Copies the bundled skills (ptal, ptal-e2e, ptal-design, ptal-redesign,
+ptal-mind-map, ptal-cuj, ptal-verify, ptal-advocate, and ptal-adjudicate) into
+the project so agents can see them.
 
   --target <path>   .claude/skills (Claude Code) or .agents/skills (Agent Skills).
                     Repeat to select more than one. Default: both.

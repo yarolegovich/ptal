@@ -18,9 +18,10 @@ reload, and run:
 /ptal
 ```
 
-Workflows: `/ptal` (QA, default), `/ptal-design`, `/ptal-redesign`, and
-`/ptal-mind-map` (on-demand). Run `npx ptal ui` in your project directory to
-browse saved reports, the Product Book, the mind map, and `.ptal/` knowledge.
+Workflows: `/ptal` (multi-angle review, default), `/ptal-e2e` (live runtime QA),
+`/ptal-design`, `/ptal-redesign`, and `/ptal-mind-map` (on-demand). Run
+`npx ptal ui` in your project directory to browse saved reports, the Product
+Book, the mind map, and `.ptal/` knowledge.
 
 **Agent install steps** (Node.js ≥ 22):
 
@@ -32,10 +33,14 @@ npx ptal init          # optional: scaffold .ptal/ baseline files & ptal.config.
 
 ## Overview
 
-- **`/ptal` (QA)** — inspect the repo, rotate behavioral personas, drive web
-  apps with Playwright, APIs with `fetch`/`curl`, or CLIs in isolated sandboxes,
-  inject live HTTP/process chaos when useful, debate findings with fresh
-  advocate/judge subagents, and render an interactive HTML report.
+- **`/ptal` (multi-angle review, default)** — lean, zero-config repository
+  review across correctness/invariants/state-lifecycle, security, and
+  performance lenses; deduplicates and filters noise, debates findings and fix
+  risks with fresh advocate/judge subagents, records `.ptal/rounds.md`, and
+  renders an interactive HTML report plus a chat summary table.
+- **`/ptal-e2e` (runtime QA)** — rotate behavioral personas, drive live web apps
+  with Playwright, APIs with `fetch`/`curl`, or CLIs in isolated sandboxes,
+  inject HTTP/process chaos when useful, and adjudicate verified evidence.
 - **`/ptal-design`** — tactical UX/DX polish with live Playwright CSS/DOM
   before/after PNGs (or terminal/JSON diffs for CLI/API).
 - **`/ptal-redesign`** — radical flow and IA exploration with standalone

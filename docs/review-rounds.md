@@ -1,6 +1,6 @@
 # Review rounds & decisions
 
-`/ptal` and `/ptal-design` are rounds. The run directory is temporary. The canonical append-only decision ledger lives in `.ptal/decisions.jsonl` and stays in the repo across rounds; `.ptal/rejections.md` is the synced human-readable rejections baseline.
+`/ptal`, `/ptal-e2e`, and `/ptal-design` are rounds. The run directory is temporary. The canonical append-only decision ledger lives in `.ptal/decisions.jsonl` and stays in the repo across rounds; `.ptal/rejections.md` is the synced human-readable rejections baseline.
 
 Each round ends in the same three steps:
 

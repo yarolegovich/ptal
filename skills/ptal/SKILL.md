@@ -1,19 +1,23 @@
 ---
 name: ptal
 description: >-
-  Run an end-to-end PTAL QA pass (default) for web apps, HTTP APIs, or CLIs.
-  Models the product from source, rotates behavioral personas, adds a git-diff
-  wildcard pass, optionally rechecks open PTAL issues, drives real sessions
-  directly with Playwright / fetch / isolated shell (using PTAL's fault proxy
-  and process chaos when helpful), verifies evidence, runs fresh advocate/judge
-  debate, records .ptal/rounds.md, and renders an interactive HTML report.
+  Run a lean, multi-angle PTAL repository review (default) focusing on
+  correctness, invariants, local state lifecycle & robustness, security, and
+  performance. Fans out parallel read-only reviewer subagents, deduplicates and
+  filters out nitpicks and super-edge-cases, runs fresh-context advocate and
+  judge subagents to defend behaviors and surface fix risks, records
+  .ptal/rounds.md, renders an interactive HTML report, and prints a summary table.
 ---
 
-# PTAL — QA Workflow (`/ptal`)
+# PTAL — Multi-Angle Review Workflow (`/ptal`)
 
-`/ptal` runs a **functional, multi-user journey, and resilience QA pass** against
-**web apps**, **HTTP APIs**, or **CLIs/daemons**.
+`/ptal` runs a **lean, multi-angle repository review** — no server boot,
+`ptal.config.mjs`, or browser setup required. It works on any repository (web
+apps, APIs, CLIs, libraries, services, or a targeted diff/path) while keeping
+PTAL's full adversarial debate, decision ledger, and interactive HTML report.
+
 For other workflows, invoke them directly:
+- `/ptal-e2e` — full end-to-end runtime QA (Playwright / API / CLI sessions, behavioral personas, HTTP fault proxy, process chaos)
 - `/ptal-design` — tactical UX/DX review (live CSS/DOM before/after PNGs via Playwright, or terminal/JSON diffs for CLI/API)
 - `/ptal-redesign` — radical flow, IA, command-tree, or API exploration (standalone HTML/terminal/spec mockups)
 - `/ptal-mind-map` — on-demand editorial Product Book & mind map (never auto-run)
@@ -22,50 +26,60 @@ PTAL gives you **reusable utilities** you would otherwise waste tokens rewriting
 - `npx ptal report` / `npx ptal report --design` — interactive HTML report templates with live Reject → `.ptal/decisions.jsonl` + `.ptal/rejections.md`
 - `npx ptal mind-map` — offline Product Book & mind-map compiler from `.ptal/product-book.json`
 - `npx ptal ui` — single local hub browsing all reports, Product Book, mind map, and `.ptal/` knowledge
-- `npx ptal start` / `faults` / `chaos` / `stop` — optional isolated multi-origin HTTP fault proxy & scoped process chaos
-
-Everything else — inspecting the repo, booting the app, driving Playwright / `curl` / isolated shells, picking personas, and writing findings — **you do directly with standard tools and judgment**.
 
 ## Workflow
 
-Adapt to the target and user request — skip ceremony that doesn't fit.
+Adapt scope and lens count to the target and user request — skip ceremony that doesn't fit.
 
-1. **Understand the repo & baseline (no heuristic scanners).**
-   - Read `README.md`, package/build manifests (`package.json`, `go.mod`, `pyproject.toml`, `Cargo.toml`, subdirs like `web/` or `frontend/`), router/endpoints/commands, and startup scripts directly.
-   - Read `.ptal/by-design.md`, **`.ptal/decisions.jsonl`** (canonical append-only decision ledger; `human:*` lines are final), **`.ptal/rejections.md`** (synced rejections baseline), and **`.ptal/rounds.md`** (if they exist). Read `.ptal/product-summary.md` or `.ptal/journeys.md` as optional context (never rebuild the mind map automatically).
-   - **First time on a project:** Before running a big pass, briefly propose your detected stack/startup command, 3–5 concrete user journeys/personas, and any obvious by-design rules, and ask the user if anything is missing. Once confirmed, save `.ptal/journeys.md` and `.ptal/by-design.md` (and `ptal.config.mjs` if using the fault proxy).
+1. **Read baseline & determine scope (no setup prompt or server boot).**
+   - Read `.ptal/by-design.md`, **`.ptal/decisions.jsonl`** (canonical append-only decision ledger; `human:*` lines are final), **`.ptal/rejections.md`** (synced rejections baseline), `.ptal/rounds.md`, and optional `.ptal/product-summary.md` if they exist. Do **not** require `ptal.config.mjs`, `ptal init`, or a first-time setup confirmation.
+   - Resolve scope from the user request:
+     - **Targeted paths / modules** when named by the user.
+     - **Diff-scoped** (`git diff` or `git diff <base>...HEAD`) when reviewing uncommitted changes, a branch, or a PR.
+     - **Whole repository** by default, prioritizing entrypoints, core state/I/O/concurrency/auth modules, and recent `git log -n 10 --oneline`.
+   - Build a brief in-memory architecture/scope map (key modules, entrypoints, state boundaries) so parallel reviewers start oriented instead of repeating repo discovery.
 
-2. **Plan scope, behavioral personas & novelty.**
-   - Check `.ptal/rounds.md` and recent `git log -n 15 --oneline` + `git status --short`.
-   - Assign distinct **behavioral personas** across parallel testers, rotating away from recent rounds:
-     `newcomer`, `impatient`, `careless`, `scripter`, `adversary`, `long-session`, and `keyboard-a11y` *(web)*.
-   - Dedicate one **wildcard** pass to recently changed files/commits and under-covered areas.
-   - Optionally check open PTAL issues (`gh issue list --state open --search '"Found by PTAL" in:body'`) and assign them as **"recheck first"** on clean sessions before chaos begins.
+2. **Fan out parallel multi-angle reviewer subagents.**
+   - Launch read-only fresh-context reviewer subagents in parallel — one per lens (adapt or narrow if the user specifies focus areas; scale to 2–3 on small diffs):
+     - **Correctness, Invariants & State Lifecycle** — logic bugs, broken invariants across module boundaries, local state cleanup, resource/timer/handle/listener leaks, partial-failure rollback, idempotency, concurrency/races, error/signal/restart robustness, silent data corruption.
+     - **Security & Trust Boundaries** — injection, path/symlink traversal, authz/authn gaps, CSRF/origin checks, secret/token leaks, untrusted input parsing, sandbox escapes.
+     - **Performance & Resource Bounds** — unbounded memory/cache/queue growth, `O(n²)` hot paths, blocking I/O on hot paths, N+1 calls/queries, redundant work, missing backpressure/limits.
+     - *(Optional on branch/diff reviews)* **Diff Regression & Contract Drift** — behavioral regressions, broken callers/exports, or config/doc drift introduced by the diff.
+   - Pass each reviewer the scope/module map plus `.ptal/by-design.md` and `.ptal/rejections.md` (if present) so they skip already-settled behavior.
+   - **Hard evidence bar (every candidate must include):**
+     - Verified `file:line` citations read directly from disk.
+     - A 3–6 step causal execution trace (`steps`) proving **reachability** (trigger → broken invariant / observable failure), not speculation.
+     - Concrete `fix` proposal, initial `risks`, severity (`P0`/`P1`/`P2`), and lens `category`.
+   - **Verification poking allowed (read-only):** Reviewers do not boot full app stacks, but may run fast read-only checks (existing unit tests, a short targeted repro snippet, or read-only requests against an already-running local app URL) to verify reachability. **Never run writes against production.**
+   - **Noise ban:** Instruct reviewers to drop style nits, readability-only refactors, and unreachable theoretical super-edge-cases. Prefer 3 high-signal bugs over 15 weak ones.
 
-3. **Boot the target & optional fault/chaos proxy.**
-   - **Quick pass / already running URL:** Drive the URL directly with Playwright (`web`) or `curl`/Node `fetch` (`api`), or run the binary in isolated temp `HOME` sandboxes (`cli`). **Do not run writes against production.**
-   - **Multi-user isolation & live HTTP/process chaos:** Run `npx ptal start` (with `ptal.config.mjs`). It boots optional backend/frontend commands, starts isolated multi-origin localhost proxy slots (`http://127.0.0.1:8101`, `:8102`, `:8199`), and exposes `npx ptal faults` + `npx ptal chaos`.
+3. **Deduplicate & filter aggressively.**
+   - Merge overlapping findings across lenses into a **single root-cause finding** (keeping the clearest causal trace and noting affected lenses).
+   - Spot-check cited `file:line` references and symbols directly.
+   - Drop anything already covered by `.ptal/by-design.md`, `human:*` in `.ptal/decisions.jsonl`, or `.ptal/rejections.md`, plus super-edge-cases, low-impact nitpicks, and unverified claims.
 
-4. **Execute in parallel.** Follow [ptal-cuj](../ptal-cuj/SKILL.md).
-   - Launch parallel tester subagents (one per journey/persona), saving screenshots (`<runDir>/shots/<slot>/*.png`), HTTP traces (`traces/<slot>/*.trace.json`), or CLI transcripts (`transcripts/<slot>/*.transcript.json`) as evidence.
-   - For **web apps**, drive **Playwright directly** (short Node scripts using `playwright` or browser tools) — separate `browser.newContext()` per user/slot, capturing console errors, failed network responses, and purposeful screenshots.
-   - For **HTTP APIs**, drive directly with `curl` or Node `fetch` scripts (`Promise.all` for concurrent races, SSE streams, cross-user auth checks).
-   - For **CLIs/daemons**, run in isolated `mktemp -d` `HOME`/`XDG_*`/`TMPDIR` sandboxes (never touch the user's real `$HOME`).
-   - Run HTTP fault presets (`npx ptal faults flaky|write-500|html-502|auth-401|offline|off`, `fail-next`) and/or seeded process chaos (`npx ptal chaos start --seed <n>` or `once server-kill`) after clean rechecks. Inspect `npx ptal logs --errors`.
+4. **Advocate.**
+   - If open findings remain, dispatch fresh-context [ptal-advocate](../ptal-advocate/SKILL.md) subagent(s), passing only the open findings and cited evidence (not your private notes).
+   - For larger finding sets (>6–8 findings), shard into parallel fresh-context advocate subagents (4–6 findings per batch, grouped by module or lens) so context stays sharp.
+   - The advocate defends intentional or guarded-upstream behavior with checkable evidence **and** surfaces concrete **fix risks / blast radius** even when conceding.
 
-5. **Verify evidence.** Dispatch a **fresh-context** verifier subagent with [ptal-verify](../ptal-verify/SKILL.md) to visually inspect PNGs, traces, transcripts, and server logs and return verified candidate findings in plain Markdown.
+5. **Adjudicate.**
+   - Dispatch a separate fresh-context [ptal-adjudicate](../ptal-adjudicate/SKILL.md) judge subagent with the open findings, advocate reply(ies), `.ptal/by-design.md`, `.ptal/decisions.jsonl`, and `.ptal/rejections.md`.
+   - Map `accept`/`accept-modified` → `fix` (folding in advocate/judge fix adjustments and surfaced `risks`), `reject` → `reject`, and `defer-human` → `""` (undecided).
+   - Allow at most one `needs-evidence` targeted verification check per finding (reading a caller/guard, running a quick read-only snippet/test, or poking an already-running local URL).
 
-6. **Triage.** Deduplicate candidates. Drop graceful fault/chaos handling, unverified claims, low-impact nitpicks, and anything already covered by `.ptal/by-design.md`, `.ptal/decisions.jsonl`, or `.ptal/rejections.md`.
-
-7. **Advocate.** If open findings remain, dispatch a **fresh-context** advocate subagent with [ptal-advocate](../ptal-advocate/SKILL.md), passing only the open findings and evidence (not your private notes).
-
-8. **Adjudicate.** Dispatch a **fresh-context** judge subagent (separate from testers and advocate) with [ptal-adjudicate](../ptal-adjudicate/SKILL.md), the open findings, the advocate's reply, `.ptal/by-design.md`, `.ptal/decisions.jsonl`, and `.ptal/rejections.md`. Map `accept`/`accept-modified` → `fix` (or `file issue`), `reject` → `reject`, and `defer-human` → `""` (undecided). Allow at most one `needs-evidence` retest per finding.
-
-9. **Render the HTML report & record the round.**
-   - Write `<runDir>/report-input.json` (see [references/report-format.md](./references/report-format.md) — include `cujs`, optional `rechecks`, and `items` citing PNGs, `.trace.json`, `.transcript.json`, and `file:line`).
+6. **Render HTML report, record `.ptal/rounds.md`, and summarize.**
+   - Write `<runDir>/report-input.json` (prefer gitignored `.ptal/runs/<run-id>/` when `.ptal/runs` is gitignored, otherwise `<tmpdir>/ptal-runs/<run-id>/`; see [references/report-format.md](./references/report-format.md)):
+     - Set `roundMeta: { kind: "review", commit, scope, lenses }`.
+     - Populate `lenses` with one coverage entry per lens reviewed (`status: "issue"` or `"passed"`, with concise `notes`).
+     - Populate `items` ordered highest to lowest impact, with `severity`, `title`, `what`, `why`, `fix`, `risks`, `steps`, `caveat`, `evidence` (`file:line`), `advocate`, `judge`, and `decision`.
    - Render & serve:
      ```bash
-     npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> QA" --rejections .ptal/rejections.md
+     npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> Review" --rejections .ptal/rejections.md
      ```
-   - Append one summary row to `.ptal/rounds.md` (date, commit, kind, slots, personas, seeds/wildcard, finding counts, notes).
-   - Stop any managed processes (`npx ptal stop`) and share the clickable report URL and saved HTML path (mention `npx ptal ui` to browse all saved reports, Product Book, mind map, and `.ptal/` knowledge together). Never auto-close GitHub issues without user confirmation.
+   - **Always record the round:** Ensure `.ptal/rounds.md` exists (creating `.ptal/rounds.md` with the standard PTAL Rounds table header if absent) and append one summary row (`date`, `commit`, `review`, `scope`, `lenses`, `diff/novelty`, `finding counts`, `-`, `notes`).
+   - Share the clickable report URL and saved HTML path (mention `npx ptal ui` to browse all saved reports, Product Book, mind map, and `.ptal/` knowledge together), **and** include a concise Markdown summary table right in your reply:
+     ```markdown
+     | Sev | What's broken | Fix proposal | Risks |
+     | :--- | :--- | :--- | :--- |
+     ```
