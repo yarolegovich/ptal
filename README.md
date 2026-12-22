@@ -2,6 +2,8 @@
 
 Skill-driven code review, live multi-user QA, design critique, and Product Book toolkit for web apps, HTTP APIs, and CLIs. Skills teach your coding agent to test directly with Playwright, `curl`/`fetch`, isolated shells, and fresh-context adversarial debate; PTAL ships the local `ptal ui` hub, self-contained HTML reports, and an optional multi-origin fault/chaos proxy.
 
+![PTAL round walkthrough: fan-out, multi-expert review, advocate debate, and Monograph report](docs/assets/ptal-demo.gif)
+
 ## Quickstart
 
 Give your coding agent this repository (`https://github.com/yarolegovich/ptal`) and ask it to install PTAL. Restart your session to load the skills, then run:
