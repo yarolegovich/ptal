@@ -113,6 +113,13 @@ function appendChaosLog(logPath, entry) {
 function respawnBackend(stateFile, state) {
   const spec = state.backendSpec;
   if (!spec?.cmd) return { restarted: false, reason: 'backend was attached (no cmd to restart)' };
+  if (!stateFile || !fs.existsSync(stateFile)) {
+    return { restarted: false, reason: 'harness stopped' };
+  }
+  const current = readJsonSafe(stateFile);
+  if (!current || (state.runDir && current.runDir && current.runDir !== state.runDir)) {
+    return { restarted: false, reason: 'harness stopped' };
+  }
   const logPath = state.serverLogPath || path.join(state.runDir, 'server.log');
   const fd = fs.openSync(logPath, 'a');
   const child = spawn(spec.cmd, {
@@ -125,7 +132,11 @@ function respawnBackend(stateFile, state) {
   child.unref();
   fs.closeSync(fd);
 
-  const latest = readJsonSafe(stateFile) || state;
+  const latest = readJsonSafe(stateFile);
+  if (!latest || (state.runDir && latest.runDir && latest.runDir !== state.runDir)) {
+    signalGroup(child.pid, 'SIGKILL');
+    return { restarted: false, reason: 'harness stopped' };
+  }
   latest.backendPid = child.pid;
   latest.backendGroupPids = [child.pid];
   writeJsonSafe(stateFile, latest);
@@ -323,7 +334,7 @@ async function runDaemonLoop(cfg) {
 
 export async function cmdChaos(args = []) {
   const sub = args[0] || 'status';
-  if (sub === 'help' || sub === '--help' || sub === '-h') {
+  if (sub === 'help' || hasFlag(args, '--help') || hasFlag(args, '-h')) {
     console.log(CHAOS_HELP);
     return;
   }
@@ -362,28 +373,65 @@ export async function cmdChaos(args = []) {
       throw new Error(`usage: ptal chaos once <fault> (valid: ${BUILTIN_PROCESS_FAULTS.join(', ')})`);
     }
     const holdSec = Number(getArg(args, '--hold', '2'));
-    const entry = await injectProcessFault({
-      fault,
-      stateFile,
-      runDir,
-      seed,
-      holdSec: Number.isFinite(holdSec) ? holdSec : 2,
-      customFaults: config.chaos?.custom || {},
-    });
+    const activeFrozen = new Set();
+    const resumeFrozenAndExit = (sig) => {
+      for (const pid of activeFrozen) {
+        signalGroup(pid, 'SIGCONT');
+      }
+      activeFrozen.clear();
+      process.exit(sig === 'SIGINT' ? 130 : 143);
+    };
+    const onSigInt = () => resumeFrozenAndExit('SIGINT');
+    const onSigTerm = () => resumeFrozenAndExit('SIGTERM');
+    process.once('SIGINT', onSigInt);
+    process.once('SIGTERM', onSigTerm);
+    let entry;
+    try {
+      entry = await injectProcessFault({
+        fault,
+        stateFile,
+        runDir,
+        seed,
+        holdSec: Number.isFinite(holdSec) ? holdSec : 2,
+        customFaults: config.chaos?.custom || {},
+        activeFrozen,
+      });
+    } finally {
+      process.off('SIGINT', onSigInt);
+      process.off('SIGTERM', onSigTerm);
+    }
     console.log(JSON.stringify(entry));
     return;
   }
 
   if (sub === 'start') {
-    stopChaosDaemon(runDir);
     const interval = getArg(args, '--interval', config.chaos?.interval || '60:180');
     const hold = getArg(args, '--hold', config.chaos?.hold || '5:30');
-    const minutes = Number(getArg(args, '--minutes', '25')) || 25;
+    parseRange(interval, 60, 180);
+    parseRange(hold, 5, 30);
+
+    const rawMinutes = getArg(args, '--minutes', '25');
+    const minutes = Number(rawMinutes);
+    if (String(rawMinutes).trim() === '' || !Number.isFinite(minutes) || minutes <= 0) {
+      throw new Error(`Invalid --minutes "${rawMinutes}" (expected a positive finite number)`);
+    }
+
     const rawFaults = getArg(args, '--faults', '');
     const faults = rawFaults
       ? rawFaults.split(',').map((f) => f.trim()).filter(Boolean)
       : config.chaos?.faults || [...BUILTIN_PROCESS_FAULTS];
+    const customFaults = config.chaos?.custom || {};
+    const allowedFaults = new Set([...BUILTIN_PROCESS_FAULTS, ...Object.keys(customFaults)]);
+    if (faults.length === 0) {
+      throw new Error(`--faults must list at least one fault (valid: ${[...allowedFaults].join(', ')})`);
+    }
+    for (const f of faults) {
+      if (!allowedFaults.has(f)) {
+        throw new Error(`Unknown process chaos fault "${f}". Valid: ${[...allowedFaults].join(', ')}`);
+      }
+    }
 
+    stopChaosDaemon(runDir);
     const cfgPath = path.join(runDir, 'chaos-config.json');
     writeJsonSafe(cfgPath, {
       stateFile,

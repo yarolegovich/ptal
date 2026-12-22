@@ -1,0 +1,1 @@
+{"id":"D-0001","action":"decide","verdict":"reject","reason":"human-rejected","rationale":"Rejected during interactive PTAL report review.","decided_by":"human:ui","date":"2026-12-22","severity":"P1","fingerprint":{"kind":"correctness","screen":"","component":"","lens":"correctness","claim":"Stored DOM XSS via unescaped finding.tier in Design Review HTML","direction":"reject"}}

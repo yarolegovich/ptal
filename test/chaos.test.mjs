@@ -152,3 +152,124 @@ s.listen(${backendPort}, '127.0.0.1');
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('chaos start validates flags synchronously and respawnBackend aborts if harness stopped (F-0007, F-0008)', async () => {
+  const { cmdChaos } = await import('../src/chaos.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-chaos-guard-'));
+  const workDir = path.join(dir, 'work');
+  const runDir = path.join(workDir, 'run-1');
+  fs.mkdirSync(runDir, { recursive: true });
+  const configPath = path.join(dir, 'ptal.config.mjs');
+  fs.writeFileSync(
+    configPath,
+    `export default { name: 'chaos-guard', workDir: ${JSON.stringify(workDir)}, target: { kind: 'cli' } };\n`,
+  );
+
+  try {
+    // Invalid flags fail synchronously before writing chaos-config.json
+    await assert.rejects(
+      () => cmdChaos(['start', '--config', configPath, '--run-dir', runDir, '--interval', 'bad']),
+      /Invalid range/i,
+    );
+    await assert.rejects(
+      () => cmdChaos(['start', '--config', configPath, '--run-dir', runDir, '--hold', '30:5']),
+      /Invalid range/i,
+    );
+    await assert.rejects(
+      () => cmdChaos(['start', '--config', configPath, '--run-dir', runDir, '--minutes', '0']),
+      /Invalid --minutes/i,
+    );
+    await assert.rejects(
+      () => cmdChaos(['start', '--config', configPath, '--run-dir', runDir, '--faults', 'bogus-fault']),
+      /Unknown process chaos fault/i,
+    );
+    assert.equal(fs.existsSync(path.join(runDir, 'chaos-config.json')), false);
+
+    // Respawn aborts when state.json is removed during server-kill hold window (F-0007)
+    const { spawn } = await import('node:child_process');
+    const sleeper = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { detached: true, stdio: 'ignore' });
+    sleeper.unref();
+    const stateFile = path.join(workDir, 'state.json');
+    fs.writeFileSync(
+      stateFile,
+      JSON.stringify({
+        runDir,
+        backendPid: sleeper.pid,
+        backendSpec: { cmd: `${process.execPath} -e "setInterval(() => {}, 1000)"`, cwd: dir, env: {} },
+      }),
+    );
+
+    const killPromise = injectProcessFault({
+      fault: 'server-kill',
+      stateFile,
+      runDir,
+      seed: 1,
+      holdSec: 0.3,
+    });
+    // Simulate `ptal stop` deleting state.json while server-kill is sleeping before respawn
+    await new Promise((r) => setTimeout(r, 80));
+    fs.rmSync(stateFile, { force: true });
+    const result = await killPromise;
+    assert.equal(result.outcome, 'stopped');
+    assert.equal(result.detail, 'harness stopped');
+    assert.equal(result.pid, null);
+    assert.equal(fs.existsSync(stateFile), false);
+
+    // SIGINT during `ptal chaos once server-freeze` resumes SIGSTOP'd backend before exit (F-0007)
+    const { fileURLToPath } = await import('node:url');
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+    const bin = path.join(repoRoot, 'bin/ptal.mjs');
+    const http = await import('node:http');
+    const [pingPort] = await reservePorts(1);
+    const pingScript = path.join(dir, 'ping.mjs');
+    fs.writeFileSync(
+      pingScript,
+      `import http from 'node:http';
+http.createServer((_req, res) => { res.writeHead(200); res.end('pong'); }).listen(${pingPort}, '127.0.0.1');
+`,
+    );
+    const pingChild = spawn(process.execPath, [pingScript], { detached: true, stdio: 'ignore' });
+    pingChild.unref();
+    try {
+      for (let i = 0; i < 30; i++) {
+        try {
+          const r = await fetch(`http://127.0.0.1:${pingPort}/`);
+          if (r.ok) break;
+        } catch {
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      }
+      fs.writeFileSync(stateFile, JSON.stringify({ runDir, backendPid: pingChild.pid }));
+      const chaosLog = path.join(runDir, 'chaos.jsonl');
+      const onceChild = spawn(
+        process.execPath,
+        [bin, 'chaos', 'once', 'server-freeze', '--hold', '10', '--config', configPath, '--run-dir', runDir],
+        { cwd: dir, stdio: 'ignore' },
+      );
+      // Wait for SIGSTOP to be recorded
+      for (let i = 0; i < 40; i++) {
+        if (fs.existsSync(chaosLog) && fs.readFileSync(chaosLog, 'utf8').includes('"outcome":"started"')) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      onceChild.kill('SIGINT');
+      await new Promise((resolve) => onceChild.once('exit', resolve));
+
+      // Backend must now respond (was SIGCONT'd on SIGINT)
+      const pongRes = await fetch(`http://127.0.0.1:${pingPort}/`, { signal: AbortSignal.timeout(2000) });
+      assert.equal(pongRes.status, 200);
+      assert.equal(await pongRes.text(), 'pong');
+    } finally {
+      try {
+        process.kill(-pingChild.pid, 'SIGKILL');
+      } catch {
+        try {
+          process.kill(pingChild.pid, 'SIGKILL');
+        } catch {
+          // ignore
+        }
+      }
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

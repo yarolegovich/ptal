@@ -45,7 +45,6 @@ export const PRODUCT_MAP_FILES = {
   markdown: 'product-map.md',
   html: 'product-map.html',
   summary: 'product-summary.md',
-  questions: 'product-questions.json',
   book: 'product-book.json',
 };
 
@@ -66,8 +65,8 @@ const IMAGE_MIME_MAP = {
 const PRODUCT_MAP_HELP = `ptal mind-map — compile the Product Book & mind map (on-demand only)
 
 Usage:
-  ptal mind-map [build] [--dir <path>] [--ledger <file>]
-  ptal mind-map summary [--dir <path>]
+  ptal mind-map [build] [--dir <path>] [--run-dir <path>] [--ledger <file>] [--book <file>]
+  ptal mind-map summary [--dir <path>] [--run-dir <path>]
 
 Reads .ptal/product-book.json (authored by /ptal-mind-map) and
 .ptal/decisions.jsonl, and writes:
@@ -179,9 +178,12 @@ export function buildProductMap({
     summary: oneLine(safeBook?.lede || safeBook?.headline || ''),
   });
 
-  // 1. Features from conceptFlow columns (or explicit book.features)
-  if (Array.isArray(safeBook?.features)) {
-    for (const item of safeBook.features) {
+  // 1. Features from explicit book.features (when non-empty) or conceptFlow columns
+  const explicitFeatures = Array.isArray(safeBook?.features)
+    ? safeBook.features.filter((item) => item && (typeof item === 'string' || typeof item === 'object'))
+    : [];
+  if (explicitFeatures.length > 0) {
+    for (const item of explicitFeatures) {
       const title = typeof item === 'string' ? item : item?.title || item?.name;
       if (!title) continue;
       const node = putNode({
@@ -194,9 +196,11 @@ export function buildProductMap({
     }
   } else if (Array.isArray(safeBook?.conceptFlow?.columns)) {
     for (const col of safeBook.conceptFlow.columns) {
-      const colHeading = oneLine(col?.heading || col?.title || col?.name || '');
-      for (const item of col?.nodes || []) {
-        const title = oneLine(typeof item === 'string' ? item : item?.title || item?.t || item?.name || item?.label || '');
+      if (!col || typeof col !== 'object') continue;
+      const colHeading = oneLine(col.heading || col.title || col.name || '');
+      for (const item of Array.isArray(col.nodes) ? col.nodes : []) {
+        if (!item || (typeof item !== 'string' && typeof item !== 'object')) continue;
+        const title = oneLine(typeof item === 'string' ? item : item.title || item.t || item.name || item.label || '');
         if (!title) continue;
         const sub = typeof item === 'object' ? oneLine(item.sub || item.s || item.detail || item.subtitle || '') : '';
         const node = putNode({
@@ -214,8 +218,9 @@ export function buildProductMap({
   const screenByRoute = new Map();
   const screenByTitle = new Map();
   let surfaceCounter = 0;
-  for (const group of safeBook?.surfaces || []) {
-    for (const item of group?.items || []) {
+  for (const group of Array.isArray(safeBook?.surfaces) ? safeBook.surfaces : []) {
+    if (!group || typeof group !== 'object') continue;
+    for (const item of Array.isArray(group.items) ? group.items : []) {
       if (!item || typeof item !== 'object') continue;
       const route = oneLine(item.route || item.cmd || '');
       const title = oneLine(item.title || route || `Surface ${++surfaceCounter}`);
@@ -237,7 +242,7 @@ export function buildProductMap({
   }
 
   let prevFirstRunId = '';
-  for (const item of safeBook?.firstRun || []) {
+  for (const item of Array.isArray(safeBook?.firstRun) ? safeBook.firstRun : []) {
     if (!item || typeof item !== 'object') continue;
     const route = oneLine(item.route || item.cmd || '');
     const title = oneLine(item.title || route);
@@ -267,11 +272,12 @@ export function buildProductMap({
   }
 
   // 3. Loops from book.loops
-  for (const item of safeBook?.loops || []) {
+  for (const item of Array.isArray(safeBook?.loops) ? safeBook.loops : []) {
     if (!item || typeof item !== 'object') continue;
     const title = oneLine(item.name || item.title);
     if (!title) continue;
-    const stepLabels = (item.steps || [])
+    const stepLabels = (Array.isArray(item.steps) ? item.steps : [])
+      .filter((s) => s != null)
       .map((s) => (typeof s === 'string' ? s : s?.t || s?.text || ''))
       .filter(Boolean);
     const node = putNode({
@@ -288,9 +294,15 @@ export function buildProductMap({
   const mech = safeBook?.mechanics && typeof safeBook.mechanics === 'object' ? safeBook.mechanics : null;
   if (mech) {
     const mechItems = [
-      ...(mech.invariants?.items || []).map((text) => ({ title: text, kind: mech.invariants?.title || 'Invariant' })),
-      ...(mech.neverDoes?.items || []).map((text) => ({ title: text, kind: mech.neverDoes?.title || 'Guardrail' })),
-      ...(mech.limits || []).map((g) => ({ title: `${g.value} ${g.label}`.trim(), kind: 'Limit' })),
+      ...(Array.isArray(mech.invariants?.items) ? mech.invariants.items : [])
+        .filter((text) => text != null)
+        .map((text) => ({ title: text, kind: mech.invariants?.title || 'Invariant' })),
+      ...(Array.isArray(mech.neverDoes?.items) ? mech.neverDoes.items : [])
+        .filter((text) => text != null)
+        .map((text) => ({ title: text, kind: mech.neverDoes?.title || 'Guardrail' })),
+      ...(Array.isArray(mech.limits) ? mech.limits : [])
+        .filter((g) => g && typeof g === 'object')
+        .map((g) => ({ title: `${g.value ?? ''} ${g.label ?? ''}`.trim(), kind: 'Limit' })),
     ];
     for (const entry of mechItems) {
       const title = oneLine(entry.title);
@@ -401,24 +413,30 @@ export function renderProductSummary(map) {
     lines.push('No `.ptal/product-book.json` authored yet. Run `/ptal-mind-map` in your coding agent to build the Product Book.', '');
   }
 
-  if (Array.isArray(book?.stats) && book.stats.length) {
+  const summaryStats = Array.isArray(book?.stats) ? book.stats.filter((s) => s && typeof s === 'object') : [];
+  if (summaryStats.length) {
     lines.push('## At a glance', '');
-    for (const s of book.stats) lines.push(`- **${oneLine(s.value)}** — ${oneLine(s.label)}`);
+    for (const s of summaryStats) lines.push(`- **${oneLine(s.value)}** — ${oneLine(s.label)}`);
     lines.push('');
   }
 
-  if (Array.isArray(book?.surfaces) && book.surfaces.length) {
+  const summarySurfaces = Array.isArray(book?.surfaces) ? book.surfaces.filter((grp) => grp && typeof grp === 'object') : [];
+  if (summarySurfaces.length) {
     lines.push('## Surfaces', '');
-    for (const grp of book.surfaces) {
-      const items = (grp.items || []).map((i) => oneLine(i.title || i.route || i.cmd)).filter(Boolean);
+    for (const grp of summarySurfaces) {
+      const items = (Array.isArray(grp.items) ? grp.items : [])
+        .filter((i) => i && typeof i === 'object')
+        .map((i) => oneLine(i.title || i.route || i.cmd))
+        .filter(Boolean);
       lines.push(`- **${oneLine(grp.group)}**: ${items.join(', ') || oneLine(grp.subtitle)}`);
     }
     lines.push('');
   }
 
-  if (Array.isArray(book?.loops) && book.loops.length) {
+  const summaryLoops = Array.isArray(book?.loops) ? book.loops.filter((l) => l && typeof l === 'object') : [];
+  if (summaryLoops.length) {
     lines.push('## Loops', '');
-    for (const l of book.loops) {
+    for (const l of summaryLoops) {
       lines.push(`- **${oneLine(l.name || l.title)}** (${oneLine(l.when || l.tier || 'core')}): ${oneLine(l.note)}`);
     }
     lines.push('');
@@ -478,12 +496,17 @@ function collectShots(map) {
   }
   const book = map.book;
   if (book && typeof book === 'object') {
-    for (const item of book.firstRun || []) {
-      if (typeof item?.shot === 'string' && item.shot.trim()) shots.add(item.shot.trim());
+    for (const item of Array.isArray(book.firstRun) ? book.firstRun : []) {
+      if (item && typeof item === 'object' && typeof item.shot === 'string' && item.shot.trim()) {
+        shots.add(item.shot.trim());
+      }
     }
-    for (const group of book.surfaces || []) {
-      for (const item of group?.items || []) {
-        if (typeof item?.shot === 'string' && item.shot.trim()) shots.add(item.shot.trim());
+    for (const group of Array.isArray(book.surfaces) ? book.surfaces : []) {
+      if (!group || typeof group !== 'object') continue;
+      for (const item of Array.isArray(group.items) ? group.items : []) {
+        if (item && typeof item === 'object' && typeof item.shot === 'string' && item.shot.trim()) {
+          shots.add(item.shot.trim());
+        }
       }
     }
   }
@@ -501,26 +524,34 @@ export function shotHref(repoRelative) {
   return '';
 }
 
-function resolveShotSrc(shot, rootDir = '') {
-  if (rootDir) {
-    const clean = String(shot || '').replace(/\\/g, '/').trim();
+function resolveShotSrc(shot, rootDir = '', runDir = '') {
+  const clean = String(shot || '').replace(/\\/g, '/').trim();
+  if (!clean) return '';
+  const searchRoots = [rootDir, runDir].filter((d) => typeof d === 'string' && d.trim());
+  const existingRoots = searchRoots.filter((d) => fs.existsSync(d));
+  if (existingRoots.length > 0) {
     const ext = path.extname(clean).toLowerCase();
     const mime = IMAGE_MIME_MAP[ext];
-    if (mime) {
-      const candidate = resolveContainedFile(rootDir, clean);
-      if (candidate) {
+    for (const dir of existingRoots) {
+      const candidate = resolveContainedFile(dir, clean);
+      if (!candidate) continue;
+      if (mime) {
         try {
           const stat = fs.statSync(candidate);
           if (stat.size <= 2 * 1024 * 1024) {
             return `data:${mime};base64,${fs.readFileSync(candidate).toString('base64')}`;
           }
         } catch {
-          // fall back to relative href
+          return '';
         }
       }
+      if (rootDir && path.resolve(dir) === path.resolve(rootDir)) {
+        return shotHref(clean);
+      }
     }
+    return '';
   }
-  return shotHref(shot);
+  return shotHref(clean);
 }
 
 function layoutNodes(nodes) {
@@ -558,7 +589,9 @@ function pillClassForTier(tier) {
 }
 
 function renderConceptFlowSvg(flow) {
-  const cols = Array.isArray(flow?.columns) ? flow.columns.slice(0, 4) : [];
+  const cols = (Array.isArray(flow?.columns) ? flow.columns : [])
+    .filter((c) => c && typeof c === 'object')
+    .slice(0, 4);
   if (!cols.length) return '';
   const colW = 216;
   const colGap = 54;
@@ -569,26 +602,31 @@ function renderConceptFlowSvg(flow) {
   const nodeGap = 14;
   const maxRows = Math.max(
     1,
-    ...cols.map((c) => (Array.isArray(c.nodes) ? c.nodes.length : 0) + (c.rails ? 1 : 0)),
+    ...cols.map((c) => {
+      const count = (Array.isArray(c.nodes) ? c.nodes : []).filter((n) => n && (typeof n === 'string' || typeof n === 'object')).length;
+      return count + (c.rails && typeof c.rails === 'object' ? 1 : 0);
+    }),
   );
   const bodyH = topY + maxRows * (nodeH + nodeGap) + (flow.feedback ? 74 : 24);
   const svgW = Math.max(880, startX * 2 + cols.length * colW + (cols.length - 1) * colGap);
 
   const colPositions = cols.map((col, ci) => {
     const x = startX + ci * (colW + colGap);
-    const items = (Array.isArray(col.nodes) ? col.nodes : []).map((raw, ri) => {
-      const n = typeof raw === 'string' ? { title: raw } : (raw || {});
-      return {
-        ...n,
-        title: oneLine(n.title || n.t || n.name || n.label || ''),
-        sub: oneLine(n.sub || n.s || n.detail || n.subtitle || ''),
-        x,
-        y: topY + ri * (nodeH + nodeGap),
-        w: colW,
-        h: nodeH,
-      };
-    });
-    const rails = col.rails
+    const items = (Array.isArray(col.nodes) ? col.nodes : [])
+      .filter((raw) => raw && (typeof raw === 'string' || typeof raw === 'object'))
+      .map((raw, ri) => {
+        const n = typeof raw === 'string' ? { title: raw } : raw;
+        return {
+          ...n,
+          title: oneLine(n.title || n.t || n.name || n.label || ''),
+          sub: oneLine(n.sub || n.s || n.detail || n.subtitle || ''),
+          x,
+          y: topY + ri * (nodeH + nodeGap),
+          w: colW,
+          h: nodeH,
+        };
+      });
+    const rails = col.rails && typeof col.rails === 'object'
       ? {
           ...col.rails,
           title: oneLine(col.rails.title || col.rails.t || col.rails.name || 'Safety rails'),
@@ -687,9 +725,10 @@ function renderConceptFlowSvg(flow) {
 }
 
 function renderBookPhoneCard(item, hrefs) {
+  if (!item || typeof item !== 'object') return '';
   const href = item.shot && hrefs[item.shot] ? hrefs[item.shot] : '';
   const media = href
-    ? `<img src="${escapeHtml(href)}" alt="${escapeHtml(item.title || '')}" loading="lazy">`
+    ? `<button type="button" class="phone-shot-btn" aria-label="${escapeHtml(`Inspect ${item.title || 'screenshot'}`)}"><img src="${escapeHtml(href)}" alt="${escapeHtml(item.title || '')}" loading="lazy"></button>`
     : item.cmd
       ? `<div class="phone-wire cmd-wire"><span>$ ${escapeHtml(item.cmd)}</span><small>${escapeHtml(item.caption || '')}</small></div>`
       : `<div class="phone-wire"><span>${escapeHtml(item.route || item.caption || '/')}</span><small>${escapeHtml(item.title || '')}</small></div>`;
@@ -703,9 +742,10 @@ function renderBookPhoneCard(item, hrefs) {
 function renderBookMechanicsHtml(mech) {
   if (!mech || typeof mech !== 'object') return '';
   const topBlocks = [];
-  if (mech.plans && Array.isArray(mech.plans.rows) && mech.plans.rows.length) {
+  const planRows = Array.isArray(mech.plans?.rows) ? mech.plans.rows.filter((r) => r && typeof r === 'object') : [];
+  if (mech.plans && planRows.length) {
     const tiers = Array.isArray(mech.plans.tiers) && mech.plans.tiers.length ? mech.plans.tiers : ['Free', 'Paid'];
-    const rows = mech.plans.rows
+    const rows = planRows
       .map((r) => {
         const label = r.feature || r.label || r.name || '';
         const list = Array.isArray(r.values) ? r.values : Array.isArray(r.vals) ? r.vals : [];
@@ -729,10 +769,13 @@ function renderBookMechanicsHtml(mech) {
   }
 
   const sideStack = [];
-  if (mech.pipeline && Array.isArray(mech.pipeline.stages) && mech.pipeline.stages.length) {
-    const stages = mech.pipeline.stages
+  const pipeStages = Array.isArray(mech.pipeline?.stages)
+    ? mech.pipeline.stages.filter((s) => s != null && (typeof s === 'string' || typeof s === 'object'))
+    : [];
+  if (mech.pipeline && pipeStages.length) {
+    const stages = pipeStages
       .map((raw) => {
-        const st = typeof raw === 'string' ? { title: raw, detail: '' } : (raw || {});
+        const st = typeof raw === 'string' ? { title: raw, detail: '' } : raw;
         const title = st.title || st.t || st.label || st.name || '';
         const detail = st.detail || st.s || st.sub || st.description || '';
         return `<div><b>${escapeHtml(title)}</b>${detail ? `<span>${escapeHtml(detail)}</span>` : ''}</div>`;
@@ -746,11 +789,12 @@ function renderBookMechanicsHtml(mech) {
       </div>`,
     );
   }
-  if (mech.invariants && Array.isArray(mech.invariants.items) && mech.invariants.items.length) {
+  const invItems = Array.isArray(mech.invariants?.items) ? mech.invariants.items.filter((it) => it != null) : [];
+  if (mech.invariants && invItems.length) {
     sideStack.push(
       `<div class="panel">
         <h3 style="margin-bottom:12px">${escapeHtml(mech.invariants.title || 'Invariants & efficiency')}</h3>
-        <ul class="rails">${mech.invariants.items.map((it) => `<li>${escapeHtml(it)}</li>`).join('')}</ul>
+        <ul class="rails">${invItems.map((it) => `<li>${escapeHtml(it)}</li>`).join('')}</ul>
       </div>`,
     );
   }
@@ -759,19 +803,21 @@ function renderBookMechanicsHtml(mech) {
   if (topBlocks.length || sideStack.length) {
     out.push(`<div class="mech" style="margin-bottom:14px">${topBlocks.join('')}${sideStack.length ? `<div class="stack">${sideStack.join('')}</div>` : ''}</div>`);
   }
-  if (Array.isArray(mech.limits) && mech.limits.length) {
+  const limitItems = Array.isArray(mech.limits) ? mech.limits.filter((g) => g && typeof g === 'object') : [];
+  if (limitItems.length) {
     out.push(
       `<div class="panel" style="margin-bottom:14px">
         <h3 style="margin-bottom:12px">Limits &amp; rate guards</h3>
-        <div class="guards">${mech.limits.map((g) => `<div class="guard"><b>${escapeHtml(String(g.value ?? ''))}</b><span>${escapeHtml(g.label || '')}</span></div>`).join('')}</div>
+        <div class="guards">${limitItems.map((g) => `<div class="guard"><b>${escapeHtml(String(g.value ?? ''))}</b><span>${escapeHtml(g.label || '')}</span></div>`).join('')}</div>
       </div>`,
     );
   }
-  if (mech.neverDoes && Array.isArray(mech.neverDoes.items) && mech.neverDoes.items.length) {
+  const neverItems = Array.isArray(mech.neverDoes?.items) ? mech.neverDoes.items.filter((it) => it != null) : [];
+  if (mech.neverDoes && neverItems.length) {
     out.push(
       `<div class="panel" style="margin-bottom:14px">
         <h3 style="margin-bottom:12px">${escapeHtml(mech.neverDoes.title || 'Hard guardrails')}</h3>
-        <ul class="rails">${mech.neverDoes.items.map((it) => `<li>${escapeHtml(it)}</li>`).join('')}</ul>
+        <ul class="rails">${neverItems.map((it) => `<li>${escapeHtml(it)}</li>`).join('')}</ul>
       </div>`,
     );
   }
@@ -779,9 +825,11 @@ function renderBookMechanicsHtml(mech) {
 }
 
 function renderCadenceHtml(cadence) {
-  if (!Array.isArray(cadence) || !cadence.length) return '';
-  const cols = cadence.map((col) => {
-    const chips = (col.chips || [])
+  const safeCols = Array.isArray(cadence) ? cadence.filter((c) => c && typeof c === 'object') : [];
+  if (!safeCols.length) return '';
+  const cols = safeCols.map((col) => {
+    const chips = (Array.isArray(col.chips) ? col.chips : [])
+      .filter((chip) => chip != null && (typeof chip === 'string' || typeof chip === 'object'))
       .map((chip) => {
         const obj = typeof chip === 'string' ? { text: chip } : chip;
         const cls = obj.gap ? 'gap' : pillClassForTier(obj.tier);
@@ -797,7 +845,7 @@ function renderCadenceHtml(cadence) {
       <h2>Return triggers on one timeline</h2>
     </div>
     <div class="panel scroll-x">
-      <div class="cadence" style="grid-template-columns:repeat(${cadence.length},minmax(150px,1fr))">${cols}</div>
+      <div class="cadence" style="grid-template-columns:repeat(${safeCols.length},minmax(150px,1fr))">${cols}</div>
     </div>
   </section>`;
 }
@@ -805,9 +853,10 @@ function renderCadenceHtml(cadence) {
 export function renderProductMapHtml(map, options = {}) {
   const { positions, width, height, columnMeta, colHeaderY } = layoutNodes(map.nodes || []);
   const rootDir = options?.rootDir ? path.resolve(options.rootDir) : '';
+  const runDir = options?.runDir ? path.resolve(options.runDir) : '';
   const hrefs = {};
   for (const shot of collectShots(map)) {
-    const href = resolveShotSrc(shot, rootDir);
+    const href = resolveShotSrc(shot, rootDir, runDir);
     if (href) hrefs[shot] = href;
   }
   const book = map.book && typeof map.book === 'object' ? map.book : null;
@@ -855,24 +904,26 @@ export function renderProductMapHtml(map, options = {}) {
 
   const features = (map.nodes || []).filter((n) => n.type === 'feature' && n.id !== 'feature:product');
   const screens = (map.nodes || []).filter((n) => n.type === 'screen');
-  const bookLoops = Array.isArray(book?.loops) && book.loops.length ? book.loops : null;
+  const bookLoops = Array.isArray(book?.loops) ? book.loops.filter((l) => l && typeof l === 'object') : [];
+  const hasBookLoops = bookLoops.length > 0;
   const mechanics = (map.nodes || []).filter((n) => n.type === 'mechanic');
   const decisions = (map.nodes || []).filter((n) => n.type === 'decision');
   const questions = Array.isArray(map.questions) ? map.questions : [];
-  const hasCadence = Array.isArray(book?.cadence) && book.cadence.length > 0;
+  const hasCadence = Array.isArray(book?.cadence) && book.cadence.some((c) => c && typeof c === 'object');
   const conceptFlowSvg = book?.conceptFlow ? renderConceptFlowSvg(book.conceptFlow) : '';
 
-  const heroStats = Array.isArray(book?.stats) && book.stats.length
-    ? book.stats.map((s) => `<div><b>${escapeHtml(String(s.value ?? ''))}</b><span>${escapeHtml(s.label || '')}</span></div>`).join('')
+  const safeStats = Array.isArray(book?.stats) ? book.stats.filter((s) => s && typeof s === 'object') : [];
+  const heroStats = safeStats.length
+    ? safeStats.map((s) => `<div><b>${escapeHtml(String(s.value ?? ''))}</b><span>${escapeHtml(s.label || '')}</span></div>`).join('')
     : [
         `<div><b>${features.length}</b><span>features</span></div>`,
         `<div><b>${screens.length}</b><span>surfaces</span></div>`,
-        `<div><b>${bookLoops ? bookLoops.length : 0}</b><span>user loops</span></div>`,
+        `<div><b>${bookLoops.length}</b><span>user loops</span></div>`,
         `<div><b>${mechanics.length}</b><span>mechanics &amp; rules</span></div>`,
         `<div><b>${decisions.length}</b><span>recorded decisions</span></div>`,
       ].join('');
 
-  const firstRunItems = Array.isArray(book?.firstRun) ? book.firstRun : [];
+  const firstRunItems = Array.isArray(book?.firstRun) ? book.firstRun.filter((it) => it && typeof it === 'object') : [];
   const firstRunHtml = firstRunItems.length
     ? `<div class="panel" style="margin-bottom:16px">
         <div class="tab-head" style="margin-bottom:12px"><h3>${escapeHtml(book?.firstRunTitle || 'First run')}</h3><small>${escapeHtml(book?.firstRunSubtitle || 'entry flow from first interaction')}</small></div>
@@ -880,10 +931,11 @@ export function renderProductMapHtml(map, options = {}) {
       </div>`
     : '';
 
-  const screenTabsHtml = Array.isArray(book?.surfaces) && book.surfaces.length
-    ? book.surfaces
+  const safeSurfaces = Array.isArray(book?.surfaces) ? book.surfaces.filter((grp) => grp && typeof grp === 'object') : [];
+  const screenTabsHtml = safeSurfaces.length
+    ? safeSurfaces
         .map((grp) => {
-          const items = Array.isArray(grp.items) ? grp.items : [];
+          const items = Array.isArray(grp.items) ? grp.items.filter((it) => it && typeof it === 'object') : [];
           return `<div class="tab"><div class="tab-head"><h3>${escapeHtml(grp.group || 'Area')}</h3><small>${escapeHtml(grp.subtitle || `${items.length} surface${items.length === 1 ? '' : 's'}`)}</small></div><div class="grid">${items.map((it) => renderBookPhoneCard(it, hrefs)).join('')}</div></div>`;
         })
         .join('')
@@ -1095,7 +1147,8 @@ export function renderProductMapHtml(map, options = {}) {
   .tab-head small { color: var(--faint); font: 400 11px/1 var(--mono); }
   .tab .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 16px 12px; }
   .phone { display: grid; gap: 6px; align-content: start; }
-  .phone img { width: 100%; aspect-ratio: 390 / 760; object-fit: cover; object-position: top; border: 1px solid var(--border); background: var(--surface-2); cursor: zoom-in; }
+  .phone-shot-btn, .detail-shot-btn { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; text-align: left; }
+  .phone img { width: 100%; aspect-ratio: 390 / 760; object-fit: cover; object-position: top; border: 1px solid var(--border); background: var(--surface-2); cursor: zoom-in; display: block; }
   .phone-wire {
     width: 100%; aspect-ratio: 390 / 520; border: 1px solid var(--border);
     background: var(--surface-2); padding: 12px; display: flex; flex-direction: column;
@@ -1246,7 +1299,7 @@ export function renderProductMapHtml(map, options = {}) {
       <h2>${escapeHtml(book?.loopsTitle || 'Core & retention loops')}</h2>
       <div class="legend"><span class="pill free">Core / Free</span><span class="pill prem">Shared / Pro</span><span class="pill gap">Gap today</span></div>
     </div>
-    ${bookLoops ? '<div class="loops" id="loopGrid"></div>' : '<div class="panel"><p class="muted">No loops authored yet in <code>.ptal/product-book.json</code>.</p></div>'}
+    ${hasBookLoops ? '<div class="loops" id="loopGrid"></div>' : '<div class="panel"><p class="muted">No loops authored yet in <code>.ptal/product-book.json</code>.</p></div>'}
   </section>
   ${cadenceHtml}
   <section id="mechanics">
@@ -1442,10 +1495,15 @@ const CLIENT_JS = `
       shotItem.setAttribute("data-shot", shot);
       var src = map.hrefs && map.hrefs[shot];
       if (src) {
+        var shotBtn = document.createElement("button");
+        shotBtn.type = "button";
+        shotBtn.className = "detail-shot-btn";
+        shotBtn.setAttribute("aria-label", "Inspect " + shot);
         var img = document.createElement("img");
         img.alt = shot;
         img.src = src;
-        shotItem.appendChild(img);
+        shotBtn.appendChild(img);
+        shotItem.appendChild(shotBtn);
       }
       shotListEl.appendChild(shotItem);
     }
@@ -1481,6 +1539,7 @@ const CLIENT_JS = `
     }
     for (var bl = 0; bl < bookLoops.length; bl += 1) {
       var item = bookLoops[bl];
+      if (!item || typeof item !== "object") continue;
       var bcard = el("div");
       bcard.className = "loop";
       var t = String(item.tier || item.plan || item.loopKind || "core").toLowerCase();
@@ -1502,6 +1561,7 @@ const CLIENT_JS = `
       var rawSteps = Array.isArray(item.steps) ? item.steps : [];
       for (var si = 0; si < rawSteps.length; si += 1) {
         var raw = rawSteps[si];
+        if (raw == null) continue;
         var stepObj = (raw && typeof raw === "object") ? raw : { t: String(raw || "") };
         var li = el("li");
         li.className = "loop-step " + (stepObj.gap ? "gap" : tone);
@@ -1524,13 +1584,26 @@ const CLIENT_JS = `
   }
 
   var zoom = document.getElementById("zoom");
+  var lastZoomTrigger = null;
+  if (zoom) {
+    zoom.addEventListener("close", function () {
+      if (lastZoomTrigger && typeof lastZoomTrigger.focus === "function") {
+        try { lastZoomTrigger.focus(); } catch (e) {}
+        lastZoomTrigger = null;
+      }
+    });
+  }
   document.addEventListener("click", function (event) {
-    var img = event.target.closest && event.target.closest(".phone img, #detail img");
+    var shotBtn = event.target.closest && event.target.closest(".phone-shot-btn, .detail-shot-btn");
+    var img = shotBtn ? shotBtn.querySelector("img") : (event.target.closest && event.target.closest(".phone img, #detail img"));
     if (img && zoom && typeof zoom.showModal === "function") {
+      lastZoomTrigger = shotBtn || document.activeElement;
       var zimg = zoom.querySelector("img");
       zimg.src = img.src;
       zimg.alt = img.alt || "";
       zoom.showModal();
+      var zClose = document.getElementById("zoom-close");
+      if (zClose && typeof zClose.focus === "function") zClose.focus();
       return;
     }
     if (zoom && (event.target === zoom || event.target.id === "zoom-close" || (event.target.tagName === "IMG" && event.target.closest && event.target.closest("#zoom"))) && typeof zoom.close === "function") {
@@ -1558,28 +1631,6 @@ function relToRoot(root, file) {
   const rel = path.relative(root, file);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
   return rel.split(path.sep).join('/');
-}
-
-function readJsonFile(file, warnings, label) {
-  if (!file || !fs.existsSync(file)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch (err) {
-    warnings.push(`${label} is not JSON (${err.message})`);
-    return null;
-  }
-}
-
-function readQuestionFile(file, warnings) {
-  if (!file || !fs.existsSync(file)) return null;
-  const data = readJsonFile(file, warnings, 'product-questions.json');
-  if (!data) return [];
-  const list = Array.isArray(data) ? data : data.questions;
-  if (!Array.isArray(list)) {
-    warnings.push('product-questions.json needs a questions array');
-    return [];
-  }
-  return list.filter((item) => item && typeof item.question === 'string' && typeof item.answer === 'string');
 }
 
 export function findProjectRoot(start) {
@@ -1615,16 +1666,30 @@ export function loadProductSources(root, options = {}) {
     warnings.push(`ledger not found: ${ledgerPath}`);
   }
   const bookFile = options.bookFile ? path.resolve(options.bookFile) : docsPath(dir, PRODUCT_MAP_FILES.book);
-  const questionFile = docsPath(dir, PRODUCT_MAP_FILES.questions);
+  let book = null;
+  let bookError = null;
+  if (bookFile && fs.existsSync(bookFile)) {
+    try {
+      book = JSON.parse(fs.readFileSync(bookFile, 'utf8'));
+      if (book !== null && (typeof book !== 'object' || Array.isArray(book))) {
+        bookError = `product-book.json must be a JSON object (${bookFile})`;
+        warnings.push(bookError);
+        book = null;
+      }
+    } catch (err) {
+      bookError = `product-book.json is not valid JSON (${err.message})`;
+      warnings.push(bookError);
+      book = null;
+    }
+  }
   return {
     productName: path.basename(dir),
-    book: readJsonFile(bookFile, warnings, 'product-book.json'),
+    book,
+    bookError,
     decisions,
-    questions: readQuestionFile(questionFile, warnings),
     sources: {
       book: fs.existsSync(bookFile) ? relToRoot(dir, bookFile) : null,
       ledger: fs.existsSync(ledgerPath) ? relToRoot(dir, ledgerPath) : null,
-      questions: fs.existsSync(questionFile) ? relToRoot(dir, questionFile) : null,
     },
     warnings,
   };
@@ -1640,7 +1705,11 @@ function writeIfChanged(file, text) {
 
 export function writeProductMap(root, options = {}) {
   const dir = path.resolve(root);
+  const runDir = options.runDir ? path.resolve(options.runDir) : '';
   const loaded = loadProductSources(dir, options);
+  if (loaded.bookError && !options.allowInvalidBook) {
+    throw new Error(loaded.bookError);
+  }
   const map = buildProductMap(loaded);
   const docs = resolveDocsDir(dir);
   const jsonPath = path.join(docs, PRODUCT_MAP_FILES.json);
@@ -1650,7 +1719,7 @@ export function writeProductMap(root, options = {}) {
   const changed = [
     writeIfChanged(jsonPath, `${JSON.stringify(map, null, 2)}\n`),
     writeIfChanged(markdownPath, renderProductMapMarkdown(map)),
-    writeIfChanged(htmlPath, renderProductMapHtml(map, { rootDir: dir })),
+    writeIfChanged(htmlPath, renderProductMapHtml(map, { rootDir: dir, runDir })),
     writeIfChanged(summaryPath, renderProductSummary(map)),
   ].some(Boolean);
   return { map, jsonPath, markdownPath, htmlPath, summaryPath, changed };
@@ -1703,6 +1772,7 @@ export async function cmdProductMap(args = []) {
   const written = writeProductMap(root, {
     ledgerFile: flags.ledger || '',
     bookFile: flags.book || '',
+    runDir: flags['run-dir'] || '',
   });
   if (sub === 'summary') {
     process.stdout.write(fs.readFileSync(written.summaryPath, 'utf8'));

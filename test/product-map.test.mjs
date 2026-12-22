@@ -266,3 +266,68 @@ test('mind-map help is on the CLI and is on-demand only', () => {
   const cli = fs.readFileSync(path.join(repoRoot, 'docs/cli.md'), 'utf8');
   assert.match(cli, /ptal mind-map/);
 });
+
+test('mind-map handles --run-dir, bad product-book.json, null entries, empty features[], missing shots, and accessible shot buttons (F-0016, F-0017)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-mm-edge-'));
+  const runDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-mm-run-'));
+  try {
+    fs.mkdirSync(path.join(dir, '.ptal'), { recursive: true });
+    fs.mkdirSync(path.join(runDir, 'shots'), { recursive: true });
+    fs.writeFileSync(path.join(runDir, 'shots', 'from-run.png'), PNG);
+
+    // 1. Bad JSON fails CLI non-zero
+    fs.writeFileSync(path.join(dir, '.ptal', 'product-book.json'), '{not valid json');
+    const badRes = runCli(['mind-map', '--dir', dir], dir);
+    assert.equal(badRes.status, 1);
+    assert.match(badRes.stderr, /not valid JSON/i);
+
+    // 2. Null entries, empty features: [] fallback to conceptFlow.columns, --run-dir shot, missing shot -> .phone-wire
+    const messyBook = {
+      product: 'Edge App',
+      headline: 'Edge',
+      features: [],
+      stats: [null, { value: '1', label: 'stat' }],
+      conceptFlow: {
+        columns: [
+          null,
+          { heading: 'IN', nodes: [null, { title: 'Flow Feature', sub: 'from conceptFlow' }] },
+        ],
+      },
+      firstRun: [
+        null,
+        { title: 'Existing Shot', route: '/ok', shot: 'shots/from-run.png' },
+        { title: 'Missing Shot', route: '/missing', shot: 'shots/nope.png' },
+      ],
+      surfaces: [
+        null,
+        { group: 'Main', items: [null, { title: 'Card', route: '/card', shot: 'shots/nope.png' }] },
+      ],
+      loops: [null, { name: 'Loop A', steps: [null, 'Step 1'] }],
+      cadence: [null, { when: 'Day 1', chips: [null, { text: 'Chip' }] }],
+      mechanics: {
+        plans: { tiers: ['Free'], rows: [null, { feature: 'F1', vals: ['●'] }] },
+        pipeline: { stages: [null, 'Stage 1'] },
+        invariants: { items: [null, 'Always safe'] },
+        limits: [null, { value: '10', label: 'max' }],
+        neverDoes: { items: [null, 'Never breaks'] },
+      },
+    };
+    fs.writeFileSync(path.join(dir, '.ptal', 'product-book.json'), JSON.stringify(messyBook, null, 2));
+
+    const okRes = runCli(['mind-map', '--dir', dir, '--run-dir', runDir], dir);
+    assert.equal(okRes.status, 0, okRes.stderr);
+
+    const mapJson = JSON.parse(fs.readFileSync(path.join(dir, '.ptal', 'product-map.json'), 'utf8'));
+    assert.ok(mapJson.nodes.some((n) => n.type === 'feature' && n.title === 'Flow Feature'));
+
+    const html = fs.readFileSync(path.join(dir, '.ptal', 'product-map.html'), 'utf8');
+    // Shot from --run-dir is inlined and wrapped in an accessible <button>
+    assert.match(html, /<button type="button" class="phone-shot-btn"[^>]*><img src="data:image\/png;base64,/);
+    // Missing shot is NOT emitted as a broken <img>; renders .phone-wire instead
+    assert.doesNotMatch(html, /<img[^>]+shots\/nope\.png/);
+    assert.match(html, /class="phone-wire"/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(runDir, { recursive: true, force: true });
+  }
+});

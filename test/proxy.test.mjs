@@ -368,3 +368,345 @@ test('proxy rejects malformed static URIs, symlink escapes, and cross-origin con
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('ptal start passes configPath to proxy daemon so function bootstrapStorage and errorEnvelope work', async () => {
+  const { cmdStart, cmdStop } = await import('../src/harness.mjs');
+  const net = await import('node:net');
+  const reservePort = () =>
+    new Promise((resolve, reject) => {
+      const s = net.createServer();
+      s.once('error', reject);
+      s.listen(0, '127.0.0.1', () => {
+        const { port } = s.address();
+        s.close((err) => (err ? reject(err) : resolve(port)));
+      });
+    });
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-proxy-fn-'));
+  const staticDir = path.join(dir, 'public');
+  fs.mkdirSync(staticDir, { recursive: true });
+  fs.writeFileSync(path.join(staticDir, 'index.html'), '<html><head></head><body>ok</body></html>');
+
+  const backend = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolve) => backend.listen(0, '127.0.0.1', resolve));
+  const backendPort = backend.address().port;
+  const [controlPort, slotPort] = await Promise.all([reservePort(), reservePort()]);
+
+  const configPath = path.join(dir, 'ptal.config.mjs');
+  fs.writeFileSync(
+    configPath,
+    `export default {
+  name: 'fn-proxy-test',
+  workDir: ${JSON.stringify(path.join(dir, 'work'))},
+  target: {
+    backend: { url: 'http://127.0.0.1:${backendPort}' },
+    frontend: { mode: 'static', dir: './public' },
+  },
+  proxy: {
+    controlPort: ${controlPort},
+    bootstrapStorage: (slot) => ({ 'fn.slotEmail': slot.email || 'none' }),
+    errorEnvelope: (status, code, message) => ({ customEnvelope: true, status, code, message }),
+  },
+  slots: [
+    { id: 's1', port: ${slotPort}, email: 'fn@example.test', role: 'user', faultInjected: true },
+  ],
+};
+`,
+  );
+
+  try {
+    await cmdStart(['--config', configPath, '--fault-preset', 'write-500', '--skip-seed']);
+    const html = await (await fetch(`http://127.0.0.1:${slotPort}/`)).text();
+    assert.match(html, /"fn\.slotEmail":"fn@example\.test"/);
+
+    const faultRes = await fetch(`http://127.0.0.1:${slotPort}/api/items`, { method: 'POST' });
+    assert.equal(faultRes.status, 500);
+    const faultJson = await faultRes.json();
+    assert.equal(faultJson.customEnvelope, true);
+  } finally {
+    await cmdStop(['--config', configPath]).catch(() => {});
+    await new Promise((resolve) => backend.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('proxy streams SSE without buffering, strips Transfer-Encoding on chunked POST, validates fail-next count, and emits null URL for portless CLI slots', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-proxy-sse-'));
+  let sseUpstreamRes = null;
+  let receivedHeaders = null;
+
+  const backend = http.createServer((req, res) => {
+    if (req.url === '/api/events') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      sseUpstreamRes = res;
+      res.write('data: hello-1\n\n');
+      return;
+    }
+    if (req.url === '/api/echo') {
+      receivedHeaders = { ...req.headers };
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          body: Buffer.concat(chunks).toString('utf8'),
+          hasTE: 'transfer-encoding' in req.headers,
+          hasCL: 'content-length' in req.headers,
+        }));
+      });
+      return;
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  await new Promise((resolve) => backend.listen(0, '127.0.0.1', resolve));
+  const backendPort = backend.address().port;
+
+  const cluster = await startProxyCluster({
+    slots: [{ id: 's1', port: 0, faultInjected: true }],
+    backendUrl: `http://127.0.0.1:${backendPort}`,
+    frontend: { mode: 'none' },
+    controlPort: 0,
+    runDir: dir,
+  });
+
+  try {
+    // 1. SSE streams chunks immediately before upstream ends (F-0003)
+    const slotUrl = cluster.slots[0].url;
+    const ac = new AbortController();
+    const sseRes = await fetch(`${slotUrl}/api/events`, { signal: ac.signal });
+    assert.equal(sseRes.status, 200);
+    const reader = sseRes.body.getReader();
+    const first = await reader.read();
+    const firstText = new TextDecoder().decode(first.value);
+    assert.match(firstText, /data: hello-1/);
+    sseUpstreamRes.write('data: hello-2\n\n');
+    const second = await reader.read();
+    assert.match(new TextDecoder().decode(second.value), /data: hello-2/);
+    await reader.cancel().catch(() => {});
+    ac.abort();
+    sseUpstreamRes.end();
+
+    // 2. Chunked request forwards Content-Length WITHOUT Transfer-Encoding (F-0004)
+    const chunkedReply = await new Promise((resolve, reject) => {
+      const u = new URL(`${slotUrl}/api/echo`);
+      const req = http.request({
+        hostname: u.hostname,
+        port: u.port,
+        path: u.pathname,
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain', 'Transfer-Encoding': 'chunked' },
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));
+      });
+      req.on('error', reject);
+      req.write('part-1-');
+      req.write('part-2');
+      req.end();
+    });
+    assert.equal(chunkedReply.status, 200);
+    assert.equal(chunkedReply.json.body, 'part-1-part-2');
+    assert.equal(chunkedReply.json.hasTE, false);
+    assert.equal(chunkedReply.json.hasCL, true);
+    assert.equal(receivedHeaders['transfer-encoding'], undefined);
+
+    // 3. Invalid fail-next count rejected (F-0015)
+    const badCount = await fetch(`${cluster.controlUrl}/_ptal/faults`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'fail-next', method: 'GET', path: '/api', outcome: '503', count: 0 }),
+    });
+    assert.equal(badCount.status, 400);
+    const badCountJson = await badCount.json();
+    assert.equal(badCountJson.ok, false);
+    assert.match(badCountJson.error, /positive integer/i);
+
+    // 4. Status includes pid & runDir, and portless CLI slots emit url: null (F-0006, F-0018)
+    const statusJson = await (await fetch(`${cluster.controlUrl}/_ptal/status`)).json();
+    assert.equal(statusJson.ok, true);
+    assert.equal(statusJson.pid, process.pid);
+    assert.equal(statusJson.runDir, dir);
+
+    const { startDirectFaultControl } = await import('../src/proxy.mjs');
+    const cliCtrl = await startDirectFaultControl({
+      slots: [{ id: 'cli-slot', role: 'user', faultInjected: false }],
+      controlPort: 0,
+    });
+    try {
+      const cliStatus = await (await fetch(`${cliCtrl.controlUrl}/_ptal/status`)).json();
+      assert.equal(cliStatus.slots[0].url, null);
+    } finally {
+      await cliCtrl.close();
+    }
+  } finally {
+    await cluster.close();
+    backend.closeAllConnections?.();
+    await new Promise((resolve) => backend.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ptal start fails and rolls back when control or backend port is already occupied (F-0006)', async () => {
+  const { cmdStart, cmdStop } = await import('../src/harness.mjs');
+  const net = await import('node:net');
+  const reservePort = () =>
+    new Promise((resolve, reject) => {
+      const s = net.createServer();
+      s.once('error', reject);
+      s.listen(0, '127.0.0.1', () => {
+        const { port } = s.address();
+        s.close((err) => (err ? reject(err) : resolve(port)));
+      });
+    });
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-port-conflict-'));
+  const occupant = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('not ptal');
+  });
+  await new Promise((resolve) => occupant.listen(0, '127.0.0.1', resolve));
+  const occupiedPort = occupant.address().port;
+  const freeSlotPort = await reservePort();
+  const configPath = path.join(dir, 'ptal.config.mjs');
+
+  try {
+    // Control port occupied by another HTTP server
+    fs.writeFileSync(
+      configPath,
+      `export default {
+  name: 'conflict-test',
+  workDir: ${JSON.stringify(path.join(dir, 'work'))},
+  target: { kind: 'cli' },
+  proxy: { controlPort: ${occupiedPort} },
+  slots: [{ id: 's1', port: ${freeSlotPort} }],
+};
+`,
+    );
+    await assert.rejects(
+      () => cmdStart(['--config', configPath, '--skip-seed']),
+      /already in use/i,
+    );
+    assert.equal(fs.existsSync(path.join(dir, 'work', 'state.json')), false);
+
+    // Managed backend port occupied by another HTTP server
+    const freeCtrlPort = await reservePort();
+    const backendConfig = path.join(dir, 'ptal-backend.config.mjs');
+    fs.writeFileSync(
+      backendConfig,
+      `export default {
+  name: 'conflict-backend',
+  workDir: ${JSON.stringify(path.join(dir, 'work2'))},
+  target: {
+    kind: 'api',
+    backend: {
+      url: 'http://127.0.0.1:${occupiedPort}',
+      health: '/healthz',
+      cmd: ${JSON.stringify(`${process.execPath} -e "setTimeout(()=>{}, 5000)"`)},
+    },
+  },
+  proxy: { controlPort: ${freeCtrlPort} },
+  slots: [{ id: 's1', port: ${freeSlotPort} }],
+};
+`,
+    );
+    await assert.rejects(
+      () => cmdStart(['--config', backendConfig, '--skip-seed']),
+      /already in use/i,
+    );
+    assert.equal(fs.existsSync(path.join(dir, 'work2', 'state.json')), false);
+  } finally {
+    await cmdStop(['--config', configPath]).catch(() => {});
+    occupant.closeAllConnections?.();
+    await new Promise((resolve) => occupant.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI --help flags never execute stateful actions, init validates --kind, faults validates seed/count, logs validates --tail (F-0005, F-0013, F-0015, F-0018)', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const bin = path.join(repoRoot, 'bin/ptal.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-cli-flags-'));
+
+  try {
+    // 1. --help on every harness/chaos command exits 0 without creating files or throwing
+    for (const argv of [
+      ['init', '--help'],
+      ['init', '-h'],
+      ['start', '--help'],
+      ['stop', '--help'],
+      ['status', '--help'],
+      ['logs', '--help'],
+      ['faults', '--help'],
+      ['chaos', 'start', '--help'],
+      ['chaos', 'once', '--help'],
+      ['chaos', 'stop', '-h'],
+    ]) {
+      const r = spawnSync(process.execPath, [bin, ...argv], { cwd: dir, encoding: 'utf8' });
+      assert.equal(r.status, 0, `expected exit 0 for ptal ${argv.join(' ')}: ${r.stderr}`);
+      assert.match(r.stdout, /Usage:/i, `expected Usage: for ptal ${argv.join(' ')}`);
+    }
+    assert.equal(fs.existsSync(path.join(dir, 'ptal.config.mjs')), false, 'init --help must not scaffold files');
+
+    // 2. ptal init --kind invalid exits non-zero and scaffolds nothing
+    const badKind = spawnSync(process.execPath, [bin, 'init', '--kind', 'mobile', '--dir', dir], { cwd: dir, encoding: 'utf8' });
+    assert.equal(badKind.status, 1);
+    assert.match(badKind.stderr, /web, api, cli/);
+    assert.equal(fs.existsSync(path.join(dir, 'ptal.config.mjs')), false);
+
+    // 3. ptal faults seed <non-numeric> & fail-next --count 0 fail cleanly
+    const badSeed = spawnSync(process.execPath, [bin, 'faults', 'seed', 'not-a-number'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(badSeed.status, 1);
+    assert.match(badSeed.stderr, /finite integer/i);
+
+    const badCount = spawnSync(process.execPath, [bin, 'faults', 'fail-next', 'GET', '/api', '503', '--count', '0'], { cwd: dir, encoding: 'utf8' });
+    assert.equal(badCount.status, 1);
+    assert.match(badCount.stderr, /positive integer/i);
+
+    // 4. ptal logs --tail 0 / -3 / abc fails cleanly
+    for (const bad of ['0', '-3', 'abc']) {
+      const badTail = spawnSync(process.execPath, [bin, 'logs', '--tail', bad], { cwd: dir, encoding: 'utf8' });
+      assert.equal(badTail.status, 1);
+      assert.match(badTail.stderr, /positive integer/i);
+    }
+
+    // 5. ptal faults prints server 4xx error to stderr (use async spawn so in-process ctrl server can respond)
+    const { spawn } = await import('node:child_process');
+    const ctrl = await (await import('../src/proxy.mjs')).startDirectFaultControl({
+      slots: [{ id: 's1', faultInjected: true }],
+      controlPort: 0,
+    });
+    try {
+      const badPreset = await new Promise((resolve, reject) => {
+        const child = spawn(process.execPath, [bin, 'faults', 'nonexistent-preset'], {
+          cwd: dir,
+          env: { ...process.env, PTAL_CONTROL_URL: ctrl.controlUrl },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (c) => { stdout += c; });
+        child.stderr.on('data', (c) => { stderr += c; });
+        child.on('error', reject);
+        child.on('close', (status) => resolve({ status, stdout, stderr }));
+      });
+      assert.equal(badPreset.status, 1);
+      assert.match(badPreset.stderr, /faults error:/i);
+      assert.match(badPreset.stderr, /Invalid fault preset/i);
+    } finally {
+      await ctrl.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -91,10 +91,13 @@ export function appendDecision(ledgerFile, input) {
   return appendDecisions(ledgerFile, [input])[0];
 }
 
+export const DEFAULT_HUMAN_REJECTION_RATIONALE = 'Rejected during interactive PTAL report review.';
+
 /**
  * Append a `human:ui` rejection decision to `.ptal/decisions.jsonl` (idempotent
  * on matching active rejection claim + rationale so repeated UI clicks do not
- * create duplicate ledger rows).
+ * create duplicate ledger rows; updates an existing active `human:*` rejection
+ * via `action: 'override'` with the same `id` when a new rationale is added).
  */
 export function appendRejectionDecision(
   ledgerFile,
@@ -117,16 +120,43 @@ export function appendRejectionDecision(
   const existing = readDecisions(file);
   const current = currentDecisions(existing);
   const cleanReason = String(reason || '').replace(/\s+/g, ' ').trim();
+  const cleanSeverity = String(severity || '').replace(/\s+/g, ' ').trim();
   const titleLower = cleanTitle.toLowerCase();
+  const normalizeClaim = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-  const dup = current.find((entry) => {
+  const existingMatch = current.find((entry) => {
     if (entry?.verdict !== 'reject' || actionOf(entry) === 'reopen') return false;
-    const claim = String(entry?.fingerprint?.claim || entry?.title || '').trim().toLowerCase();
-    const rationale = String(entry?.rationale || '').trim();
-    return claim === titleLower && (cleanReason === '' || rationale === cleanReason);
+    return normalizeClaim(entry?.fingerprint?.claim || entry?.title) === titleLower;
   });
-  if (dup) {
-    return { file, appended: false, entry: dup };
+  if (existingMatch) {
+    const existingRationale = String(existingMatch?.rationale || '').replace(/\s+/g, ' ').trim();
+    const effectiveIncoming = cleanReason || DEFAULT_HUMAN_REJECTION_RATIONALE;
+    if (cleanReason === '' || existingRationale === cleanReason || existingRationale === effectiveIncoming) {
+      return { file, appended: false, entry: existingMatch };
+    }
+    if (isHumanDecision(existingMatch)) {
+      const stamp = date || new Date().toISOString().slice(0, 10);
+      const overrideEntry = {
+        id: existingMatch.id,
+        action: 'override',
+        verdict: 'reject',
+        reason: 'human-rejected',
+        rationale: cleanReason,
+        decided_by: decidedBy,
+        date: stamp,
+        ...(cleanSeverity || existingMatch.severity ? { severity: cleanSeverity || existingMatch.severity } : {}),
+        fingerprint: {
+          kind: String(kind || existingMatch?.fingerprint?.kind || 'correctness').trim(),
+          screen: String(screen || existingMatch?.fingerprint?.screen || '').trim(),
+          component: String(component || existingMatch?.fingerprint?.component || '').trim(),
+          lens: String(kind || existingMatch?.fingerprint?.lens || 'correctness').trim(),
+          claim: cleanTitle,
+          direction: 'reject',
+        },
+      };
+      appendDecision(file, overrideEntry);
+      return { file, appended: true, entry: overrideEntry };
+    }
   }
 
   const stamp = date || new Date().toISOString().slice(0, 10);
@@ -135,10 +165,10 @@ export function appendRejectionDecision(
     action: 'decide',
     verdict: 'reject',
     reason: 'human-rejected',
-    rationale: cleanReason || 'Rejected during interactive PTAL report review.',
+    rationale: cleanReason || DEFAULT_HUMAN_REJECTION_RATIONALE,
     decided_by: decidedBy,
     date: stamp,
-    ...(severity ? { severity: String(severity).trim() } : {}),
+    ...(cleanSeverity ? { severity: cleanSeverity } : {}),
     fingerprint: {
       kind: String(kind || 'correctness').trim(),
       screen: String(screen || '').trim(),

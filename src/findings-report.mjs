@@ -27,7 +27,7 @@ import {
   buildToastJs,
   renderReportMetaTags,
 } from './ui-shared.mjs';
-import { escapeHtml, isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson } from './utils.mjs';
+import { escapeHtml, isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson, stopTrackedServers } from './utils.mjs';
 
 const FILE_MIME = REPORT_ASSET_MIME;
 
@@ -237,19 +237,25 @@ function normalizeItem(raw, index, runDir) {
  * Defaults to `/tmp/ptal-reports/<slug>-<YYYYMMDD-HHMMSS>-<rand4>.html`.
  */
 export function uniqueReportPath({ title = 'ptal-report', out = '' } = {}) {
-  const baseDir = out ? path.dirname(path.resolve(out)) : path.join(os.tmpdir(), 'ptal-reports');
-  fs.mkdirSync(baseDir, { recursive: true });
   if (out) {
-    const resolved = path.resolve(out);
+    let resolved = path.resolve(out);
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+      resolved = path.join(resolved, 'report.html');
+    }
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
     if (!fs.existsSync(resolved)) return resolved;
-    const ext = path.extname(resolved) || '.html';
-    const stem = resolved.slice(0, resolved.length - ext.length);
+    const rawExt = path.extname(resolved);
+    const ext = rawExt || '.html';
+    const stem = rawExt ? resolved.slice(0, -rawExt.length) : resolved;
     for (let i = 0; i < 20; i += 1) {
       const rand = crypto.randomBytes(2).toString('hex');
       const candidate = `${stem}-${rand}${ext}`;
       if (!fs.existsSync(candidate)) return candidate;
     }
+    return `${stem}-${Date.now()}-${process.pid}${ext}`;
   }
+  const baseDir = path.join(os.tmpdir(), 'ptal-reports');
+  fs.mkdirSync(baseDir, { recursive: true });
   const slug = slugify(title);
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   for (let i = 0; i < 20; i += 1) {
@@ -319,8 +325,9 @@ function normalizeCujs(rawCujs = [], runDir = '') {
       if (typeof ref !== 'string' || !ref.trim()) continue;
       const ext = path.extname(ref.split('?')[0].split('#')[0]).toLowerCase();
       if (!IMAGE_MIME[ext] || !runDir) continue;
-      const candidate = path.isAbsolute(ref) ? ref : path.resolve(runDir, ref);
-      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile() && fs.statSync(candidate).size <= 5 * 1024 * 1024) {
+      const rel = path.isAbsolute(ref) ? path.relative(path.resolve(runDir), ref) : ref;
+      const candidate = resolveContainedFile(runDir, rel);
+      if (candidate && fs.statSync(candidate).size <= 5 * 1024 * 1024) {
         shots.push({ label: ref, src: `data:${IMAGE_MIME[ext]};base64,${fs.readFileSync(candidate).toString('base64')}` });
       }
     }
@@ -710,7 +717,7 @@ ${renderReportMetaTags({ kind: 'qa', project, runDir })}
   .controls input:focus { outline: none; border-bottom-color: var(--rule-strong); }
 
   main { padding-top: 6px; }
-  .table-wrap { overflow-x: auto; }
+  .table-wrap { position: relative; overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; min-width: 780px; }
   thead th {
     text-align: left; font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.1em;
@@ -721,7 +728,7 @@ ${renderReportMetaTags({ kind: 'qa', project, runDir })}
   th.col-title, td.col-title { width: 24%; }
   th.col-what, td.col-what { width: 31%; border-left: 1px solid var(--border); padding-left: 18px; }
   th.col-fix, td.col-fix { width: 27%; border-left: 1px solid var(--border); padding-left: 18px; }
-  th.col-dec, td.col-dec { width: 174px; border-left: 1px solid var(--border); padding-left: 18px; padding-right: 0 !important; }
+  th.col-dec, td.col-dec { position: relative; width: 174px; border-left: 1px solid var(--border); padding-left: 18px; padding-right: 0 !important; }
   tbody tr.finding-row td {
     vertical-align: top; padding: 18px 16px 18px 0; border-bottom: 1px solid var(--border);
   }
@@ -854,6 +861,8 @@ ${renderReportMetaTags({ kind: 'qa', project, runDir })}
   .cuj-check { margin: 0; accent-color: var(--ink); cursor: pointer; align-self: start; margin-top: 3px; }
   .cuj-body { display: grid; grid-template-columns: 62px minmax(180px, 1fr) minmax(200px, 1.35fr) 64px; gap: 8px 16px; align-items: baseline; min-width: 0; }
   .cuj-top { display: contents; }
+  #recheck-panel .cuj-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  #recheck-panel .cuj-notes { margin-top: 6px; border-left: 0; padding-left: 0; }
   .cuj-title { font-weight: 500; font-size: 13px; color: var(--ink); min-width: 0; line-height: 1.4; grid-column: 2; }
   .cuj-pills { display: contents; }
   .cuj-pill { font: 600 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.08em; }
@@ -1049,14 +1058,20 @@ ${renderReportMetaTags({ kind: 'qa', project, runDir })}
   }
 
   async function logRejection(item) {
-    if (!data.served) return;
+    const isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    if (!isHttp || typeof fetch !== 'function') return;
     try {
       const res = await fetch('/api/reject', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: item.title, severity: item.severity, reason: item.comment }),
       });
-      if (res.ok) showToast('Saved rejection to ' + data.rejectionsPath);
+      if (res.ok) {
+        showToast('Saved rejection to ' + data.rejectionsPath);
+        if (window.parent && window.parent !== window) {
+          try { window.parent.postMessage({ type: 'ptal:rejection-saved' }, window.location.origin); } catch {}
+        }
+      }
     } catch {}
   }
 
@@ -1431,54 +1446,12 @@ export function writeFindingsReport({
 
 export const REPORTS_TMP_DIR = path.join(os.tmpdir(), 'ptal-reports');
 
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code === 'EPERM';
-  }
-}
-
 /**
  * Stop any background `serveReport` servers recorded under `reportsDir`
  * (excluding the current process) and prune stale PID files.
  */
 export function stopReportServers(reportsDir = REPORTS_TMP_DIR) {
-  if (!fs.existsSync(reportsDir)) return { stopped: 0, pruned: 0 };
-  let stopped = 0;
-  let pruned = 0;
-  for (const name of fs.readdirSync(reportsDir)) {
-    if (!/^server-\d+-\d+\.json$/.test(name)) continue;
-    const file = path.join(reportsDir, name);
-    let info = null;
-    try {
-      info = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-      fs.rmSync(file, { force: true });
-      pruned += 1;
-      continue;
-    }
-    const pid = Number(info?.pid);
-    if (pid === process.pid) continue;
-    if (!isPidAlive(pid)) {
-      fs.rmSync(file, { force: true });
-      pruned += 1;
-      continue;
-    }
-    try {
-      process.kill(pid, 'SIGTERM');
-      stopped += 1;
-      fs.rmSync(file, { force: true });
-    } catch (err) {
-      if (err?.code === 'ESRCH') {
-        fs.rmSync(file, { force: true });
-        pruned += 1;
-      }
-    }
-  }
-  return { stopped, pruned };
+  return stopTrackedServers(reportsDir, /^server-\d+-\d+\.json$/);
 }
 
 export function serveReport({ htmlPath, runDir = '', rejectionsPath = '.ptal/rejections.md', reportsDir = REPORTS_TMP_DIR } = {}) {

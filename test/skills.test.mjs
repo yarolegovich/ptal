@@ -253,3 +253,19 @@ test('docs install guide documents the three-command fresh-repo setup', () => {
   assert.match(install, /\.claude\/skills/);
   assert.match(install, /\.agents\/skills/);
 });
+
+test('installSkills refuses symlinks escaping projectDir (F-0018)', () => {
+  const project = tempProject();
+  const outside = tempProject();
+  try {
+    fs.symlinkSync(outside, path.join(project, '.claude'));
+    assert.throws(
+      () => installSkills({ dir: project, targets: ['.claude/skills'] }),
+      /refusing to write outside/,
+    );
+    assert.equal(fs.existsSync(path.join(outside, 'skills')), false);
+  } finally {
+    fs.rmSync(project, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});

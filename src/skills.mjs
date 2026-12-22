@@ -118,23 +118,69 @@ export function installSkills({
   }
 
   fs.mkdirSync(projectDir, { recursive: true });
+  const realProjectDir = fs.realpathSync(projectDir);
   const skills = listBundledSkills(skillsDir);
   const installed = [];
 
+  const assertAncestorContained = (target) => {
+    let cursor = projectDir;
+    for (const seg of target.split('/')) {
+      cursor = path.join(cursor, seg);
+      let lstat = null;
+      try {
+        lstat = fs.lstatSync(cursor);
+      } catch {
+        continue;
+      }
+      if (lstat.isSymbolicLink()) {
+        let resolved;
+        try {
+          resolved = fs.realpathSync(cursor);
+        } catch {
+          throw new Error(`refusing to write through broken symlink outside ${realProjectDir}: ${cursor}`);
+        }
+        assertInside(realProjectDir, resolved);
+      }
+    }
+  };
+
   for (const target of normalizedTargets) {
+    assertAncestorContained(target);
     const targetDir = path.join(projectDir, target);
     fs.mkdirSync(targetDir, { recursive: true });
+    const realTargetDir = fs.realpathSync(targetDir);
+    assertInside(realProjectDir, realTargetDir);
     const copied = [];
 
     for (const skill of skills) {
-      const dest = path.join(targetDir, skill.name);
-      assertInside(targetDir, dest);
-      if (fs.existsSync(dest)) {
-        const sameSource = fs.realpathSync(dest) === fs.realpathSync(skill.path);
-        if (sameSource) {
-          throw new Error(`refusing to overwrite bundled skill source at ${dest}`);
+      const dest = path.join(realTargetDir, skill.name);
+      assertInside(realTargetDir, dest);
+      let destLstat = null;
+      try {
+        destLstat = fs.lstatSync(dest);
+      } catch {
+        destLstat = null;
+      }
+      if (destLstat) {
+        if (destLstat.isSymbolicLink()) {
+          let realDest = '';
+          try {
+            realDest = fs.realpathSync(dest);
+          } catch {
+            realDest = '';
+          }
+          if (realDest && realDest === fs.realpathSync(skill.path)) {
+            throw new Error(`refusing to overwrite bundled skill source at ${dest}`);
+          }
+          if (realDest) assertInside(realProjectDir, realDest);
+          fs.unlinkSync(dest);
+        } else {
+          const sameSource = fs.realpathSync(dest) === fs.realpathSync(skill.path);
+          if (sameSource) {
+            throw new Error(`refusing to overwrite bundled skill source at ${dest}`);
+          }
+          fs.rmSync(dest, { recursive: true, force: true });
         }
-        fs.rmSync(dest, { recursive: true, force: true });
       }
       fs.cpSync(skill.path, dest, { recursive: true });
       copied.push(skill.name);

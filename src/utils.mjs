@@ -132,50 +132,53 @@ export function normalizeSeed(raw) {
   return ((Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0) || 1;
 }
 
-const SECRET_ENV_RE = /(?:^|_)(?:API_KEY|TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE_KEY|ACCESS_KEY|AUTH_KEY)$/i;
+/** Return true if a positive integer PID appears alive on this host. */
+export function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return err?.code === 'EPERM';
+  }
+}
 
 /**
- * Collect non-empty secret values from `env` whose variable name is listed in
- * `extraNames` or matches common secret naming conventions.
+ * Stop tracked background servers whose PID metadata files in `reportsDir`
+ * match `pattern` (excluding the current process) and prune stale files.
  */
-export function collectSecretValues(env = process.env, extraNames = []) {
-  const names = new Set((extraNames || []).map((n) => String(n).trim()).filter(Boolean));
-  const values = new Set();
-  for (const [key, val] of Object.entries(env || {})) {
-    if (typeof val !== 'string' || val.length < 4) continue;
-    if (names.has(key) || SECRET_ENV_RE.test(key)) {
-      values.add(val);
+export function stopTrackedServers(reportsDir, pattern) {
+  if (!reportsDir || !fs.existsSync(reportsDir)) return { stopped: 0, pruned: 0 };
+  let stopped = 0;
+  let pruned = 0;
+  for (const name of fs.readdirSync(reportsDir)) {
+    if (!pattern.test(name)) continue;
+    const file = path.join(reportsDir, name);
+    let info = null;
+    try {
+      info = JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+      fs.rmSync(file, { force: true });
+      pruned += 1;
+      continue;
+    }
+    const pid = Number(info?.pid);
+    if (pid === process.pid) continue;
+    if (!isPidAlive(pid)) {
+      fs.rmSync(file, { force: true });
+      pruned += 1;
+      continue;
+    }
+    try {
+      process.kill(pid, 'SIGTERM');
+      stopped += 1;
+      fs.rmSync(file, { force: true });
+    } catch (err) {
+      if (err?.code === 'ESRCH') {
+        fs.rmSync(file, { force: true });
+        pruned += 1;
+      }
     }
   }
-  // Longest first so partial substrings do not leave fragments unredacted.
-  return [...values].sort((a, b) => b.length - a.length);
-}
-
-/** Replace secret values and sensitive header values with `[REDACTED]`. */
-export function scrubSecrets(text, secretValues = []) {
-  let out = String(text ?? '');
-  if (!out) return out;
-  for (const secret of secretValues) {
-    if (secret && out.includes(secret)) {
-      out = out.split(secret).join('[REDACTED]');
-    }
-  }
-  return out;
-}
-
-const SENSITIVE_HEADER_RE = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|x-auth-token)$/i;
-
-/** Return a copy of `headers` with sensitive header values masked. */
-export function scrubHeaders(headers = {}, secretValues = []) {
-  const out = {};
-  for (const [k, v] of Object.entries(headers || {})) {
-    if (SENSITIVE_HEADER_RE.test(k)) {
-      out[k] = '[REDACTED]';
-    } else if (Array.isArray(v)) {
-      out[k] = v.map((item) => scrubSecrets(String(item), secretValues));
-    } else {
-      out[k] = scrubSecrets(String(v ?? ''), secretValues);
-    }
-  }
-  return out;
+  return { stopped, pruned };
 }

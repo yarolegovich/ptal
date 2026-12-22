@@ -310,3 +310,77 @@ test('start wires scenario.log through direct mode and the proxy cluster', { tim
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('sync endpoint returns 413 on oversized body and ephemeral --url direct mode allows any slot id (F-0018)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-sync-edge-'));
+  let target = null;
+  let ctrl = null;
+  let targetUrl = '';
+  const prevWorkDir = process.env.PTAL_WORK_DIR;
+  const prevControlPort = process.env.PTAL_CONTROL_PORT;
+
+  try {
+    target = await listen((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('ok');
+    });
+    targetUrl = `http://127.0.0.1:${target.address().port}`;
+    ctrl = await startDirectFaultControl({
+      slots: [{ id: 'only-slot' }],
+      controlPort: 0,
+      scenarioLogPath: path.join(dir, 'scenario.log'),
+    });
+    const ctrlUrl = ctrl.controlUrl;
+    const ephemeralPort = await reservePort();
+
+    // Configured control server enforces strict slot validation
+    const unknownRes = await postJson(`${ctrlUrl}/_ptal/sync/signal`, { slot: 'other-slot', name: 'ready' });
+    assert.equal(unknownRes.status, 400);
+    const unknownBody = await unknownRes.json();
+    assert.match(unknownBody.error, /unknown slot/);
+
+    // Oversized body returns 413 + Connection: close
+    const oversized = await new Promise((resolve, reject) => {
+      const u = new URL(`${ctrlUrl}/_ptal/sync/signal`);
+      const req = http.request({
+        hostname: u.hostname,
+        port: u.port,
+        path: u.pathname,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      }, (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers }));
+      });
+      req.on('error', reject);
+      req.end(JSON.stringify({ slot: 'only-slot', name: 'big', pad: 'x'.repeat(1_200_000) }));
+    });
+    assert.equal(oversized.status, 413);
+    assert.equal(oversized.headers.connection, 'close');
+
+    // Ephemeral --url direct mode passes allowAnySyncSlot so arbitrary slot ids work
+    process.env.PTAL_WORK_DIR = path.join(dir, 'ephemeral-work');
+    process.env.PTAL_CONTROL_PORT = String(ephemeralPort);
+    await cmdStart(['--url', targetUrl, '--skip-seed']);
+    const ephemeralRes = await postJson(`http://127.0.0.1:${ephemeralPort}/_ptal/sync/signal`, {
+      slot: 'custom-agent-slot',
+      name: 'ready',
+    });
+    assert.equal(ephemeralRes.status, 200);
+    const ephemeralBody = await ephemeralRes.json();
+    assert.equal(ephemeralBody.ok, true);
+  } finally {
+    if (targetUrl) await cmdStop(['--url', targetUrl]).catch(() => undefined);
+    if (prevWorkDir === undefined) delete process.env.PTAL_WORK_DIR;
+    else process.env.PTAL_WORK_DIR = prevWorkDir;
+    if (prevControlPort === undefined) delete process.env.PTAL_CONTROL_PORT;
+    else process.env.PTAL_CONTROL_PORT = prevControlPort;
+    if (ctrl) await ctrl.close();
+    if (target) {
+      target.closeAllConnections?.();
+      await closeServer(target);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

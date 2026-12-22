@@ -191,6 +191,62 @@ test('ptal ui hub serves reports browser, on-demand Product Book/mind map, knowl
     assert.match(bookHtml, /data:image\/png;base64,/);
   } finally {
     if (hub?.server) {
+      hub.server.closeAllConnections?.();
+      await new Promise((r) => hub.server.close(r));
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ptal ui strictly scopes default project reports, guards cross-project rejections, surfaces bad book JSON, and ships overflow/badge/italic fixes (F-0012, F-0014, F-0016, F-0017)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-ui-scope-'));
+  const reportsDir = path.join(dir, 'reports');
+  const projectDir = path.join(dir, 'empty-proj');
+  let hub;
+
+  try {
+    fs.mkdirSync(path.join(projectDir, '.ptal'), { recursive: true });
+    fs.mkdirSync(reportsDir, { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.ptal/product-book.json'), '{bad json');
+    fs.writeFileSync(
+      path.join(reportsDir, 'other-app-qa.html'),
+      '<!doctype html><html><head><meta name="ptal-project" content="other-app" /><title>Other App QA</title></head><body>ok</body></html>',
+    );
+
+    hub = await startUiHub({ projectDir, reportsDir, port: 0 });
+
+    const shellHtml = await (await fetch(hub.url)).text();
+    // Strict project count is 00 even when other-app reports exist
+    assert.match(shellHtml, /id="report-count">00</);
+    assert.match(shellHtml, /id="book-badge"/);
+    assert.match(shellHtml, /id="knowledge-badge"/);
+    assert.doesNotMatch(shellHtml, /projectOnly\.length === 0/);
+    assert.match(shellHtml, /\.kb-table-wrap\s*\{[^}]*overflow-x:\s*auto/);
+    assert.match(shellHtml, /\.report-item\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    assert.match(shellHtml, /ptal:rejection-saved/);
+    assert.match(shellHtml, /<em>\$2<\/em>/);
+
+    // Cross-project rejection from other-app report referer is rejected with 409
+    const crossRej = await fetch(`${hub.url}api/reject`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Referer: `${hub.url}reports/other-app-qa.html`,
+      },
+      body: JSON.stringify({ title: 'Should not leak', severity: 'P1' }),
+    });
+    assert.equal(crossRej.status, 409);
+    assert.equal(fs.existsSync(path.join(projectDir, '.ptal/rejections.md')), false);
+
+    // Bad product-book.json returns 400 + error JSON on POST /api/mind-map/build
+    const badBuild = await fetch(`${hub.url}api/mind-map/build`, { method: 'POST' });
+    assert.equal(badBuild.status, 400);
+    const badPayload = await badBuild.json();
+    assert.equal(badPayload.ok, false);
+    assert.match(badPayload.error, /not valid JSON/i);
+  } finally {
+    if (hub?.server) {
+      hub.server.closeAllConnections?.();
       await new Promise((r) => hub.server.close(r));
     }
     fs.rmSync(dir, { recursive: true, force: true });

@@ -275,3 +275,122 @@ test('defer-human maps to undecided and serveReport enforces origin, size, symli
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('normalizeCujs refuses screenshot traversal outside runDir', () => {
+  const dir = tempDir();
+  try {
+    const runDir = path.join(dir, 'run');
+    fs.mkdirSync(path.join(runDir, 'shots'), { recursive: true });
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const outsidePng = path.join(dir, 'outside.png');
+    const insidePng = path.join(runDir, 'shots', 'inside.png');
+    fs.writeFileSync(outsidePng, png);
+    fs.writeFileSync(insidePng, png);
+    fs.symlinkSync(outsidePng, path.join(runDir, 'shots', 'symlink.png'));
+
+    const inputFile = path.join(runDir, 'report-input.json');
+    fs.writeFileSync(
+      inputFile,
+      JSON.stringify({
+        title: 'Containment check',
+        cujs: [
+          {
+            id: 'c1',
+            title: 'Shots containment',
+            shots: ['shots/inside.png', '../outside.png', outsidePng, 'shots/symlink.png'],
+          },
+        ],
+        items: [{ id: 'F-1', severity: 'P2', title: 'Item' }],
+      }),
+    );
+
+    const written = writeFindingsReport({ inputFile, runDir, out: path.join(dir, 'report.html') });
+    const html = fs.readFileSync(written.htmlPath, 'utf8');
+    assert.match(html, /shots\/inside\.png/);
+    assert.doesNotMatch(html, /outside\.png/);
+    assert.doesNotMatch(html, /symlink\.png/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('uniqueReportPath handles extensionless --out and existing directory cleanly (F-0011)', () => {
+  const dir = tempDir('ptal-out-edge-');
+  try {
+    // Existing extensionless file with short name must not chop 5 chars or escape dir
+    const extless = path.join(dir, 'ab');
+    fs.writeFileSync(extless, 'old');
+    const nextExtless = uniqueReportPath({ out: extless });
+    assert.equal(path.dirname(nextExtless), dir);
+    assert.match(path.basename(nextExtless), /^ab-[0-9a-f]{4}\.html$/);
+
+    // Existing directory appends report.html and makes unique on collision
+    const firstInDir = uniqueReportPath({ out: dir });
+    assert.equal(firstInDir, path.join(dir, 'report.html'));
+    fs.writeFileSync(firstInDir, 'first');
+    const secondInDir = uniqueReportPath({ out: dir });
+    assert.equal(path.dirname(secondInDir), dir);
+    assert.match(path.basename(secondInDir), /^report-[0-9a-f]{4}\.html$/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('rejection deduplication, in-place reason update, decision override, and ledger sync work cleanly (F-0010)', async () => {
+  const { recordHumanRejection, syncRejectionsFromDecisions } = await import('../src/rejections.mjs');
+  const { currentDecisions, readDecisions } = await import('../src/decisions.mjs');
+  const dir = tempDir('ptal-rej-reconcile-');
+  try {
+    const rejFile = path.join(dir, '.ptal', 'rejections.md');
+    const ledgerFile = path.join(dir, '.ptal', 'decisions.jsonl');
+
+    // Prefix-sharing distinct titles must NOT collide
+    const r1 = recordHumanRejection(rejFile, { severity: 'P1\n', title: 'Login error', reason: 'Expected', date: '2026-12-21' });
+    const r2 = recordHumanRejection(rejFile, { severity: 'P1', title: 'Login', reason: '', date: '2026-12-21' });
+    assert.equal(r1.appended, true);
+    assert.equal(r2.appended, true);
+    assert.notEqual(r1.decisionId, r2.decisionId);
+    const mdAfterTwo = readRejections(rejFile);
+    assert.match(mdAfterTwo, /- \[P1\] Login error — Expected _\(2026-12-21\)_/);
+    assert.match(mdAfterTwo, /- \[P1\] Login _\(2026-12-21\)_/);
+
+    // Adding a reason to an existing reasonless rejection updates the bullet in place AND overrides SAME decision ID
+    const r2WithReason = recordHumanRejection(rejFile, { severity: 'P1', title: 'Login', reason: 'By design', date: '2026-12-21' });
+    assert.equal(r2WithReason.decisionId, r2.decisionId);
+    const mdUpdated = readRejections(rejFile);
+    assert.match(mdUpdated, /- \[P1\] Login — By design _\(2026-12-21\)_/);
+    assert.equal(mdUpdated.match(/^- \[P1\] Login\b/gm).length, 2, 'only Login error and Login (updated in place)');
+    const ledgerRows = readDecisions(ledgerFile);
+    const overrideRow = ledgerRows[ledgerRows.length - 1];
+    assert.equal(overrideRow.id, r2.decisionId);
+    assert.equal(overrideRow.action, 'override');
+    assert.equal(overrideRow.rationale, 'By design');
+    assert.equal(currentDecisions(ledgerRows).length, 2);
+
+    // Default human rejection rationale is symmetric in syncRejectionsFromDecisions
+    const r3 = recordHumanRejection(rejFile, { severity: 'P2', title: 'Bare rejection', date: '2026-12-21' });
+    assert.equal(r3.appended, true);
+    const synced = syncRejectionsFromDecisions(ledgerFile, rejFile);
+    assert.equal(synced.added, 0);
+    assert.doesNotMatch(readRejections(rejFile), /Rejected during interactive PTAL report review/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('QA report detects HTTP serving at runtime for /api/reject and includes mobile/recheck CSS fixes (F-0009, F-0012, F-0017)', () => {
+  const html = renderReportHtml({
+    title: 'Runtime reject check',
+    served: false,
+    items: [{ index: 0, id: 'F-1', severity: 'P1', title: 'Bug', what: 'w', why: '', fix: '', risks: '', decision: '', comment: '', reason: '', repro: [], screenshots: [], refs: [], advocate: '', judge: '', screen: '', category: '' }],
+    rechecks: [{ number: 12, title: 'Old bug', status: 'fixed', notes: 'Verified' }],
+  });
+  assert.match(html, /window\.location\.protocol === 'http:' \|\| window\.location\.protocol === 'https:'/);
+  assert.doesNotMatch(html, /if \(!data\.served\) return;/);
+  assert.match(html, /\.table-wrap\s*\{\s*position:\s*relative;\s*overflow-x:\s*auto;\s*\}/);
+  assert.match(html, /td\.col-dec\s*\{\s*position:\s*relative;/);
+  assert.match(html, /#recheck-panel \.cuj-top\s*\{[^}]*display:\s*flex[^}]*gap:/);
+});

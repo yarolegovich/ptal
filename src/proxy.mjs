@@ -259,7 +259,17 @@ export function createFaultEngine(initialPreset = 'off', options = {}) {
     const decision = buildOutcomeDecision(rule);
     const method = rule.method ? String(rule.method).toUpperCase() : '*';
     const matchPath = rule.path ? String(rule.path) : '*';
-    const remaining = Math.max(1, Number(rule.count) || 1);
+    let remaining = 1;
+    if (rule.count !== undefined && rule.count !== null && rule.count !== '') {
+      if (typeof rule.count === 'boolean') {
+        throw new Error(`Invalid fail-next count "${rule.count}". Use a positive integer.`);
+      }
+      const parsed = Number(rule.count);
+      if (!Number.isInteger(parsed) || parsed < 1) {
+        throw new Error(`Invalid fail-next count "${rule.count}". Use a positive integer.`);
+      }
+      remaining = parsed;
+    }
     const entry = {
       id: ++ruleIdSeq,
       method,
@@ -633,15 +643,29 @@ function readRequestBody(req, maxBytes = MAX_CONTROL_BODY_BYTES) {
   return readBody(req, maxBytes);
 }
 
-function makeUpstreamRequest(targetUrl, req, body, extraHeaders = {}) {
+function forwardUpstreamRequest(
+  targetUrl,
+  req,
+  res,
+  body,
+  { extraHeaders = {}, shouldBuffer = () => false, onHeaders = null, transform = null } = {},
+) {
   const upstream = new URL(targetUrl);
   const transport = upstream.protocol === 'https:' ? https : http;
   const headers = { ...req.headers, ...extraHeaders, host: upstream.host };
   delete headers['content-length'];
+  delete headers['transfer-encoding'];
   if (body.length > 0) {
     headers['content-length'] = String(body.length);
   }
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err) => {
+      if (settled) return;
+      settled = true;
+      if (err) reject(err);
+      else resolve();
+    };
     const proxyReq = transport.request(
       {
         hostname: upstream.hostname,
@@ -651,18 +675,71 @@ function makeUpstreamRequest(targetUrl, req, body, extraHeaders = {}) {
         headers,
       },
       (proxyRes) => {
-        const chunks = [];
-        proxyRes.on('data', (c) => chunks.push(c));
-        proxyRes.on('end', () => {
-          resolve({
-            statusCode: proxyRes.statusCode || 502,
-            headers: { ...proxyRes.headers },
-            body: Buffer.concat(chunks),
+        const outHeaders = { ...proxyRes.headers };
+        if (onHeaders) onHeaders(proxyRes, outHeaders);
+        const statusCode = proxyRes.statusCode || 502;
+        const ct = String(outHeaders['content-type'] || '').toLowerCase();
+        const isSse = ct.includes('text/event-stream');
+
+        if (!isSse && shouldBuffer(proxyRes, outHeaders)) {
+          const chunks = [];
+          proxyRes.on('data', (c) => chunks.push(c));
+          proxyRes.on('error', (err) => {
+            if (!res.headersSent) finish(err);
+            else {
+              res.destroy();
+              finish();
+            }
           });
+          proxyRes.on('end', () => {
+            if (res.destroyed || res.writableEnded) {
+              finish();
+              return;
+            }
+            let outBuf = Buffer.concat(chunks);
+            let finalHeaders = outHeaders;
+            if (transform) {
+              const transformed = transform(proxyRes, outBuf, outHeaders);
+              if (transformed) {
+                outBuf = transformed.body;
+                finalHeaders = transformed.headers;
+              }
+            }
+            res.writeHead(statusCode, finalHeaders);
+            res.end(outBuf);
+            finish();
+          });
+          return;
+        }
+
+        res.writeHead(statusCode, outHeaders);
+        if (isSse && typeof res.flushHeaders === 'function') {
+          res.flushHeaders();
+        }
+        const onClientClose = () => {
+          if (!res.writableEnded) {
+            proxyReq.destroy();
+            proxyRes.destroy();
+          }
+          finish();
+        };
+        res.once('close', onClientClose);
+        res.once('finish', () => finish());
+        proxyRes.on('error', () => {
+          if (!res.writableEnded) res.destroy();
+          finish();
         });
+        proxyRes.pipe(res);
       },
     );
-    proxyReq.on('error', reject);
+    proxyReq.on('error', (err) => {
+      if (!res.headersSent) {
+        finish(err);
+      } else {
+        if (!res.writableEnded) res.destroy();
+        finish();
+      }
+    });
     if (body.length > 0) proxyReq.write(body);
     proxyReq.end();
   });
@@ -755,41 +832,44 @@ export function createSlotServer({
       }
 
       try {
-        const upstreamRes = await makeUpstreamRequest(backendUrl, req, body, {
-          'accept-encoding': 'identity',
-        });
-        let outBuf = upstreamRes.body;
-        const outHeaders = { ...upstreamRes.headers };
-        if (delayedReason) {
-          outHeaders['x-ptal-fault'] = delayedReason;
-        }
-        const ct = String(outHeaders['content-type'] || '');
-        if (
-          rewriteOriginPrefixes.length > 0 &&
-          backendOrigin &&
-          ct.includes('application/json') &&
-          outBuf.length > 0
-        ) {
-          let str = outBuf.toString('utf8');
-          let changed = false;
-          for (const prefix of rewriteOriginPrefixes) {
-            const from = `${backendOrigin}${prefix}`;
-            if (str.includes(from)) {
-              str = str.split(from).join(`${getSlotOrigin(req)}${prefix}`);
-              changed = true;
+        const canRewriteJson = rewriteOriginPrefixes.length > 0 && Boolean(backendOrigin);
+        await forwardUpstreamRequest(backendUrl, req, res, body, {
+          extraHeaders: canRewriteJson ? { 'accept-encoding': 'identity' } : {},
+          onHeaders: (_proxyRes, outHeaders) => {
+            if (delayedReason) {
+              outHeaders['x-ptal-fault'] = delayedReason;
             }
-          }
-          if (changed) {
-            outBuf = Buffer.from(str, 'utf8');
-            outHeaders['content-length'] = String(outBuf.length);
-            delete outHeaders['transfer-encoding'];
-          }
-        }
-        res.writeHead(upstreamRes.statusCode, outHeaders);
-        res.end(outBuf);
+          },
+          shouldBuffer: (_proxyRes, outHeaders) => {
+            if (!canRewriteJson) return false;
+            const ct = String(outHeaders['content-type'] || '').toLowerCase();
+            return ct.includes('application/json');
+          },
+          transform: (_proxyRes, outBuf, outHeaders) => {
+            if (outBuf.length === 0) return { body: outBuf, headers: outHeaders };
+            let str = outBuf.toString('utf8');
+            let changed = false;
+            for (const prefix of rewriteOriginPrefixes) {
+              const from = `${backendOrigin}${prefix}`;
+              if (str.includes(from)) {
+                str = str.split(from).join(`${getSlotOrigin(req)}${prefix}`);
+                changed = true;
+              }
+            }
+            if (changed) {
+              const rewritten = Buffer.from(str, 'utf8');
+              outHeaders['content-length'] = String(rewritten.length);
+              delete outHeaders['transfer-encoding'];
+              return { body: rewritten, headers: outHeaders };
+            }
+            return { body: outBuf, headers: outHeaders };
+          },
+        });
       } catch (err) {
-        res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(buildErrorPayload(502, 'upstream_error', `Upstream error: ${err.message}`));
+        if (!res.headersSent) {
+          res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(buildErrorPayload(502, 'upstream_error', `Upstream error: ${err.message}`));
+        }
       }
       return;
     }
@@ -813,29 +893,32 @@ export function createSlotServer({
         return;
       }
       try {
-        const upstreamRes = await makeUpstreamRequest(normalizedFrontend.url, req, body, {
-          'accept-encoding': 'identity',
+        await forwardUpstreamRequest(normalizedFrontend.url, req, res, body, {
+          extraHeaders: { 'accept-encoding': 'identity' },
+          shouldBuffer: (_proxyRes, outHeaders) => {
+            const ct = String(outHeaders['content-type'] || '').toLowerCase();
+            return ct.includes('text/html');
+          },
+          transform: (_proxyRes, outBuf, outHeaders) => {
+            if (outBuf.length === 0) return { body: outBuf, headers: outHeaders };
+            const injected = buildInjectedHtml(outBuf.toString('utf8'), {
+              slot,
+              origin: getSlotOrigin(req),
+              runId,
+              bootstrapStorage,
+            });
+            const rewritten = Buffer.from(injected, 'utf8');
+            outHeaders['content-length'] = String(rewritten.length);
+            delete outHeaders['transfer-encoding'];
+            outHeaders['cache-control'] = 'no-store';
+            return { body: rewritten, headers: outHeaders };
+          },
         });
-        const outHeaders = { ...upstreamRes.headers };
-        let outBuf = upstreamRes.body;
-        const ct = String(outHeaders['content-type'] || '');
-        if (ct.includes('text/html') && outBuf.length > 0) {
-          const injected = buildInjectedHtml(outBuf.toString('utf8'), {
-            slot,
-            origin: getSlotOrigin(req),
-            runId,
-            bootstrapStorage,
-          });
-          outBuf = Buffer.from(injected, 'utf8');
-          outHeaders['content-length'] = String(outBuf.length);
-          delete outHeaders['transfer-encoding'];
-          outHeaders['cache-control'] = 'no-store';
-        }
-        res.writeHead(upstreamRes.statusCode, outHeaders);
-        res.end(outBuf);
       } catch (err) {
-        res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
-        res.end(`Frontend proxy error (${normalizedFrontend.url}): ${err.message}`);
+        if (!res.headersSent) {
+          res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+          res.end(`Frontend proxy error (${normalizedFrontend.url}): ${err.message}`);
+        }
       }
       return;
     }
@@ -928,10 +1011,12 @@ export function createControlServer({
   faultEngine,
   errorEnvelope = DEFAULT_PROXY_OPTIONS.errorEnvelope,
   scenarioLogPath = '',
+  runDir = '',
+  allowAnySyncSlot = false,
 }) {
   const syncHub = createSyncHub({
     scenarioLogPath,
-    slots: (slots || []).map((slot) => slot?.id).filter(Boolean),
+    slots: allowAnySyncSlot ? null : (slots || []).map((slot) => slot?.id).filter(Boolean),
   });
   const server = http.createServer(async (req, res) => {
     const sendJson = (status, data, extraHeaders = {}) => {
@@ -969,11 +1054,13 @@ export function createControlServer({
       }
       sendJson(200, {
         ok: true,
+        pid: process.pid,
+        runDir: runDir || null,
         backendUrl,
         backendHealthy,
         slots: slots.map((s) => ({
           id: s.id,
-          url: s.url || `http://127.0.0.1:${s.port}`,
+          url: s.url || (s.port ? `http://127.0.0.1:${s.port}` : null),
           email: s.email || '',
           role: s.role || '',
           seeded: Boolean(s.seeded),
@@ -1100,7 +1187,9 @@ export async function startProxyCluster({
   faultSeed = null,
   faultsLogPath = '',
   runId = '',
+  runDir = '',
   scenarioLogPath = '',
+  allowAnySyncSlot = false,
   apiPrefixes = DEFAULT_PROXY_OPTIONS.apiPrefixes,
   healthPaths = DEFAULT_PROXY_OPTIONS.healthPaths,
   authPaths = DEFAULT_PROXY_OPTIONS.authPaths,
@@ -1149,6 +1238,8 @@ export async function startProxyCluster({
     faultEngine,
     errorEnvelope,
     scenarioLogPath,
+    runDir,
+    allowAnySyncSlot,
   });
   await listen(ctrl, controlPort);
   const actualControlPort = ctrl.address().port;
@@ -1212,7 +1303,9 @@ export async function startDirectFaultControl({
   faultPreset = 'off',
   faultSeed = null,
   faultsLogPath = '',
+  runDir = '',
   scenarioLogPath = '',
+  allowAnySyncSlot = false,
   targetUrl = '',
   apiPrefixes = DEFAULT_PROXY_OPTIONS.apiPrefixes,
   healthPaths = DEFAULT_PROXY_OPTIONS.healthPaths,
@@ -1234,6 +1327,8 @@ export async function startDirectFaultControl({
     faultEngine,
     errorEnvelope,
     scenarioLogPath,
+    runDir,
+    allowAnySyncSlot,
   });
   await listenLocal(ctrl, controlPort);
   const actualControlPort = ctrl.address().port;

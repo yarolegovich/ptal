@@ -364,7 +364,10 @@ export async function handleSyncHttp({ req, res, urlPath, hub, sendJson, readBod
     const status = result.ok ? 200 : result.status === 'timeout' ? 408 : 500;
     sendJson(status, result);
   } catch (err) {
-    if (!res.writableEnded) sendJson(400, { ok: false, error: err.message });
+    if (!res.writableEnded) {
+      const status = err?.statusCode === 413 ? 413 : 400;
+      sendJson(status, { ok: false, error: err.message }, status === 413 ? { Connection: 'close' } : {});
+    }
   }
   return true;
 }

@@ -1,0 +1,6 @@
+# Core Journeys (PTAL Self-QA)
+
+1. **Fresh project onboarding (`newcomer` / `careless`):** `ptal --help`, `ptal init --kind web|api|cli`, `ptal skills install`, `ptal report`, `ptal report --design`, `ptal mind-map` in isolated temp dirs — exit codes, error messages, stdout/stderr split, doc accuracy, malformed inputs.
+2. **Fault proxy, process chaos & sync (`impatient` / `adversary`):** `ptal start`, `status`, `logs`, `faults`, `chaos`, `/_ptal/sync`, `stop` against a local test target — multi-origin isolation, deterministic seeds, port collisions, double start/stop, origin/symlink/URI hardening, function-valued config hooks.
+3. **Interactive HTML UIs & `ptal ui` Hub (`keyboard-a11y` / `long-session`):** Browse QA reports, Design Review reports, Product Book, and `.ptal/` knowledge inside `ptal ui` across desktop (`1440×900`) and mobile (`390×844`, `375×667`) viewports — light/dark Studio Monograph theme sync across iframes, live `POST /api/reject` -> `.ptal/rejections.md` + `.ptal/decisions.jsonl`, compare slider, filters, copy decisions/feedback, keyboard navigation, console/page errors.
+4. **Wildcard (recent changes & edge cases):** Recent refactors across `ui-hub`, `design-review-html`, `findings-report`, `product-map`, `harness`, and `proxy`.

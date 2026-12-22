@@ -29,7 +29,7 @@ import {
   buildThemeToggleJs,
   parseReportMetaTags,
 } from './ui-shared.mjs';
-import { escapeHtml, getArg, hasFlag, isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson } from './utils.mjs';
+import { escapeHtml, getArg, hasFlag, isAllowedLocalOrigin, readBody, resolveContainedFile, safeJson, stopTrackedServers } from './utils.mjs';
 
 function stripCodeTicks(value) {
   return String(value || '').replace(/^`+|`+$/g, '').trim();
@@ -82,50 +82,8 @@ function sanitizeSlug(value) {
   );
 }
 
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err?.code === 'EPERM';
-  }
-}
-
 export function stopUiServers(reportsDir = REPORTS_TMP_DIR) {
-  if (!fs.existsSync(reportsDir)) return { stopped: 0, pruned: 0 };
-  let stopped = 0;
-  let pruned = 0;
-  for (const name of fs.readdirSync(reportsDir)) {
-    if (!/^ui-server-\d+-\d+\.json$/.test(name)) continue;
-    const file = path.join(reportsDir, name);
-    let info = null;
-    try {
-      info = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch {
-      fs.rmSync(file, { force: true });
-      pruned += 1;
-      continue;
-    }
-    const pid = Number(info?.pid);
-    if (pid === process.pid) continue;
-    if (!isPidAlive(pid)) {
-      fs.rmSync(file, { force: true });
-      pruned += 1;
-      continue;
-    }
-    try {
-      process.kill(pid, 'SIGTERM');
-      stopped += 1;
-      fs.rmSync(file, { force: true });
-    } catch (err) {
-      if (err?.code === 'ESRCH') {
-        fs.rmSync(file, { force: true });
-        pruned += 1;
-      }
-    }
-  }
-  return { stopped, pruned };
+  return stopTrackedServers(reportsDir, /^ui-server-\d+-\d+\.json$/);
 }
 
 function readHeadSnippet(file, maxBytes = 8192) {
@@ -265,6 +223,17 @@ export async function collectHubIndex({ projectDir = process.cwd(), reportsDir =
   const reports = scanReports({ reportsDir, projectSlug, projectName, projectDirName: path.basename(dir) });
   const rounds = parseRoundsTable(roundsFile);
   const decisions = currentDecisions(readDecisions(ledgerFile));
+  let productBookError = '';
+  if (fs.existsSync(productBookJson)) {
+    try {
+      const parsedBook = JSON.parse(fs.readFileSync(productBookJson, 'utf8'));
+      if (parsedBook !== null && (typeof parsedBook !== 'object' || Array.isArray(parsedBook))) {
+        productBookError = 'product-book.json must be a JSON object';
+      }
+    } catch (err) {
+      productBookError = `product-book.json is not valid JSON (${err.message})`;
+    }
+  }
 
   return {
     projectDir: dir,
@@ -275,6 +244,7 @@ export async function collectHubIndex({ projectDir = process.cwd(), reportsDir =
     reportsDir,
     hasProductMap: fs.existsSync(productMapHtml),
     hasProductBook: fs.existsSync(productBookJson),
+    productBookError,
     productMapUpdatedAt: fs.existsSync(productMapHtml)
       ? fs.statSync(productMapHtml).mtime.toISOString()
       : null,
@@ -358,13 +328,13 @@ export function renderHubShellHtml(index) {
     text-align: left; width: calc(100% + 10px); margin-left: -10px; padding: 10px 0 10px 10px;
     border: 0; border-bottom: 1px solid var(--border); border-left: 2px solid transparent;
     background: transparent; color: var(--muted); cursor: pointer;
-    display: grid; gap: 3px; position: relative;
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; position: relative; min-width: 0;
   }
   .report-item:hover { color: var(--ink); }
   .report-item.active { color: var(--ink); border-left-color: var(--rule-strong); }
   .report-item.active .r-title { font-weight: 600; color: var(--ink); }
-  .report-item .r-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-  .report-item .r-title { font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .report-item .r-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+  .report-item .r-title { font-weight: 500; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .report-item .r-meta { font: 400 10.5px/1.2 var(--mono); color: var(--faint); }
   .r-kind {
     font: 600 9.5px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.08em;
@@ -408,14 +378,25 @@ export function renderHubShellHtml(index) {
   }
   .primary-btn:hover { opacity: 0.86; }
 
-  .kb-wrap { max-width: 880px; width: 100%; padding: 36px 48px 80px; display: grid; gap: 40px; }
-  .kb-hero { padding-bottom: 20px; border-bottom: 1px solid var(--rule-strong); }
+  .cross-project-banner {
+    flex: none; padding: 8px 18px; border-bottom: 1px solid var(--signal-bd);
+    background: var(--signal-soft); color: var(--signal);
+    font: 500 11.5px/1.4 var(--mono);
+  }
+  .book-error-banner {
+    padding: 10px 12px; border: 1px solid var(--signal-bd); background: var(--signal-soft);
+    color: var(--signal); font: 500 12px/1.45 var(--mono); overflow-wrap: anywhere;
+  }
+
+  .kb-wrap { max-width: 880px; width: 100%; min-width: 0; padding: 36px 48px 80px; display: grid; gap: 40px; }
+  .kb-hero { padding-bottom: 20px; border-bottom: 1px solid var(--rule-strong); min-width: 0; }
   .kb-hero .eyebrow { font: 500 10.5px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint); margin-bottom: 8px; }
   .kb-hero h1 { margin: 0; font: 600 30px/1.08 var(--display); letter-spacing: -0.035em; }
   .kb-nav { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 14px; }
   .kb-nav a { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); text-decoration: none; padding-bottom: 2px; border-bottom: 1px solid transparent; }
   .kb-nav a:hover { color: var(--ink); border-bottom-color: var(--rule-strong); }
-  .kb-sec { scroll-margin-top: 24px; }
+  .kb-sec { scroll-margin-top: 24px; min-width: 0; }
+  .kb-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .kb-sec-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--rule-strong); margin-bottom: 14px; }
   .kb-sec-head h3 { margin: 0; font: 600 15px/1.2 var(--display); letter-spacing: -0.015em; }
   .kb-sec-head code { font: 400 11px/1 var(--mono); color: var(--faint); }
@@ -464,15 +445,15 @@ export function renderHubShellHtml(index) {
       <nav class="tabs" aria-label="PTAL views">
         <button type="button" class="tab-btn active" data-view="reports">
           <span>Reports</span>
-          <span class="tab-count" id="report-count">${index.reports.filter((r) => r.matchesProject).length || index.reports.length}</span>
+          <span class="tab-count" id="report-count">${String(index.reports.filter((r) => r.matchesProject).length).padStart(2, '0')}</span>
         </button>
         <button type="button" class="tab-btn" data-view="book">
           <span>Product Book</span>
-          <span class="tab-count">${index.hasProductMap || index.hasProductBook ? '●' : '—'}</span>
+          <span class="tab-count" id="book-badge">${index.hasProductMap || index.hasProductBook ? '●' : '—'}</span>
         </button>
         <button type="button" class="tab-btn" data-view="knowledge">
           <span>Knowledge</span>
-          <span class="tab-count">${String(index.rounds?.length || 0).padStart(2, '0')}</span>
+          <span class="tab-count" id="knowledge-badge">${String(index.rounds?.length || 0).padStart(2, '0')}</span>
         </button>
       </nav>
 
@@ -527,6 +508,7 @@ export function renderHubShellHtml(index) {
     });
     return esc(masked)
       .replace(/\\*\\*([^*]+)\\*\\*/g, '<strong>$1</strong>')
+      .replace(/(^|[\\s(\\[])_([^_\\n]+?)_(?=[\\s.,;:!?)\\]]|$)/g, '$1<em>$2</em>')
       .replace(/\\u0000C(\\d+)\\u0000/g, (_, idx) => tokens[Number(idx)] || '');
   }
 
@@ -557,20 +539,33 @@ export function renderHubShellHtml(index) {
   function filteredReports() {
     const q = (reportSearch.value || '').trim().toLowerCase();
     const projectOnly = state.reports.filter((r) => r.matchesProject);
-    const base = (showAllProjects || projectOnly.length === 0) ? state.reports : projectOnly;
+    const base = showAllProjects ? state.reports : projectOnly;
     return base.filter((r) => !q || (r.title + ' ' + r.file + ' ' + r.kind).toLowerCase().includes(q));
   }
 
-  function renderSidebar() {
+  function updateTabBadges() {
     const projectOnly = state.reports.filter((r) => r.matchesProject);
+    const scopedCount = showAllProjects ? state.reports.length : projectOnly.length;
+    const reportBadge = document.getElementById('report-count');
+    if (reportBadge) reportBadge.textContent = String(scopedCount).padStart(2, '0');
+    const bookBadge = document.getElementById('book-badge');
+    if (bookBadge) bookBadge.textContent = (state.hasProductMap || state.hasProductBook) ? '●' : '—';
+    const kbBadge = document.getElementById('knowledge-badge');
+    if (kbBadge) kbBadge.textContent = String((state.rounds || []).length).padStart(2, '0');
+  }
+
+  function renderSidebar() {
     const hasOtherProjects = state.reports.some((r) => !r.matchesProject);
     if (showAllWrap) showAllWrap.classList.toggle('hidden', !hasOtherProjects);
-    const showingAll = showAllProjects || projectOnly.length === 0;
-    const scopedCount = showingAll ? state.reports.length : projectOnly.length;
-    document.getElementById('report-count').textContent = String(scopedCount).padStart(2, '0');
+    updateTabBadges();
     const list = filteredReports();
     if (!list.length) {
-      reportList.innerHTML = '<div style="padding:10px 0;color:var(--faint);font-size:12px">No HTML reports yet. Run <code>/ptal</code> or <code>/ptal-design</code>.</div>';
+      activeReport = '';
+      if (!showAllProjects && hasOtherProjects) {
+        reportList.innerHTML = '<div style="padding:10px 0;color:var(--faint);font-size:12px">No reports for <code>' + esc(state.projectName) + '</code> yet. Toggle <b>All projects</b> above to view reports from other projects.</div>';
+      } else {
+        reportList.innerHTML = '<div style="padding:10px 0;color:var(--faint);font-size:12px">No HTML reports yet. Run <code>/ptal</code> or <code>/ptal-design</code>.</div>';
+      }
       return;
     }
     if (!activeReport || !list.some((r) => r.file === activeReport)) {
@@ -605,13 +600,14 @@ export function renderHubShellHtml(index) {
   }
 
   let mountedFrameKey = '';
-  function renderIframeView(title, url, versionKey) {
+  let lastBookError = '';
+  function renderIframeView(title, url, versionKey, bannerHtml = '') {
     setOpenTabUrl(url);
-    const nextKey = url + '|' + (versionKey || '');
+    const nextKey = url + '|' + (versionKey || '') + '|' + bannerHtml;
     const existing = pane.querySelector('iframe.viewer');
     if (existing && mountedFrameKey === nextKey) return;
     mountedFrameKey = nextKey;
-    pane.innerHTML = '<iframe class="viewer" src="' + esc(url) + '" title="' + esc(title) + '"></iframe>';
+    pane.innerHTML = bannerHtml + '<iframe class="viewer" src="' + esc(url) + '" title="' + esc(title) + '"></iframe>';
     const frame = pane.querySelector('iframe.viewer');
     if (frame) {
       frame.addEventListener('load', () => {
@@ -623,18 +619,32 @@ export function renderHubShellHtml(index) {
 
   function renderMissingBook() {
     setOpenTabUrl('');
+    const errText = lastBookError || state.productBookError || '';
     pane.innerHTML =
       '<div class="empty-state">' +
         '<h2>No Product Book yet</h2>' +
         '<p>Run <code>/ptal-mind-map</code> in your coding agent to author <code>.ptal/product-book.json</code> and compile <code>.ptal/product-map.html</code>.</p>' +
+        (errText ? '<div class="book-error-banner" role="alert">' + esc(errText) + '</div>' : '') +
         '<button type="button" class="primary-btn" id="build-book-btn">Compile now</button>' +
       '</div>';
     document.getElementById('build-book-btn').addEventListener('click', async (e) => {
       e.target.disabled = true;
       e.target.textContent = 'Building…';
+      lastBookError = '';
       try {
         const res = await fetch('/api/mind-map/build', { method: 'POST' });
-        if (res.ok) await refreshIndex();
+        if (res.ok) {
+          await refreshIndex({ silent: true });
+        } else {
+          try {
+            const body = await res.json();
+            lastBookError = body?.error || ('Build failed (HTTP ' + res.status + ')');
+          } catch {
+            lastBookError = 'Build failed (HTTP ' + res.status + ')';
+          }
+        }
+      } catch (err) {
+        lastBookError = err?.message || 'Build request failed';
       } finally {
         renderPane();
       }
@@ -684,12 +694,12 @@ export function renderHubShellHtml(index) {
         '</div>' +
         '<section class="kb-sec" id="kb-rounds"><div class="kb-sec-head"><h3>01 / Rounds</h3><code>.ptal/rounds.md</code></div>' +
           (roundsRows
-            ? '<table class="kb-table"><thead><tr><th>Date</th><th>Commit</th><th>Kind</th><th>Slots</th><th>Personas</th><th>Novelty &amp; Seeds</th><th>Findings</th></tr></thead><tbody>' + roundsRows + '</tbody></table>'
+            ? '<div class="kb-table-wrap"><table class="kb-table"><thead><tr><th>Date</th><th>Commit</th><th>Kind</th><th>Slots</th><th>Personas</th><th>Novelty &amp; Seeds</th><th>Findings</th></tr></thead><tbody>' + roundsRows + '</tbody></table></div>'
             : '<p style="color:var(--faint)">No rounds recorded yet.</p>') +
         '</section>' +
         '<section class="kb-sec" id="kb-decisions"><div class="kb-sec-head"><h3>02 / Decisions</h3><code>.ptal/decisions.jsonl</code></div>' +
           (decRows
-            ? '<table class="kb-table"><thead><tr><th>ID</th><th>Verdict</th><th>Claim</th><th>By</th></tr></thead><tbody>' + decRows + '</tbody></table>'
+            ? '<div class="kb-table-wrap"><table class="kb-table"><thead><tr><th>ID</th><th>Verdict</th><th>Claim</th><th>By</th></tr></thead><tbody>' + decRows + '</tbody></table></div>'
             : '<p style="color:var(--faint)">No decisions recorded yet.</p>') +
         '</section>' +
         renderKbFold('kb-rejections', '03 / Rejections', '.ptal/rejections.md', k.rejections, { open: countBullets(k.rejections) > 0, emptyNote: 'No rejections recorded yet.', stripEmptyBoilerplate: true }) +
@@ -719,6 +729,25 @@ export function renderHubShellHtml(index) {
       if (!found) {
         mountedFrameKey = '';
         setOpenTabUrl('');
+        const hasOtherProjects = state.reports.some((r) => !r.matchesProject);
+        if (!showAllProjects && hasOtherProjects) {
+          pane.innerHTML =
+            '<div class="empty-state">' +
+              '<h2>No reports for ' + esc(state.projectName) + '</h2>' +
+              '<p>Run <code>/ptal</code>, <code>/ptal-design</code>, or <code>/ptal-redesign</code> in this project, or toggle <b>All projects</b> to inspect ' + state.reports.length + ' report(s) from other projects.</p>' +
+              '<button type="button" class="primary-btn" id="toggle-all-projects-btn">Show all projects (' + state.reports.length + ')</button>' +
+            '</div>';
+          const btn = document.getElementById('toggle-all-projects-btn');
+          if (btn) {
+            btn.addEventListener('click', () => {
+              showAllProjects = true;
+              if (showAllBox) showAllBox.checked = true;
+              renderSidebar();
+              renderPane();
+            });
+          }
+          return;
+        }
         pane.innerHTML =
           '<div class="empty-state">' +
             '<h2>No reports yet</h2>' +
@@ -726,27 +755,33 @@ export function renderHubShellHtml(index) {
           '</div>';
         return;
       }
-      renderIframeView(found.title, found.href, found.mtimeMs);
+      const crossBanner = !found.matchesProject
+        ? '<div class="cross-project-banner" role="status">Cross-project report (' + esc(found.project || 'other project') + '). Rejections from this report will not be written to ' + esc(state.projectName) + '.</div>'
+        : '';
+      renderIframeView(found.title, found.href, found.mtimeMs, crossBanner);
       return;
     }
 
     if (activeView === 'book') {
       if (!state.hasProductMap) { mountedFrameKey = ''; return renderMissingBook(); }
-      renderIframeView(state.projectName + ' — Product Book', '/product-book', state.productMapUpdatedAt);
+      const errBanner = state.productBookError
+        ? '<div class="cross-project-banner" role="alert">' + esc(state.productBookError) + '</div>'
+        : '';
+      renderIframeView(state.projectName + ' — Product Book', '/product-book', state.productMapUpdatedAt, errBanner);
       return;
     }
 
     renderKnowledge();
   }
 
-  async function refreshIndex() {
+  async function refreshIndex({ silent = false } = {}) {
     const btn = document.getElementById('refresh-btn');
     const res = await fetch('/api/index');
     if (res.ok) {
       state = await res.json();
       renderSidebar();
       renderPane();
-      if (btn) {
+      if (btn && !silent) {
         btn.textContent = 'Refreshed';
         setTimeout(() => { btn.textContent = 'Refresh'; }, 1400);
       }
@@ -757,11 +792,19 @@ export function renderHubShellHtml(index) {
     btn.addEventListener('click', () => {
       activeView = btn.dataset.view;
       renderPane();
+      if (activeView === 'knowledge') {
+        refreshIndex({ silent: true }).catch(() => {});
+      }
     });
   }
+  window.addEventListener('message', (event) => {
+    if (event.origin === window.location.origin && event.data && event.data.type === 'ptal:rejection-saved') {
+      refreshIndex({ silent: true }).catch(() => {});
+    }
+  });
   reportSearch.addEventListener('input', () => { renderSidebar(); renderPane(); });
   showAllBox.addEventListener('change', () => { showAllProjects = showAllBox.checked; renderSidebar(); renderPane(); });
-  document.getElementById('refresh-btn').addEventListener('click', refreshIndex);
+  document.getElementById('refresh-btn').addEventListener('click', () => refreshIndex());
 
   renderSidebar();
   renderPane();
@@ -989,15 +1032,51 @@ export async function startUiHub({
           res.end(JSON.stringify({ ok: false, error: 'forbidden origin' }));
           return;
         }
-        const raw = (await readBody(req, 1_048_576)).toString('utf8');
-        const payload = JSON.parse(raw || '{}');
-        const result = recordHumanRejection(absRejections, payload);
-        const body = JSON.stringify({ ok: true, ...result });
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Content-Length': Buffer.byteLength(body),
-        });
-        res.end(body);
+        const referer = String(req.headers.referer || '');
+        if (referer) {
+          try {
+            const refUrl = new URL(referer);
+            if (refUrl.pathname.startsWith('/reports/')) {
+              const rel = decodeURIComponent(refUrl.pathname.slice('/reports/'.length)).replace(/^\/+/, '');
+              const idx = await collectHubIndex({ projectDir: absDir, reportsDir: absReportsDir });
+              const matched = idx.reports.find((r) => r.file === rel);
+              if (matched && !matched.matchesProject) {
+                const body = JSON.stringify({
+                  ok: false,
+                  error: `Refusing to record rejection from cross-project report "${matched.file}" into "${idx.projectName}".`,
+                });
+                res.writeHead(409, {
+                  'Content-Type': 'application/json; charset=utf-8',
+                  'Content-Length': Buffer.byteLength(body),
+                });
+                res.end(body);
+                return;
+              }
+            }
+          } catch {
+            // ignore malformed referer
+          }
+        }
+        try {
+          const raw = (await readBody(req, 1_048_576)).toString('utf8');
+          const payload = JSON.parse(raw || '{}');
+          const result = recordHumanRejection(absRejections, payload);
+          const body = JSON.stringify({ ok: true, ...result });
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': Buffer.byteLength(body),
+          });
+          res.end(body);
+        } catch (err) {
+          const status = err?.statusCode === 413 ? 413 : 400;
+          const body = JSON.stringify({ ok: false, error: err?.message || 'invalid request' });
+          res.writeHead(status, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': Buffer.byteLength(body),
+            ...(status === 413 ? { Connection: 'close' } : {}),
+          });
+          res.end(body);
+        }
         return;
       }
 
@@ -1007,13 +1086,22 @@ export async function startUiHub({
           res.end(JSON.stringify({ ok: false, error: 'forbidden origin' }));
           return;
         }
-        const written = writeProductMap(absDir);
-        const body = JSON.stringify({ ok: true, htmlPath: written.htmlPath, changed: written.changed });
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Content-Length': Buffer.byteLength(body),
-        });
-        res.end(body);
+        try {
+          const written = writeProductMap(absDir);
+          const body = JSON.stringify({ ok: true, htmlPath: written.htmlPath, changed: written.changed });
+          res.writeHead(200, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': Buffer.byteLength(body),
+          });
+          res.end(body);
+        } catch (err) {
+          const body = JSON.stringify({ ok: false, error: err?.message || 'mind-map build failed' });
+          res.writeHead(400, {
+            'Content-Type': 'application/json; charset=utf-8',
+            'Content-Length': Buffer.byteLength(body),
+          });
+          res.end(body);
+        }
         return;
       }
 

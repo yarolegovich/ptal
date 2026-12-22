@@ -34,7 +34,6 @@ export const DESIGN_FINDINGS_FILENAME = 'design-findings.json';
 export const DESIGN_ASSESSMENT_FILENAME = 'design-assessment.md';
 export const DESIGN_TIERS = ['tactical', 'radical'];
 export const DESIGN_DIMENSIONS = ['hierarchy', 'typography', 'layout', 'affordance', 'flow', 'accessibility'];
-const NAV_GRAPH_FILENAME = 'nav-graph.json';
 
 function readDesignJson(filePath, label = 'json') {
   try {
@@ -58,11 +57,6 @@ function renderDesignAssessment(doc) {
 
 const IMAGE_RE = /\.(png|jpe?g|webp|gif|svg)$/i;
 const HTML_RE = /\.(html?|htm)$/i;
-const NODE_W = 176;
-const NODE_H = 66;
-const GAP_X = 88;
-const GAP_Y = 28;
-const PAD = 28;
 
 const VERDICT_LABELS = {
   accept: 'accept',
@@ -84,8 +78,27 @@ function encodeRelative(fromDir, abs) {
   return rel.split('/').map((part) => encodeURIComponent(part)).join('/');
 }
 
+function realRootIfExists(dir) {
+  const abs = path.resolve(dir);
+  try {
+    return fs.realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+function lstatSafe(filePath) {
+  try {
+    return fs.lstatSync(filePath);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Resolve a safe local asset path inside `runDir` or `htmlDir`.
+ * Resolves symlinks against realpath'd allowed roots before reading or linking,
+ * and drops non-existent files when `runDir` exists on disk.
  * Returns `{ abs, href, kind: 'image' | 'html', srcdoc }` or `null`.
  */
 function resolveAsset(file, { runDir, htmlDir, extraDirs = [], served = false, inlineOutsideRun = false } = {}) {
@@ -95,53 +108,94 @@ function resolveAsset(file, { runDir, htmlDir, extraDirs = [], served = false, i
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith('//')) return null;
   if (trimmed.includes('\\') || trimmed.includes('\0')) return null;
 
-  const allowedRoots = [runDir, ...extraDirs, htmlDir]
+  const absRunDir = path.resolve(runDir);
+  const absHtmlDir = path.resolve(htmlDir);
+  const realRunDir = realRootIfExists(absRunDir);
+  const realHtmlDir = realRootIfExists(absHtmlDir);
+  const outsideRun = !isInside(realRunDir, realHtmlDir);
+
+  const allowedRoots = [absRunDir, ...extraDirs, ...(outsideRun ? [] : [absHtmlDir])]
     .filter((d) => typeof d === 'string' && d.trim())
     .map((d) => path.resolve(d));
+  const rootPairs = allowedRoots.map((root) => ({ root, realRoot: realRootIfExists(root) }));
+
   const candidates = [];
   const seen = new Set();
-  const addCandidate = (abs) => {
+  const addCandidate = (abs, owner) => {
     const resolved = path.resolve(abs);
     if (seen.has(resolved)) return;
-    if (allowedRoots.some((root) => isInside(root, resolved))) {
+    if (isInside(owner.root, resolved)) {
       seen.add(resolved);
-      candidates.push(resolved);
+      candidates.push({ abs: resolved, owner });
     }
   };
   if (path.isAbsolute(trimmed)) {
-    addCandidate(trimmed);
+    const resolved = path.resolve(trimmed);
+    const owner = rootPairs.find((p) => isInside(p.root, resolved));
+    if (owner) addCandidate(resolved, owner);
   } else {
-    for (const root of allowedRoots) addCandidate(path.resolve(root, trimmed));
+    for (const pair of rootPairs) addCandidate(path.resolve(pair.root, trimmed), pair);
   }
   if (!candidates.length) return null;
-  const chosen = candidates.find((abs) => fs.existsSync(abs) && fs.statSync(abs).isFile()) || candidates[0];
+
+  let chosen = null;
+  let realChosen = null;
+  let exists = false;
+  let rejectedExisting = false;
+
+  for (const { abs, owner } of candidates) {
+    const lst = lstatSafe(abs);
+    if (!lst) continue;
+    let realPath;
+    try {
+      realPath = fs.realpathSync(abs);
+    } catch {
+      rejectedExisting = true;
+      continue;
+    }
+    if (!isInside(owner.realRoot, realPath)) {
+      rejectedExisting = true;
+      continue;
+    }
+    try {
+      if (!fs.statSync(realPath).isFile()) {
+        rejectedExisting = true;
+        continue;
+      }
+    } catch {
+      rejectedExisting = true;
+      continue;
+    }
+    chosen = abs;
+    realChosen = realPath;
+    exists = true;
+    break;
+  }
+
+  if (!exists) {
+    if (rejectedExisting || fs.existsSync(absRunDir)) return null;
+    chosen = candidates[0].abs;
+    realChosen = chosen;
+  }
 
   const ext = path.extname(trimmed.split('?')[0].split('#')[0]).toLowerCase();
   const kind = HTML_RE.test(ext) ? 'html' : 'image';
-  const exists = fs.existsSync(chosen) && fs.statSync(chosen).isFile();
 
-  if (served && isInside(runDir, chosen)) {
-    const rel = path.relative(runDir, chosen).split(path.sep).join('/');
-    const href = `/files/${rel.split('/').map((p) => encodeURIComponent(p)).join('/')}`;
-    return { abs: chosen, href, kind, srcdoc: null, label: trimmed };
-  }
-
-  const outsideRun = !isInside(runDir, htmlDir);
   if (inlineOutsideRun && outsideRun && exists) {
-    const size = fs.statSync(chosen).size;
+    const size = fs.statSync(realChosen).size;
     if (kind === 'html' && size <= 1024 * 1024) {
       return {
-        abs: chosen,
+        abs: realChosen,
         href: null,
         kind,
-        srcdoc: fs.readFileSync(chosen, 'utf8'),
+        srcdoc: fs.readFileSync(realChosen, 'utf8'),
         label: trimmed,
       };
     }
     if (kind === 'image' && IMAGE_MIME[ext] && size <= 5 * 1024 * 1024) {
       return {
-        abs: chosen,
-        href: `data:${IMAGE_MIME[ext]};base64,${fs.readFileSync(chosen).toString('base64')}`,
+        abs: realChosen,
+        href: `data:${IMAGE_MIME[ext]};base64,${fs.readFileSync(realChosen).toString('base64')}`,
         kind,
         srcdoc: null,
         label: trimmed,
@@ -149,12 +203,20 @@ function resolveAsset(file, { runDir, htmlDir, extraDirs = [], served = false, i
     }
   }
 
-  return { abs: chosen, href: encodeRelative(htmlDir, chosen), kind, srcdoc: null, label: trimmed };
+  if (served && isInside(exists ? realRunDir : absRunDir, exists ? realChosen : chosen)) {
+    const rel = path.relative(exists ? realRunDir : absRunDir, exists ? realChosen : chosen)
+      .split(path.sep)
+      .join('/');
+    const href = `/files/${rel.split('/').map((p) => encodeURIComponent(p)).join('/')}`;
+    return { abs: realChosen, href, kind, srcdoc: null, label: trimmed };
+  }
+
+  return { abs: realChosen, href: encodeRelative(absHtmlDir, chosen), kind, srcdoc: null, label: trimmed };
 }
 
 /**
  * Relative URL for a screenshot inside the run directory or the HTML directory.
- * Remote URLs and paths that leave those directories are dropped.
+ * Remote URLs, path traversal, and symlinks escaping allowed roots are dropped.
  */
 export function reviewImageHref(file, { runDir, htmlDir }) {
   if (!runDir || !htmlDir) return null;
@@ -164,12 +226,47 @@ export function reviewImageHref(file, { runDir, htmlDir }) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith('//')) return null;
   if (trimmed.includes('\\') || trimmed.includes('\0')) return null;
 
-  const candidates = [path.resolve(runDir, trimmed)];
-  if (!path.isAbsolute(trimmed)) candidates.push(path.resolve(htmlDir, trimmed));
-  for (const abs of candidates) {
-    if (isInside(runDir, abs) || isInside(htmlDir, abs)) return encodeRelative(htmlDir, abs);
+  const absRunDir = path.resolve(runDir);
+  const absHtmlDir = path.resolve(htmlDir);
+  const rootPairs = [
+    { root: absRunDir, realRoot: realRootIfExists(absRunDir) },
+    ...(isInside(absRunDir, absHtmlDir)
+      ? [{ root: absHtmlDir, realRoot: realRootIfExists(absHtmlDir) }]
+      : []),
+  ];
+  const candidates = [];
+  if (path.isAbsolute(trimmed)) {
+    const resolved = path.resolve(trimmed);
+    const owner = rootPairs.find((p) => isInside(p.root, resolved));
+    if (owner) candidates.push({ abs: resolved, owner });
+  } else {
+    for (const pair of rootPairs) {
+      const resolved = path.resolve(pair.root, trimmed);
+      if (isInside(pair.root, resolved)) candidates.push({ abs: resolved, owner: pair });
+    }
   }
-  return null;
+  let fallback = null;
+  let rejectedExisting = false;
+  for (const { abs, owner } of candidates) {
+    const lst = lstatSafe(abs);
+    if (lst) {
+      let realPath;
+      try {
+        realPath = fs.realpathSync(abs);
+      } catch {
+        rejectedExisting = true;
+        continue;
+      }
+      if (!isInside(owner.realRoot, realPath)) {
+        rejectedExisting = true;
+        continue;
+      }
+      return encodeRelative(absHtmlDir, abs);
+    }
+    if (!fallback) fallback = encodeRelative(absHtmlDir, abs);
+  }
+  if (rejectedExisting) return null;
+  return fallback;
 }
 
 function edgeKey(edge) {
@@ -373,132 +470,6 @@ function shortLabel(value, max = 22) {
   return `${text.slice(0, max - 1)}…`;
 }
 
-function layoutGraph(graph) {
-  const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
-  const edges = Array.isArray(graph?.edges) ? graph.edges : [];
-  const ids = nodes.map((node) => node.id).filter((id) => id != null).map((id) => String(id));
-  const idSet = new Set(ids);
-  const outgoing = new Map(ids.map((id) => [id, []]));
-  for (const edge of edges) {
-    const from = edge?.from != null ? String(edge.from) : '';
-    const to = edge?.to != null ? String(edge.to) : '';
-    if (!idSet.has(from) || !idSet.has(to) || from === to) continue;
-    outgoing.get(from).push(to);
-  }
-
-  const depth = new Map();
-  const queue = [];
-  const roots = (Array.isArray(graph?.entryPoints) ? graph.entryPoints : [])
-    .map((id) => String(id))
-    .filter((id) => idSet.has(id));
-  if (!roots.length) {
-    const incoming = new Set();
-    for (const edge of edges) {
-      if (edge?.from !== edge?.to && idSet.has(String(edge?.to))) incoming.add(String(edge.to));
-    }
-    for (const id of ids) {
-      if (!incoming.has(id)) roots.push(id);
-    }
-  }
-  if (!roots.length && ids.length) roots.push(ids[0]);
-  for (const id of roots) {
-    if (depth.has(id)) continue;
-    depth.set(id, 0);
-    queue.push(id);
-  }
-  while (queue.length) {
-    const id = queue.shift();
-    for (const next of outgoing.get(id) || []) {
-      if (depth.has(next)) continue;
-      depth.set(next, depth.get(id) + 1);
-      queue.push(next);
-    }
-  }
-  let maxDepth = Math.max(-1, ...depth.values());
-  for (const id of ids) {
-    if (depth.has(id)) continue;
-    maxDepth += 1;
-    depth.set(id, maxDepth);
-  }
-
-  const columns = new Map();
-  for (const id of ids) {
-    const column = depth.get(id) || 0;
-    if (!columns.has(column)) columns.set(column, []);
-    columns.get(column).push(id);
-  }
-  const byId = nodeById(graph);
-  for (const list of columns.values()) {
-    list.sort((a, b) => {
-      const routeA = byId.get(a)?.route || a;
-      const routeB = byId.get(b)?.route || b;
-      return String(routeA).localeCompare(String(routeB)) || a.localeCompare(b);
-    });
-  }
-  const columnIndexes = [...columns.keys()].sort((a, b) => a - b);
-  const positions = new Map();
-  let maxRows = 1;
-  columnIndexes.forEach((column, columnIndex) => {
-    const list = columns.get(column);
-    maxRows = Math.max(maxRows, list.length);
-    list.forEach((id, row) => {
-      positions.set(id, {
-        x: PAD + columnIndex * (NODE_W + GAP_X),
-        y: PAD + row * (NODE_H + GAP_Y),
-      });
-    });
-  });
-  const width = PAD + Math.max(columnIndexes.length, 1) * NODE_W
-    + Math.max(0, columnIndexes.length - 1) * GAP_X + 64;
-  const height = PAD + maxRows * NODE_H + Math.max(0, maxRows - 1) * GAP_Y + PAD;
-  return { positions, width, height };
-}
-
-function edgeGeometry(from, to, index) {
-  const y1 = from.y + NODE_H / 2;
-  const y2 = to.y + NODE_H / 2;
-  if (from.x === to.x && from.y === to.y) {
-    const x = from.x + NODE_W;
-    const y = from.y + 18;
-    return {
-      d: `M ${x} ${y} C ${x + 42} ${y - 28}, ${x + 42} ${y + 36}, ${x} ${y + 22}`,
-      lx: x + 46,
-      ly: y + 6,
-    };
-  }
-  if (to.x > from.x) {
-    const x1 = from.x + NODE_W;
-    const x2 = to.x;
-    const mid = Math.round((x1 + x2) / 2);
-    return {
-      d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`,
-      lx: mid,
-      ly: Math.round((y1 + y2) / 2) - 8 - index * 14,
-    };
-  }
-  const x1 = from.x;
-  const x2 = to.x + NODE_W;
-  const drop = Math.max(from.y, to.y) + NODE_H + 22;
-  return {
-    d: `M ${x1} ${y1} C ${x1} ${drop}, ${x2} ${drop}, ${x2} ${y2}`,
-    lx: Math.round((x1 + x2) / 2),
-    ly: drop - 6 - index * 14,
-  };
-}
-
-function labelsFor(nodes) {
-  const counts = new Map();
-  for (const node of nodes) {
-    const route = node.route || node.id;
-    counts.set(route, (counts.get(route) || 0) + 1);
-  }
-  return new Map(nodes.map((node) => {
-    const route = node.route || node.id;
-    const label = counts.get(route) > 1 ? `${route} (${node.id})` : String(route);
-    return [node.id, label];
-  }));
-}
-
 function inlineMarkdown(text) {
   return renderInlineMarkdown(text);
 }
@@ -575,8 +546,6 @@ export function buildDesignReviewModel({
   const findings = Array.isArray(doc) ? doc : (Array.isArray(doc?.findings) ? doc.findings : []);
   const assigned = assignCandidates(findings, Array.isArray(candidates) ? candidates : [], safeGraph);
   const nodes = Array.isArray(safeGraph.nodes) ? safeGraph.nodes : [];
-  const labels = labelsFor(nodes);
-  const layout = layoutGraph(safeGraph);
   const byNode = nodeById(safeGraph);
 
   const items = findings.map((finding, index) => {
@@ -672,28 +641,6 @@ export function buildDesignReviewModel({
   const tierCounts = countBy(items, (item) => item.tier);
   const dimensionCounts = countBy(items, (item) => item.dimension);
   const verdictCounts = countBy(items, (item) => item.verdict);
-  const routeCounts = new Map();
-  for (const node of nodes) routeCounts.set(node.route || node.id, (routeCounts.get(node.route || node.id) || 0) + 1);
-
-  const edgeGroups = new Map();
-  const renderedEdges = [];
-  for (const edge of Array.isArray(safeGraph.edges) ? safeGraph.edges : []) {
-    const id = edgeKey(edge);
-    const from = layout.positions.get(String(edge.from));
-    const to = layout.positions.get(String(edge.to));
-    if (!id || !from || !to) continue;
-    const groupKey = `${edge.from}\0${edge.to}`;
-    const index = edgeGroups.get(groupKey) || 0;
-    edgeGroups.set(groupKey, index + 1);
-    const geometry = edgeGeometry(from, to, index);
-    renderedEdges.push({
-      id,
-      from: String(edge.from),
-      to: String(edge.to),
-      action: edge.action || id,
-      ...geometry,
-    });
-  }
 
   return {
     title: textOrNull(title) || textOrNull(doc?.title) || 'Design review',
@@ -745,27 +692,6 @@ export function buildDesignReviewModel({
         })),
       ],
     },
-    graph: {
-      width: layout.width,
-      height: Math.max(layout.height, 120),
-      empty: nodes.length === 0,
-      nodes: nodes.map((node) => {
-        const pos = layout.positions.get(String(node.id)) || { x: PAD, y: PAD };
-        const bits = [];
-        if (node.entry) bits.push('entry');
-        if (node.deadEnd) bits.push('dead end');
-        if (!bits.length) bits.push('screen');
-        return {
-          id: String(node.id),
-          label: labels.get(node.id) || String(node.route || node.id),
-          route: node.route || '',
-          x: pos.x,
-          y: pos.y,
-          meta: bits.join(' · '),
-        };
-      }),
-      edges: renderedEdges,
-    },
     findings: items,
   };
 }
@@ -797,7 +723,7 @@ function paneMarkup(className, label, asset, alt, emptyText, { isAfter = false }
       : `src="${escapeHtml(asset.href)}"`;
     return `<figure class="pane ${className}">${head}<div class="frame-shell${isAfter ? ' after-shell' : ''} is-mockup"><iframe class="mockup-frame" sandbox="allow-scripts" loading="lazy" title="${escapeHtml(alt)}" ${srcAttr}></iframe></div></figure>`;
   }
-  return `<figure class="pane ${className}">${head}<div class="frame-shell${isAfter ? ' after-shell' : ''}"><img class="shot ${className}" alt="${escapeHtml(alt)}" src="${escapeHtml(asset.href)}" loading="lazy"></div></figure>`;
+  return `<figure class="pane ${className}">${head}<div class="frame-shell${isAfter ? ' after-shell' : ''}"><button type="button" class="shot-zoom-btn" aria-label="${escapeHtml(`Inspect ${alt}`)}"><img class="shot ${className}" alt="${escapeHtml(alt)}" src="${escapeHtml(asset.href)}" loading="lazy"></button></div></figure>`;
 }
 
 function shotFigure(className, caption, href, alt) {
@@ -867,7 +793,7 @@ function radicalCompare(item) {
 function counterColumn(item) {
   if (!item.showCounter) return '';
   const shots = item.counter.map((shot) => (
-    `<figure class="pane counter-shot"><figcaption>${escapeHtml(path.basename(shot.file || 'counter-case'))}</figcaption><div class="counter-frame"><img class="shot counter-shot" alt="${escapeHtml(`Counter-case: ${item.title}`)}" src="${escapeHtml(shot.href)}" loading="lazy"></div></figure>`
+    `<figure class="pane counter-shot"><figcaption>${escapeHtml(path.basename(shot.file || 'counter-case'))}</figcaption><div class="counter-frame"><button type="button" class="shot-zoom-btn" aria-label="${escapeHtml(`Inspect counter-case: ${item.title}`)}"><img class="shot counter-shot" alt="${escapeHtml(`Counter-case: ${item.title}`)}" src="${escapeHtml(shot.href)}" loading="lazy"></button></div></figure>`
   )).join('');
   const position = item.advocatePosition ? `<span class="counter-pos">${escapeHtml(item.advocatePosition)}</span>` : '';
   const argument = item.advocateArgument ? `<p class="argument">${inlineMarkdown(item.advocateArgument)}</p>` : '';
@@ -992,7 +918,8 @@ function buildClientScript(clientData) {
   }
 
   function logRejection(item) {
-    if (!DATA.served || typeof fetch !== 'function') return;
+    var isHttp = window.location.protocol === 'http:' || window.location.protocol === 'https:';
+    if (!isHttp || typeof fetch !== 'function') return;
     fetch('/api/reject', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1000,9 +927,15 @@ function buildClientScript(clientData) {
         title: item.title,
         severity: item.tier || 'design',
         reason: item.comment || '',
+        kind: 'design',
       }),
     }).then(function (res) {
-      if (res && res.ok) showToast('Saved rejection to ' + DATA.rejectionsPath);
+      if (res && res.ok) {
+        showToast('Saved rejection to ' + DATA.rejectionsPath);
+        if (window.parent && window.parent !== window) {
+          try { window.parent.postMessage({ type: 'ptal:rejection-saved' }, window.location.origin); } catch (e) {}
+        }
+      }
     }).catch(function () {});
   }
 
@@ -1174,6 +1107,16 @@ function buildClientScript(clientData) {
   var lightbox = document.getElementById('lightbox');
   var lbImg = document.getElementById('lb-img');
   var lbLabel = document.getElementById('lb-label');
+  var lastModalFocus = null;
+
+  function closeModal(modal) {
+    if (!modal || modal.hidden) return;
+    modal.hidden = true;
+    if (lastModalFocus && typeof lastModalFocus.focus === 'function') {
+      try { lastModalFocus.focus(); } catch (e) {}
+      lastModalFocus = null;
+    }
+  }
 
   document.addEventListener('click', function (event) {
     var filter = event.target.closest && event.target.closest('[data-filter]');
@@ -1191,26 +1134,30 @@ function buildClientScript(clientData) {
     var closeBtn = event.target.closest && event.target.closest('[data-close]');
     if (closeBtn) {
       var target = document.getElementById(closeBtn.getAttribute('data-close'));
-      if (target) target.hidden = true;
+      closeModal(target);
       return;
     }
     if (event.target.classList && event.target.classList.contains('modal-bg')) {
-      event.target.hidden = true;
+      closeModal(event.target);
       return;
     }
-    var shot = event.target.closest && event.target.closest('img.shot');
+    var zoomBtn = event.target.closest && event.target.closest('.shot-zoom-btn');
+    var shot = zoomBtn ? zoomBtn.querySelector('img.shot') : (event.target.closest && event.target.closest('img.shot'));
     if (shot && lightbox && lbImg) {
+      lastModalFocus = zoomBtn || document.activeElement;
       lbImg.src = shot.src;
       lbImg.alt = shot.alt || '';
       if (lbLabel) lbLabel.textContent = shot.alt || '';
       lightbox.hidden = false;
+      var lbClose = lightbox.querySelector('[data-close="lightbox"]');
+      if (lbClose && typeof lbClose.focus === 'function') lbClose.focus();
     }
   });
 
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') {
-      if (copyModal) copyModal.hidden = true;
-      if (lightbox) lightbox.hidden = true;
+      closeModal(copyModal);
+      closeModal(lightbox);
     }
   });
 
@@ -1568,6 +1515,7 @@ img { display: block; max-width: 100%; }
 }
 .frame-shell.is-mockup { height: 640px; padding: 0; }
 .mockup-frame { width: 100%; height: 100%; border: 0; display: block; background: #fff; }
+.shot-zoom-btn { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; text-align: left; }
 .shot { width: 100%; height: auto; display: block; cursor: zoom-in; border: 1px solid var(--border); }
 .missing { margin: 0; color: var(--faint); font-size: 12.5px; max-width: 32ch; }
 
@@ -1688,6 +1636,7 @@ footer {
   margin-top: 56px; padding-top: 16px; border-top: 1px solid var(--border);
   color: var(--faint); font: 400 11.5px/1.4 var(--mono);
 }
+footer code { overflow-wrap: anywhere; word-break: break-word; }
 
 /* Toast & modals */
 .toast {
@@ -1911,6 +1860,7 @@ export function writeDesignReviewHtml({
   ledgerPath = null,
   candidatesPath = null,
   title = '',
+  project = '',
   rejectionsPath = '.ptal/rejections.md',
   served = false,
   inlineOutsideRun = false,
@@ -1918,13 +1868,9 @@ export function writeDesignReviewHtml({
   if (!runDir) throw new Error('design review html requires a run directory');
   const resolvedOutDir = outputDir || path.join(runDir, 'design-review-shots');
   const findingsFile = findingsPath || path.join(resolvedOutDir, DESIGN_FINDINGS_FILENAME);
-  const graphFile = path.join(resolvedOutDir, NAV_GRAPH_FILENAME);
   if (!fs.existsSync(findingsFile)) throw new Error(`design findings not found: ${findingsFile}`);
   const doc = readDesignJson(findingsFile, 'design findings');
-  const graph = fs.existsSync(graphFile)
-    ? readDesignJson(graphFile, 'navigation graph')
-    : { nodes: [], edges: [] };
-  graph.outputDir = resolvedOutDir;
+  const graph = { nodes: [], edges: [], outputDir: resolvedOutDir };
   let assessment = '';
   for (const assessmentFile of [
     path.join(resolvedOutDir, DESIGN_ASSESSMENT_FILENAME),
@@ -1952,6 +1898,7 @@ export function writeDesignReviewHtml({
     htmlDir,
     assetDirs: [path.dirname(findingsFile), resolvedOutDir],
     title,
+    project,
     rejectionsPath,
     served,
     inlineOutsideRun,
@@ -1991,18 +1938,31 @@ function resolveDesignCandidates(args, runDir) {
 async function writeDesignReviewPage(args, runDir, outDir) {
   const explicitOut = getArg(args, '--out', '');
   const noServe = hasFlag(args, '--no-serve');
-  const title = getArg(args, '--title', '') || `${path.basename(runDir) || 'PTAL'} — Design Review`;
-  const rejectionsPath = getArg(args, '--rejections', path.join(process.cwd(), '.ptal', 'rejections.md'));
+  const configArg = getArg(args, '--config', '');
+  const configPath = resolveOptionalConfigPath(configArg || undefined);
+  const config = configPath ? await loadConfig(configPath) : null;
+  const explicitTitle = getArg(args, '--title', '');
+  const slugTitle = explicitTitle || `${path.basename(runDir) || 'PTAL'} — Design Review`;
+  const rejectionsPath = getArg(
+    args,
+    '--rejections',
+    path.join(config?.baseDir || process.cwd(), '.ptal', 'rejections.md'),
+  );
+  const project = config?.slug || config?.name || path.basename(config?.baseDir || process.cwd());
   const findingsPath = getArg(args, '--file', '') || getArg(args, '--input', '') || path.join(outDir, DESIGN_FINDINGS_FILENAME);
 
   let outPath = '';
   let resolvedOutDir = outDir;
   if (explicitOut && /\.html?$/i.test(explicitOut)) {
-    outPath = uniqueReportPath({ title, out: explicitOut });
+    outPath = uniqueReportPath({ title: slugTitle, out: explicitOut });
   } else if (explicitOut) {
     resolvedOutDir = path.resolve(explicitOut);
+    outPath = uniqueReportPath({
+      title: slugTitle,
+      out: path.join(resolvedOutDir, DESIGN_REVIEW_HTML_FILENAME),
+    });
   } else {
-    outPath = uniqueReportPath({ title });
+    outPath = uniqueReportPath({ title: slugTitle });
   }
 
   const served = !noServe;
@@ -2013,10 +1973,11 @@ async function writeDesignReviewPage(args, runDir, outDir) {
     findingsPath,
     ledgerPath: await resolveDesignLedger(args),
     candidatesPath: resolveDesignCandidates(args, runDir),
-    title,
+    title: explicitTitle,
+    project,
     rejectionsPath,
     served,
-    inlineOutsideRun: !served,
+    inlineOutsideRun: true,
   });
   console.log('[ptal] design review html written');
   console.log(`  Page:          ${written.htmlPath}`);

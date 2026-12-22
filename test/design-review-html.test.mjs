@@ -209,7 +209,6 @@ test('the design review page joins verdicts, counter-cases, and the graph', () =
   assert.equal(move.mockupHref, '../shots/user-primary/settings-mockup.png');
   assert.equal(home.verdict, 'undecided');
   assert.deepEqual([...back.nodes].sort(), ['cart', 'home']);
-  assert.ok(model.graph.nodes.find((node) => node.id === 'home').x < model.graph.nodes.find((node) => node.id === 'cart').x);
 
   const html = renderDesignReviewHtml(model);
   assert.match(html, /id="assessment"/);
@@ -362,7 +361,6 @@ test('ptal report --design writes an offline page and leaves findings unchanged'
     const findingsPath = path.join(outDir, DESIGN_FINDINGS_FILENAME);
     const findingsBytes = `${JSON.stringify(doc, null, 2)}\n`;
     fs.writeFileSync(findingsPath, findingsBytes);
-    fs.writeFileSync(path.join(outDir, 'nav-graph.json'), `${JSON.stringify(graph, null, 2)}\n`);
     fs.writeFileSync(path.join(outDir, 'design-assessment.md'), '# Design assessment\n\nPay is too small.\n');
     fs.writeFileSync(path.join(runDir, 'findings.jsonl'), `${JSON.stringify(candidateForPay())}\n`);
     const ledgerPath = path.join(runDir, 'decisions.jsonl');
@@ -378,7 +376,26 @@ test('ptal report --design writes an offline page and leaves findings unchanged'
     assert.match(html, /Pay is too small/);
     assert.match(html, /data-verdict="reject"/);
     assert.match(html, /class="counter"/);
+    assert.match(html, /<meta name="ptal-project" content="ptal" \/>/);
     assert.doesNotMatch(html, /<(?:img|script|link|source)\b[^>]+(?:src|href)="https?:/i);
+
+    // Writing outside runDir inlines PNGs even when served=true so saved HTML opens offline.
+    const outsideOut = path.join(os.tmpdir(), `ptal-design-served-inline-${Date.now()}.html`);
+    try {
+      const servedWritten = writeDesignReviewHtml({
+        runDir,
+        outputDir: outDir,
+        outPath: outsideOut,
+        project: 'demo-shop',
+        served: true,
+        inlineOutsideRun: true,
+      });
+      assert.match(servedWritten.html, /<meta name="ptal-project" content="demo-shop" \/>/);
+      assert.match(servedWritten.html, /data:image\/png;base64,/);
+      assert.doesNotMatch(servedWritten.html, /src="\/files\//);
+    } finally {
+      fs.rmSync(outsideOut, { force: true });
+    }
 
     const missing = spawnSync(process.execPath, [
       cli, 'report', '--design', '--run-dir', path.join(runDir, 'empty'),
@@ -409,7 +426,6 @@ function materializeReview(runDir) {
   graph.outputDir = outDir;
   const doc = docFixture([tactical(), radical(), undecided()], graph);
   fs.writeFileSync(path.join(outDir, DESIGN_FINDINGS_FILENAME), `${JSON.stringify(doc, null, 2)}\n`);
-  fs.writeFileSync(path.join(outDir, 'nav-graph.json'), `${JSON.stringify(graph, null, 2)}\n`);
   fs.writeFileSync(path.join(outDir, 'design-assessment.md'), '# Design assessment\n\nPay is too small.\n');
   const candidatesPath = path.join(runDir, 'findings.jsonl');
   const ledgerPath = path.join(runDir, 'decisions.jsonl');
@@ -494,3 +510,86 @@ async function assertVisible(page, selector) {
 async function assertHidden(page, selector) {
   assert.equal(await page.locator(selector).isHidden(), true, `${selector} should be hidden`);
 }
+
+test('design review blocks symlink traversal, drops missing shots on real runDir, preserves doc.title, and keeps --out <dir> unique (F-0002, F-0009, F-0010, F-0012, F-0016, F-0017, F-0018)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ptal-design-sec-'));
+  try {
+    const runDir = path.join(dir, 'run');
+    const outDir = path.join(runDir, 'design-review-shots');
+    const shotsDir = path.join(runDir, 'shots');
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.mkdirSync(shotsDir, { recursive: true });
+
+    const secretFile = path.join(dir, 'secret.html');
+    fs.writeFileSync(secretFile, '<html><body>TOP-SECRET-FILE</body></html>');
+    fs.symlinkSync(secretFile, path.join(shotsDir, 'leak.html'));
+
+    const secretImg = path.join(dir, 'secret.png');
+    writePng(secretImg);
+    fs.symlinkSync(secretImg, path.join(shotsDir, 'leak.png'));
+    writePng(path.join(shotsDir, 'real.png'));
+
+    // reviewImageHref rejects symlinks escaping runDir
+    assert.equal(reviewImageHref('shots/leak.png', { runDir, htmlDir: outDir }), null);
+    assert.equal(reviewImageHref('shots/real.png', { runDir, htmlDir: outDir }), '../shots/real.png');
+
+    const doc = {
+      title: 'Custom Doc Title',
+      findings: [
+        {
+          id: 'DF-0001',
+          tier: 'radical',
+          title: 'Symlink & missing asset test',
+          proposal: 'Keep assets contained.',
+          before: 'shots/real.png',
+          after: 'shots/does-not-exist.png',
+          mockup: 'shots/leak.html',
+          regressions: ['shots/leak.png'],
+        },
+      ],
+    };
+    const findingsPath = path.join(outDir, DESIGN_FINDINGS_FILENAME);
+    fs.writeFileSync(findingsPath, JSON.stringify(doc, null, 2));
+
+    // Inline outside runDir must NEVER read/inline symlinked external file
+    const outsideHtml = path.join(dir, 'outside-review.html');
+    const written = writeDesignReviewHtml({
+      runDir,
+      outputDir: outDir,
+      outPath: outsideHtml,
+      inlineOutsideRun: true,
+      served: false,
+    });
+    assert.doesNotMatch(written.html, /TOP-SECRET-FILE/);
+    assert.doesNotMatch(written.html, /leak\.png/);
+    assert.doesNotMatch(written.html, /does-not-exist\.png/);
+    assert.equal(written.model.findings[0].mockupAsset, null);
+    assert.equal(written.model.findings[0].afterAsset, null);
+    assert.ok(written.model.findings[0].beforeHref?.startsWith('data:image/png;base64,'));
+
+    // Runtime HTTP protocol check, kind: 'design', footer wrapping, and button-wrapped screenshots
+    assert.match(written.html, /window\.location\.protocol === 'http:' \|\| window\.location\.protocol === 'https:'/);
+    assert.match(written.html, /kind:\s*'design'/);
+    assert.match(written.html, /footer code\s*\{[^}]*overflow-wrap:\s*anywhere/);
+    assert.match(written.html, /<button type="button" class="shot-zoom-btn"/);
+
+    // CLI without --title preserves doc.title, and --out <dir> keeps design-review.html first then unique on repeat
+    const r1 = spawnSync(process.execPath, [
+      cli, 'report', '--design', '--run-dir', runDir, '--out', outDir, '--no-serve',
+    ], { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(r1.status, 0, r1.stderr);
+    const p1 = /Page:\s+(.+)/.exec(r1.stdout)?.[1]?.trim();
+    assert.equal(p1, path.join(outDir, DESIGN_REVIEW_HTML_FILENAME));
+    assert.match(fs.readFileSync(p1, 'utf8'), /<title>Custom Doc Title<\/title>/);
+
+    const r2 = spawnSync(process.execPath, [
+      cli, 'report', '--design', '--run-dir', runDir, '--out', outDir, '--no-serve',
+    ], { cwd: repoRoot, encoding: 'utf8' });
+    assert.equal(r2.status, 0, r2.stderr);
+    const p2 = /Page:\s+(.+)/.exec(r2.stdout)?.[1]?.trim();
+    assert.notEqual(p2, p1);
+    assert.match(path.basename(p2), /^design-review-[0-9a-f]{4}\.html$/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

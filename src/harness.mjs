@@ -13,21 +13,147 @@
 
 import { execFileSync, execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { stopChaosDaemon } from './chaos.mjs';
 import {
   DIRECT_MODE_PRODUCTION_WARNING,
+  VALID_TARGET_KINDS,
   directModeAdvisory,
   inlineDirectConfig,
   loadConfig,
+  resolveConfigPath,
   resolveSeedFn,
   resolveSlots,
   resolveStateFile,
 } from './config.mjs';
 import { scaffoldRejections } from './rejections.mjs';
 import { getArg, hasFlag, normalizeSeed } from './utils.mjs';
+
+const INIT_HELP = `ptal init — scaffold ptal.config.mjs and .ptal/ baseline files
+
+Usage:
+  ptal init [--kind web|api|cli] [--dir <path>] [--force]
+
+Options:
+  --kind <kind>   Target kind: web (default), api, or cli
+  --dir <path>    Project directory (default: current directory)
+  --force         Overwrite existing scaffolded files
+`;
+
+const START_HELP = `ptal start — start optional backend/frontend and multi-origin fault proxy
+
+Usage:
+  ptal start [--config <path>] [--url <url>] [--kind web|api|cli] [--fault-preset <p>] [--fault-seed <n>] [--skip-seed]
+
+Options:
+  --config <path>        Path to ptal.config.mjs
+  --url <url>            Start in direct mode against an already-running URL
+  --kind <kind>          Override target kind (web, api, cli)
+  --fault-preset <name>  Initial HTTP fault preset (default: off)
+  --fault-seed <n>       Deterministic RNG seed for probabilistic faults
+  --skip-seed            Skip configured seed hook
+`;
+
+const STOP_HELP = `ptal stop — stop managed PTAL processes and preserve run artifacts
+
+Usage:
+  ptal stop [--config <path>] [--url <url>]
+`;
+
+const STATUS_HELP = `ptal status — check health of managed backend, frontend, and proxy cluster
+
+Usage:
+  ptal status [--config <path>] [--url <url>]
+`;
+
+const LOGS_HELP = `ptal logs — inspect backend logs, faults.jsonl, and chaos.jsonl
+
+Usage:
+  ptal logs [--config <path>] [--url <url>] [--tail <n>] [--errors]
+
+Options:
+  --tail <n>   Number of log lines to show (positive integer, default: 80)
+  --errors     Filter server log to warning/error and 4xx/5xx lines
+`;
+
+const FAULTS_HELP = `ptal faults — live-switch HTTP fault profiles on fault-injected proxy slots
+
+Usage:
+  ptal faults [status] [--verbose|--json]
+  ptal faults <preset> [--rate <0..1>] [--status <code>] [--delay <ms>] [--path <prefix>] [--methods <list>] [--seed <n>] [--drop|--hang|--html]
+  ptal faults fail-next [method] [path] [outcome] [--count <n>] [--delay <ms>]
+  ptal faults clear-rules
+  ptal faults seed <n>
+
+Options:
+  --config <path>  Path to ptal.config.mjs
+  --url <url>      Match direct-mode state for this target URL
+  --verbose        Print full raw JSON response
+  --json           Alias for --verbose
+`;
+
+function wantsHelp(args) {
+  return hasFlag(args, '--help') || hasFlag(args, '-h');
+}
+
+function parseLocalPort(urlStr) {
+  if (!urlStr) return null;
+  try {
+    const u = new URL(urlStr);
+    const host = u.hostname.toLowerCase();
+    if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1' && host !== '0.0.0.0') {
+      return null;
+    }
+    const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
+    if (!Number.isInteger(port) || port <= 0) return null;
+    return { host: host === '0.0.0.0' ? '127.0.0.1' : host, port };
+  } catch {
+    return null;
+  }
+}
+
+async function isPortAccepting(host, port) {
+  return new Promise((resolve) => {
+    const sock = net.createConnection({ host, port });
+    let settled = false;
+    const done = (val) => {
+      if (settled) return;
+      settled = true;
+      sock.removeAllListeners();
+      sock.destroy();
+      resolve(val);
+    };
+    sock.setTimeout(300, () => done(false));
+    sock.once('connect', () => done(true));
+    sock.once('error', () => done(false));
+  });
+}
+
+async function assertPortAvailable(port, label, host = '127.0.0.1') {
+  if (!Number.isInteger(port) || port <= 0) return;
+  const hostsToCheck = host === 'localhost' ? ['127.0.0.1', '::1'] : [host];
+  for (const h of hostsToCheck) {
+    if (await isPortAccepting(h, port)) {
+      throw new Error(`Port ${port} is already in use (${label} at ${h}:${port})`);
+    }
+  }
+  await new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', (err) => {
+      if (err?.code === 'EADDRINUSE') {
+        reject(new Error(`Port ${port} is already in use (${label} at 127.0.0.1:${port})`));
+      } else {
+        resolve();
+      }
+    });
+    srv.listen({ port, host: '127.0.0.1', exclusive: true }, () => {
+      srv.close(() => resolve());
+    });
+  });
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROXY_PATH = path.join(__dirname, 'proxy.mjs');
@@ -303,7 +429,7 @@ async function rollbackStartup(stateFile, groups, cause) {
   }
 }
 
-async function waitForHttp(url, timeoutMs = 20_000, label = url, watchPid = null) {
+async function waitForHttp(url, timeoutMs = 20_000, label = url, watchPid = null, validate = null) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (watchPid && !isPidAlive(watchPid)) {
@@ -311,13 +437,32 @@ async function waitForHttp(url, timeoutMs = 20_000, label = url, watchPid = null
     }
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
-      if (res.status >= 200 && res.status < 500) return res;
-    } catch {
+      const ok = validate ? await validate(res) : res.status >= 200 && res.status < 500;
+      if (ok) {
+        if (watchPid && !isPidAlive(watchPid)) {
+          throw new Error(`${label} process exited before becoming ready`);
+        }
+        return res;
+      }
+    } catch (err) {
+      if (err?.message?.includes('exited before becoming ready')) throw err;
       // retry
     }
     await new Promise((r) => setTimeout(r, 200));
   }
   throw new Error(`${label} not reachable at ${url}`);
+}
+
+function ptalStatusValidator(expectedPid, expectedRunDir) {
+  return async (res) => {
+    if (res.status !== 200) return false;
+    try {
+      const data = await res.json();
+      return data?.ok === true && data?.pid === expectedPid && data?.runDir === expectedRunDir;
+    } catch {
+      return false;
+    }
+  };
 }
 
 function spawnDetached(cmd, { cwd, env, logFile }) {
@@ -353,9 +498,17 @@ function beginRun(config) {
 // ── CLI Commands ──
 
 export async function cmdInit(args = []) {
+  if (wantsHelp(args)) {
+    console.log(INIT_HELP);
+    return;
+  }
   const targetDir = path.resolve(getArg(args, '--dir', process.cwd()));
   const force = hasFlag(args, '--force');
-  const kind = (getArg(args, '--kind', 'web') || 'web').trim().toLowerCase();
+  const rawKind = getArg(args, '--kind', 'web');
+  const kind = String(rawKind ?? 'web').trim().toLowerCase();
+  if (!VALID_TARGET_KINDS.has(kind)) {
+    throw new Error(`Invalid --kind "${rawKind}". Expected one of: ${[...VALID_TARGET_KINDS].join(', ')}`);
+  }
   const appName = path.basename(targetDir);
 
   const created = [];
@@ -456,15 +609,21 @@ export async function cmdInit(args = []) {
 }
 
 export async function cmdStart(args = []) {
+  if (wantsHelp(args)) {
+    console.log(START_HELP);
+    return;
+  }
   const urlArg = getArg(args, '--url', '');
   const kindArg = getArg(args, '--kind', '');
   const faultPreset = getArg(args, '--fault-preset', 'off');
   const faultSeed = normalizeSeed(getArg(args, '--fault-seed', ''));
   const skipSeed = hasFlag(args, '--skip-seed');
 
+  const configArg = getArg(args, '--config', '');
+  const resolvedConfigPath = urlArg ? '' : resolveConfigPath(configArg || undefined);
   const config = urlArg
     ? inlineDirectConfig(urlArg, { kind: kindArg || 'web' }).config
-    : await loadConfig(getArg(args, '--config', '') || undefined);
+    : await loadConfig(configArg || undefined);
   const kind = kindArg || config.target.kind || 'web';
   const stateFile = path.join(config.workDir, 'state.json');
 
@@ -491,6 +650,7 @@ export async function cmdStart(args = []) {
       for (const line of directModeAdvisory(config.target.url)) console.log(`[ptal] ${line}`);
       const slots = await resolveSlots(config);
       const controlPort = Number(config.proxy.controlPort) || 8100;
+      await assertPortAvailable(controlPort, 'control server');
       const proxyLog = path.join(runDir, 'proxy.log');
       const proxyConfigPath = path.join(runDir, 'proxy-config.json');
       fs.writeFileSync(
@@ -498,6 +658,9 @@ export async function cmdStart(args = []) {
         JSON.stringify(
           {
             mode: 'direct-faults',
+            ...(resolvedConfigPath ? { configPath: resolvedConfigPath } : {}),
+            runDir,
+            allowAnySyncSlot: Boolean(urlArg),
             controlPort,
             targetUrl: config.target.url,
             faultPreset,
@@ -526,7 +689,13 @@ export async function cmdStart(args = []) {
       fs.closeSync(fd);
       proxyPid = child.pid;
       const controlUrl = `http://127.0.0.1:${controlPort}`;
-      await waitForHttp(`${controlUrl}/_ptal/status`, 10_000, 'control server', proxyPid);
+      await waitForHttp(
+        `${controlUrl}/_ptal/status`,
+        10_000,
+        'control server',
+        proxyPid,
+        ptalStatusValidator(proxyPid, runDir),
+      );
       proxyGroupPids = captureGroupPids(proxyPid);
 
       const state = {
@@ -570,6 +739,10 @@ export async function cmdStart(args = []) {
     const backendUrl = config.target.backend?.url || '';
     const serverLogPath = path.join(runDir, config.target.backend?.logFile || 'server.log');
     if (config.target.backend?.cmd) {
+      const localBackend = parseLocalPort(backendUrl);
+      if (localBackend) {
+        await assertPortAvailable(localBackend.port, 'backend', localBackend.host);
+      }
       console.log(`[ptal] starting backend: ${config.target.backend.cmd}`);
       backendPid = spawnDetached(config.target.backend.cmd, {
         cwd: config.target.backend.cwd || config.baseDir,
@@ -583,6 +756,10 @@ export async function cmdStart(args = []) {
 
     // Launch optional managed frontend dev server
     if (kind === 'web' && config.target.frontend?.mode === 'proxy' && config.target.frontend?.cmd) {
+      const localFrontend = parseLocalPort(config.target.frontend.url);
+      if (localFrontend) {
+        await assertPortAvailable(localFrontend.port, 'frontend dev server', localFrontend.host);
+      }
       console.log(`[ptal] starting frontend: ${config.target.frontend.cmd}`);
       const frontendLog = path.join(runDir, 'frontend.log');
       frontendPid = spawnDetached(config.target.frontend.cmd, {
@@ -611,11 +788,22 @@ export async function cmdStart(args = []) {
 
     // Start multi-origin fault-injection proxy cluster (or control-only for CLI)
     const controlPort = Number(config.proxy.controlPort) || 8100;
+    await assertPortAvailable(controlPort, 'control server');
+    if (kind !== 'cli') {
+      for (const s of slots) {
+        const slotPort = Number(s?.port);
+        if (Number.isInteger(slotPort) && slotPort > 0) {
+          await assertPortAvailable(slotPort, `slot "${s.id}"`);
+        }
+      }
+    }
     const controlUrl = `http://127.0.0.1:${controlPort}`;
     const proxyLog = path.join(runDir, 'proxy.log');
     const proxyConfigPath = path.join(runDir, 'proxy-config.json');
     const proxyPayload = {
       ...(kind === 'cli' ? { mode: 'direct-faults' } : {}),
+      ...(resolvedConfigPath ? { configPath: resolvedConfigPath } : {}),
+      runDir,
       controlPort,
       backendUrl,
       frontend: kind === 'web' ? config.target.frontend : null,
@@ -644,7 +832,13 @@ export async function cmdStart(args = []) {
     fs.closeSync(fd);
     proxyPid = proxyChild.pid;
 
-    await waitForHttp(`${controlUrl}/_ptal/status`, 15_000, 'proxy cluster', proxyPid);
+    await waitForHttp(
+      `${controlUrl}/_ptal/status`,
+      15_000,
+      'proxy cluster',
+      proxyPid,
+      ptalStatusValidator(proxyPid, runDir),
+    );
     proxyGroupPids = captureGroupPids(proxyPid);
 
     const state = {
@@ -728,6 +922,10 @@ export async function cmdStart(args = []) {
 }
 
 export async function cmdStatus(args = []) {
+  if (wantsHelp(args)) {
+    console.log(STATUS_HELP);
+    return;
+  }
   const { stateFile } = await resolveStateFile(args);
   if (!fs.existsSync(stateFile)) {
     console.log('[ptal] not running (no state file)');
@@ -770,6 +968,10 @@ export async function cmdStatus(args = []) {
 }
 
 export async function cmdFaults(args = []) {
+  if (wantsHelp(args)) {
+    console.log(FAULTS_HELP);
+    return;
+  }
   let controlUrl = process.env.PTAL_CONTROL_URL || '';
   try {
     const { config, stateFile } = await resolveStateFile(args);
@@ -783,13 +985,17 @@ export async function cmdFaults(args = []) {
   }
 
   const verbose = hasFlag(args, '--verbose') || hasFlag(args, '--json');
-  const printFaultReply = (text) => {
+  const printFaultReply = (text, ok = true) => {
     if (verbose) {
       console.log(text);
       return;
     }
     try {
       const parsed = JSON.parse(text);
+      if (parsed?.ok === false || parsed?.error) {
+        console.error(`[ptal] faults error: ${parsed.error || 'request failed'}`);
+        return;
+      }
       const status = parsed?.faults ?? parsed;
       const preset = parsed?.config?.preset ?? status?.config?.preset ?? parsed?.preset ?? 'unknown';
       const seed = parsed?.seed ?? status?.seed ?? null;
@@ -800,7 +1006,8 @@ export async function cmdFaults(args = []) {
         `[ptal] faults: preset=${preset}${seed != null ? ` seed=${seed}` : ''} injected=${injected} passed=${passed} pending=${pending}`,
       );
     } catch {
-      console.log(text);
+      if (!ok) console.error(`[ptal] faults error: ${text}`);
+      else console.log(text);
     }
   };
 
@@ -817,7 +1024,7 @@ export async function cmdFaults(args = []) {
   const sub = filtered[0] || 'status';
   if (sub === 'status') {
     const r = await fetch(`${controlUrl}/_ptal/faults`);
-    printFaultReply(await r.text());
+    printFaultReply(await r.text(), r.ok);
     if (!r.ok) process.exit(1);
     return;
   }
@@ -833,19 +1040,29 @@ export async function cmdFaults(args = []) {
       positionals.push(filtered[i]);
     }
     const [method = '*', matchPath = '*', outcome = '503'] = positionals;
+    const rawCount = getArg(filtered, '--count', '1');
+    const count = Number(rawCount);
+    if (String(rawCount).trim() === '' || !Number.isInteger(count) || count < 1) {
+      throw new Error(`Invalid --count "${rawCount}". Expected a positive integer.`);
+    }
     body = {
       action: 'fail-next',
       method,
       path: matchPath,
       outcome,
-      count: Number(getArg(filtered, '--count', '1')),
+      count,
     };
     const delayMs = getArg(filtered, '--delay', '');
     if (delayMs) body.delayMs = Number(delayMs);
   } else if (sub === 'clear-rules') {
     body = { action: 'clear-rules' };
   } else if (sub === 'seed') {
-    body = { seed: Number(filtered[1]) };
+    const rawSeed = filtered[1];
+    const parsedSeed = Number(rawSeed);
+    if (rawSeed == null || String(rawSeed).trim() === '' || !Number.isInteger(parsedSeed)) {
+      throw new Error(`Invalid seed "${rawSeed ?? ''}". Expected a finite integer.`);
+    }
+    body = { seed: parsedSeed };
   } else {
     body = { preset: sub };
     const rate = getArg(filtered, '--rate', '');
@@ -859,7 +1076,13 @@ export async function cmdFaults(args = []) {
     if (delayMs) body.delayMs = Number(delayMs);
     if (pathPrefix) body.pathPrefix = pathPrefix;
     if (methods) body.methods = methods.split(',').map((m) => m.trim().toUpperCase());
-    if (seed) body.seed = Number(seed);
+    if (seed !== '') {
+      const parsedSeed = Number(seed);
+      if (!Number.isInteger(parsedSeed)) {
+        throw new Error(`Invalid --seed "${seed}". Expected a finite integer.`);
+      }
+      body.seed = parsedSeed;
+    }
     if (hasFlag(filtered, '--drop')) body.drop = true;
     if (hasFlag(filtered, '--hang')) body.hang = true;
     if (hasFlag(filtered, '--html')) body.html = true;
@@ -870,11 +1093,20 @@ export async function cmdFaults(args = []) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
-  printFaultReply(await r.text());
+  printFaultReply(await r.text(), r.ok);
   if (!r.ok) process.exit(1);
 }
 
 export async function cmdLogs(args = []) {
+  if (wantsHelp(args)) {
+    console.log(LOGS_HELP);
+    return;
+  }
+  const rawTail = getArg(args, '--tail', '80');
+  const tail = Number(rawTail);
+  if (String(rawTail).trim() === '' || !Number.isInteger(tail) || tail < 1) {
+    throw new Error(`Invalid --tail "${rawTail}". Expected a positive integer.`);
+  }
   const { config, stateFile } = await resolveStateFile(args);
   let state = null;
   if (fs.existsSync(stateFile)) {
@@ -891,7 +1123,6 @@ export async function cmdLogs(args = []) {
       : '';
   if (!runDir) throw new Error('No run directory found');
 
-  const tail = Number(getArg(args, '--tail', '80'));
   const errorsOnly = hasFlag(args, '--errors');
   const serverLog = path.join(runDir, config.target.backend?.logFile || 'server.log');
   if (fs.existsSync(serverLog)) {
@@ -915,6 +1146,10 @@ export async function cmdLogs(args = []) {
 }
 
 export async function cmdStop(args = []) {
+  if (wantsHelp(args)) {
+    console.log(STOP_HELP);
+    return;
+  }
   const { config, stateFile } = await resolveStateFile(args);
   let runDir = '';
   if (fs.existsSync(stateFile)) {
