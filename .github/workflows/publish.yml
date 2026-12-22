@@ -1,0 +1,102 @@
+name: Publish to npm
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Run verification and npm publish --dry-run without publishing'
+        type: boolean
+        default: true
+      dist_tag:
+        description: 'npm dist-tag (auto uses next for prereleases, latest otherwise)'
+        type: choice
+        default: auto
+        options:
+          - auto
+          - latest
+          - next
+          - beta
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Upgrade npm for OIDC Trusted Publishing
+        run: npm install -g "npm@>=11.5.1" && npm --version
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Verify version, plugin manifest, and dist-tag
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_DIST_TAG: ${{ inputs.dist_tag || 'auto' }}
+        run: |
+          node - <<'EOF'
+          import fs from 'node:fs';
+
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+          const plugin = JSON.parse(fs.readFileSync('.claude-plugin/plugin.json', 'utf8'));
+
+          if (!pkg.version) throw new Error('package.json is missing version');
+          if (plugin.version !== pkg.version) {
+            throw new Error(`version mismatch: package.json=${pkg.version} vs .claude-plugin/plugin.json=${plugin.version}`);
+          }
+
+          if (process.env.EVENT_NAME === 'push') {
+            const expectedTag = `v${pkg.version}`;
+            if (process.env.REF_NAME !== expectedTag) {
+              throw new Error(`git tag ${process.env.REF_NAME} does not match package.json version (${expectedTag})`);
+            }
+          }
+
+          const inputTag = process.env.INPUT_DIST_TAG || 'auto';
+          const distTag = inputTag === 'auto'
+            ? (pkg.version.includes('-') ? 'next' : 'latest')
+            : inputTag;
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${pkg.version}\ndist_tag=${distTag}\n`);
+          console.log(`verified ${pkg.name}@${pkg.version} (dist-tag: ${distTag})`);
+          EOF
+
+      - name: Run checks and tests
+        run: |
+          npm run check
+          npm test
+          node examples/buggy-shop/run-ci.mjs
+
+      - name: Preview package tarball
+        run: npm pack --dry-run
+
+      - name: Publish to npm (dry-run)
+        if: github.event_name == 'workflow_dispatch' && inputs.dry_run
+        run: npm publish --dry-run --tag "${{ steps.meta.outputs.dist_tag }}" --access public
+
+      - name: Publish to npm via Trusted Publishing (OIDC)
+        if: github.event_name == 'push' || !inputs.dry_run
+        run: npm publish --provenance --tag "${{ steps.meta.outputs.dist_tag }}" --access public

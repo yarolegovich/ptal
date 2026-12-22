@@ -36,12 +36,21 @@
   "scripts": {
     "check": "node -e \"import('node:fs').then(async fs=>{const{execFileSync}=await import('node:child_process');const p=await import('node:path');for(const d of['bin','src','test']){for(const f of fs.readdirSync(d).filter(n=>n.endsWith('.mjs')).sort()){execFileSync(process.execPath,['--check',p.join(d,f)],{stdio:'inherit'});}}console.log('syntax check ok');})\"",
     "test": "node --test test/*.test.mjs",
-    "test:unit": "node --test test/chaos.test.mjs test/design-and-map-html.test.mjs test/design-review-html.test.mjs test/docs.test.mjs test/findings-report.test.mjs test/findings.test.mjs test/harness-stop.test.mjs test/product-map.test.mjs test/proxy.test.mjs test/skills.test.mjs test/sync.test.mjs test/ui-hub.test.mjs"
+    "test:unit": "node --test test/chaos.test.mjs test/design-and-map-html.test.mjs test/design-review-html.test.mjs test/docs.test.mjs test/findings-report.test.mjs test/findings.test.mjs test/harness-stop.test.mjs test/product-map.test.mjs test/proxy.test.mjs test/skills.test.mjs test/sync.test.mjs test/ui-hub.test.mjs",
+    "version": "node -e \"import('node:fs').then(fs=>{const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;const f='.claude-plugin/plugin.json';const m=JSON.parse(fs.readFileSync(f,'utf8'));m.version=v;fs.writeFileSync(f,JSON.stringify(m,null,2)+'\\n');})\" && git add .claude-plugin/plugin.json",
+    "prepublishOnly": "npm run check && npm test"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "optionalDependencies": {
     "playwright": "^1.52.0"
   },
   "homepage": "https://yarolegovich.github.io/ptal/",
+  "bugs": {
+    "url": "https://github.com/yarolegovich/ptal/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/yarolegovich/ptal.git"
