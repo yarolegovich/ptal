@@ -393,10 +393,10 @@
   </div>
 
   <script>
-    const DURATION = 13.6;
+    const DURATION = 15.4;
     const ACT_STARTS = [0, 3.4, 7.0, 10.2];
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let curT = reduced ? 13.1 : 0;
+    let curT = reduced ? 13.6 : 0;
     let playing = !reduced;
     let lastTs = null;
     let lastAct = -1;
@@ -462,10 +462,12 @@
       el('judge-bar').style.opacity = String(jP);
       el('judge-bar').style.transform = `translateY(${(1 - jP) * 12}px)`;
 
-      // ACT IV (10.2 -> 13.6): Brisk 0.34s paper wipe reveal
-      const wipe = easeOut(prog(curT, 10.08, 10.42));
-      el('s4').style.clipPath = `inset(0 ${(1 - wipe) * 100}% 0 0)`;
-      el('hud').style.opacity = String(1 - wipe);
+      // ACT IV (10.2 -> 15.4): Brisk paper wipe in, hold on resolved report, smooth curtain exit for seamless loop
+      const wipeIn = easeOut(prog(curT, 10.08, 10.42));
+      const wipeOut = easeOut(prog(curT, 14.55, 15.05));
+      el('s4').style.clipPath = `inset(0 ${(1 - wipeIn) * 100}% 0 ${wipeOut * 100}%)`;
+      const hudBack = easeOut(prog(curT, 14.85, 15.2));
+      el('hud').style.opacity = String(Math.max(1 - wipeIn, hudBack));
 
       const fix1 = curT >= 11.0;
       const fix2 = curT >= 11.7;
@@ -486,10 +488,11 @@
       el('r-toast').style.opacity = String(toastP);
       el('r-toast').style.transform = `translateY(${(1 - toastP) * 6}px)`;
 
-      // Pointer smoothly hitting Fix 1 -> Fix 2 -> Reject 3
+      // Pointer smoothly hitting Fix 1 -> Fix 2 -> Reject 3, then fading cleanly
       const ptr = el('ptr');
-      if (curT >= 10.55 && curT < 13.3) {
-        ptr.style.opacity = '1';
+      if (curT >= 10.55 && curT < 14.5) {
+        const ptrOut = 1 - easeOut(prog(curT, 13.2, 13.55));
+        ptr.style.opacity = String(ptrOut);
         let x = 76, y = 41;
         if (curT < 11.0) {
           const p = easeOut(prog(curT, 10.55, 10.95));
@@ -522,6 +525,8 @@
         el('hud-left').textContent = 'EVIDENCE-BACKED PUSHBACK · APPEND-ONLY LEDGER';
       } else {
         act = 3;
+        el('act-label').textContent = 'ACT IV // REPORT & RESOLVE';
+        el('hud-left').textContent = 'DECISIONS SYNCED · .PTAL/DECISIONS.JSONL';
       }
 
       if (act !== lastAct) {
