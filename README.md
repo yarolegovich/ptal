@@ -26,11 +26,11 @@ Run `npx ptal ui` in your project directory to browse saved reports, the Product
 
 | Command | Scope | Output |
 | :--- | :--- | :--- |
-| **`/ptal`** *(default)* | Zero-config multi-angle review (invariants, state, security, performance) | Interactive HTML report, `.ptal/rounds.md`, chat table |
-| **`/ptal-e2e`** | Live multi-actor QA with Playwright, `fetch`/`curl`, or sandboxed CLIs + live faults/chaos | Verified findings, traces/shots, HTML report |
-| **`/ptal-design`** | Tactical UX/DX polish with live before/after captures or CLI/JSON diffs | Side-by-side & compare-slider HTML preview |
-| **`/ptal-redesign`** | Radical flow and IA proposals as standalone HTML/CSS or spec mockups | Debated mockup preview (`ptal report --design`) |
-| **`/ptal-mind-map`** | On-demand editorial Product Book & interactive mind map | `.ptal/product-map.{json,md,html}` + `product-summary.md` |
+| **/ptal** *(default)* | Zero-config multi-angle review (invariants, state, security, performance) | Interactive HTML report, `.ptal/rounds.md`, chat table |
+| **/ptal-e2e** | Live multi-actor QA with Playwright, `fetch`/`curl`, or sandboxed CLIs + live faults/chaos | Verified findings, traces/shots, HTML report |
+| **/ptal-design** | Tactical UX/DX polish with live before/after captures or CLI/JSON diffs | Side-by-side & compare-slider HTML preview |
+| **/ptal-redesign** | Radical flow and IA proposals as standalone HTML/CSS or spec mockups | Debated mockup preview (`ptal report --design`) |
+| **/ptal-mind-map** | On-demand editorial Product Book & interactive mind map | `.ptal/product-map.{json,md,html}` + `product-summary.md` |
 
 Every workflow shares the same fresh-context **solution advocate** and **judge** subagents, offline HTML reports (`<tmpdir>/ptal-reports/`), and reconciled ledger (`.ptal/decisions.jsonl` + `.ptal/rejections.md`).
 
