@@ -4,129 +4,276 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>PTAL — Please Take Agentic Look</title>
-  <meta name="description" content="Agentic QA and principal design review for real web apps: multi-user CUJs, fault injection, before/after design captures, solution advocate, and an append-only decisions ledger." />
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <meta name="description" content="Skill-driven review, multi-user QA, design critique, and Product Book toolkit for web apps, HTTP APIs, and CLIs." />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
-      <nav class="nav" aria-label="Primary">
-        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
-        <a data-nav="qa.html" href="qa.html">QA flow</a>
-        <a data-nav="design.html" href="design.html">Design</a>
-        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
-        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
-        <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
-      </nav>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">PTAL<em>.</em></span>
+        <span class="brand-sub">Please Take Agentic Look</span>
+      </a>
+      <div class="header-right">
+        <nav class="nav" aria-label="Primary">
+          <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+          <a data-nav="qa.html" href="qa.html">QA flow</a>
+          <a data-nav="design.html" href="design.html">Design</a>
+          <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+          <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+          <a data-nav="examples.html" href="examples.html">Examples</a>
+          <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
+        </nav>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Dark</button>
+      </div>
     </div>
   </header>
 
   <main>
     <section class="hero">
       <div class="hero-inner">
-        <p class="hero-mark">PTAL<em>.</em></p>
-        <p class="hero-lead">
-          Please Take Agentic Look — multi-user QA and principal design review
-          against a real app, with an advocate that pushes back and a ledger that
-          remembers what you already decided.
-        </p>
-        <div class="cta-row">
-          <a class="btn btn-primary" href="quickstart.html">Quickstart</a>
-          <a class="btn btn-ghost" href="qa.html">See the QA flow</a>
+        <div>
+          <p class="eyebrow"><span class="dot" aria-hidden="true"></span>Skill-driven review &amp; QA · Node.js ≥ 22</p>
+          <h1 class="hero-mark">PTAL<em>.</em></h1>
+          <p class="hero-lead">
+            <strong>Please Take Agentic Look.</strong> Multi-angle code review, live multi-user QA,
+            and design critique — backed by a fresh-context advocate that pushes back and a ledger
+            that remembers what you decided.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="quickstart.html">Quickstart</a>
+            <a class="btn btn-ghost" href="qa.html">How a round works</a>
+            <a class="btn btn-ghost" href="https://github.com/yarolegovich/ptal">GitHub</a>
+          </div>
+          <div class="cmd-pill" role="region" aria-label="Install command">
+            <span class="prompt">$</span>
+            <span>npm i -D github:yarolegovich/ptal</span>
+            <button type="button" data-copy="npm i -D github:yarolegovich/ptal && npx ptal skills install">Copy</button>
+          </div>
         </div>
+
+        <aside class="specimen" aria-label="Example PTAL round output">
+          <div class="specimen-bar">
+            <div class="specimen-tabs" role="tablist" aria-label="Workflow preview">
+              <button class="spec-tab" type="button" role="tab" aria-selected="true" data-spec="review">/ptal</button>
+              <button class="spec-tab" type="button" role="tab" aria-selected="false" data-spec="e2e">/ptal-e2e</button>
+              <button class="spec-tab" type="button" role="tab" aria-selected="false" data-spec="design">/ptal-design</button>
+            </div>
+            <span class="specimen-meta">Monograph round</span>
+          </div>
+
+          <div class="specimen-body">
+            <div class="specimen-panel" data-panel="review">
+              <div class="spec-line">
+                <span class="spec-k">Lenses</span>
+                <div class="spec-v"><strong>3 parallel reviewers</strong> · invariants &amp; state, security, performance</div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Finding</span>
+                <div class="spec-v">
+                  <strong>F-004</strong> Concurrent session refresh drops queued writes in <code>src/sync.mjs:88</code>
+                </div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Advocate</span>
+                <div class="spec-v">Verified lock ordering; conceded race under duplicate retries, flagged migration risk.</div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Verdict</span>
+                <div class="spec-v">
+                  <div class="spec-verdict">
+                    <span class="tag tag-p0">P0</span>
+                    <span class="tag tag-accept">D-042 · Accept</span>
+                    <span class="tag">report.html</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="specimen-panel" data-panel="e2e" hidden>
+              <div class="spec-line">
+                <span class="spec-k">Slots</span>
+                <div class="spec-v"><strong>3 isolated origins</strong> · <code>:8101</code> primary, <code>:8102</code> peer, <code>:8199</code> chaos</div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Faults</span>
+                <div class="spec-v"><code>write-500</code> + <code>server-freeze</code> injected live via <code>X-PTAL-Fault</code></div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Advocate</span>
+                <div class="spec-v">Proved <code>F-011</code> fix clips primary CTA at <code>375px</code>; conceded <code>F-014</code>.</div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Verdict</span>
+                <div class="spec-v">
+                  <div class="spec-verdict">
+                    <span class="tag tag-accept">D-014 · Accept</span>
+                    <span class="tag tag-reject">D-011 · Reject</span>
+                    <span class="tag tag-defer">D-019 · Defer</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="specimen-panel" data-panel="design" hidden>
+              <div class="spec-line">
+                <span class="spec-k">Capture</span>
+                <div class="spec-v">Live Playwright <code>1440×900</code>, <code>390×844</code>, and <code>375×667</code> regression checks</div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Proof</span>
+                <div class="spec-v"><strong>Before / after PNGs</strong> via live CSS/DOM injection — no guesswork mocks</div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Advocate</span>
+                <div class="spec-v">Taste-only copy change flagged; destructive-action spacing conceded.</div>
+              </div>
+              <div class="spec-line">
+                <span class="spec-k">Output</span>
+                <div class="spec-v">
+                  <div class="spec-verdict">
+                    <span class="tag tag-ok">Compare slider</span>
+                    <span class="tag">design-review.html</span>
+                    <span class="tag">ptal ui</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </aside>
       </div>
     </section>
 
     <div class="wrap">
       <section class="section">
-        <h2>What a round does</h2>
+        <div class="sec-head">
+          <h2>Workflows</h2>
+          <span class="sec-num">01 / Skills</span>
+        </div>
+        <div class="ruled-grid cols-3">
+          <article class="cell">
+            <div class="cell-top">
+              <span class="cell-cmd">/ptal</span>
+              <span class="tag tag-ok">Default</span>
+            </div>
+            <p>Zero-config multi-angle review across correctness, invariants, security, and performance.</p>
+          </article>
+          <article class="cell">
+            <div class="cell-top">
+              <span class="cell-cmd">/ptal-e2e</span>
+              <span class="tag">Web · API · CLI</span>
+            </div>
+            <p>Live multi-actor Playwright, HTTP, or sandboxed CLI sessions with injected faults and process chaos.</p>
+          </article>
+          <article class="cell">
+            <div class="cell-top">
+              <span class="cell-cmd">/ptal-design</span>
+              <span class="tag">Tactical</span>
+            </div>
+            <p>Targeted UX/DX polish proven with live before/after captures or terminal and JSON diffs.</p>
+          </article>
+          <article class="cell">
+            <div class="cell-top">
+              <span class="cell-cmd">/ptal-redesign</span>
+              <span class="tag tag-p1">Radical</span>
+            </div>
+            <p>Flow and IA rethinks rendered as standalone HTML/CSS mockups; always debated by advocate and judge.</p>
+          </article>
+          <article class="cell">
+            <div class="cell-top">
+              <span class="cell-cmd">/ptal-mind-map</span>
+              <span class="tag">On-demand</span>
+            </div>
+            <p>Compiles <code>.ptal/product-book.json</code> and ledger verdicts into an offline Product Book and map.</p>
+          </article>
+          <article class="cell">
+            <div class="cell-top">
+              <span class="cell-cmd">npx ptal ui</span>
+              <span class="tag tag-info">Local hub</span>
+            </div>
+            <p>Single localhost workspace for saved reports, Product Book, mind map, and <code>.ptal/</code> knowledge.</p>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="sec-head">
+          <h2>Anatomy of a round</h2>
+          <span class="sec-num">02 / Cinema</span>
+        </div>
+        <div class="cinema-shell">
+          <div class="cinema-stage">
+            <iframe id="ptal-cinema" src="assets/cinema.html" title="Animated walkthrough of a PTAL round: fan-out, multi-expert review, advocate debate, and Monograph report resolution"></iframe>
+          </div>
+          <div class="cinema-bar">
+            <div class="cinema-acts" role="group" aria-label="Jump to act">
+              <button class="cinema-act is-active" type="button" data-act="0">01 Fan-out</button>
+              <button class="cinema-act" type="button" data-act="1">02 Multi-expert</button>
+              <button class="cinema-act" type="button" data-act="2">03 Advocate &amp; judge</button>
+              <button class="cinema-act" type="button" data-act="3">04 Report &amp; resolve</button>
+            </div>
+            <div class="cinema-ctrls">
+              <button class="cinema-btn" id="cinema-play" type="button">Pause</button>
+              <button class="cinema-btn" id="cinema-replay" type="button">Replay</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="sec-head">
+          <h2>Sample report</h2>
+          <span class="sec-num">03 / Output</span>
+        </div>
         <p class="lede">
-          Paste the repo link to install, restart your agent, then run
-          <code>/ptal</code> (multi-angle review), <code>/ptal-e2e</code> (live QA),
-          <code>/ptal-design</code>, <code>/ptal-redesign</code>, or
-          <code>/ptal-mind-map</code>. Every workflow shares the same advocate,
-          judge, ledger, and offline HTML report.
+          Self-contained HTML rendered by <code>ptal report</code> — opens without a server, embeds screenshots inline, and keeps prior decisions visible.
+          <a href="samples/report.html">Open live sample →</a>
         </p>
-        <div class="flow">
-          <article class="flow-step">
-            <div>
-              <h3>Model &amp; plan</h3>
-              <p>The agent reads the repo to write <code>app-model.md</code> and ranked journeys, including a multi-actor case.</p>
-            </div>
-          </article>
-          <article class="flow-step">
-            <div>
-              <h3>Review or drive live</h3>
-              <p><code>/ptal</code> runs parallel read-only reviewers across correctness/invariants/state-lifecycle, security, and performance. <code>/ptal-e2e</code> drives live Playwright, <code>curl</code>/<code>fetch</code>, or CLI sessions with live faults and process chaos.</p>
-            </div>
-          </article>
-          <article class="flow-step">
-            <div>
-              <h3>Verify &amp; review screens</h3>
-              <p>Fresh verifiers inspect screenshots, traces, and transcripts; tactical design passes prove fixes with live Playwright before/after pairs.</p>
-            </div>
-          </article>
-          <article class="flow-step">
-            <div>
-              <h3>Advocate, then judge</h3>
-              <p>A solution advocate argues for the current behavior; a separate judge appends one ledger verdict.</p>
-            </div>
-          </article>
-          <article class="flow-step">
-            <div>
-              <h3>Offline report</h3>
-              <p><code>report.html</code> and <code>design-review.html</code> open without a server — screenshots, before/after, rationale inline.</p>
-            </div>
-          </article>
+        <div class="plates">
+          <figure class="plate">
+            <img src="samples/report-findings.png" alt="PTAL sample report showing an accepted P0 finding with embedded mobile screenshot" width="960" height="596" />
+            <figcaption>
+              <strong>Plate A — Accepted finding</strong>
+              <span>F-014 · D-014</span>
+            </figcaption>
+          </figure>
+          <figure class="plate">
+            <img src="samples/report-decisions.png" alt="PTAL sample report showing audit trail of previously decided, rejected, and deferred items" width="960" height="596" />
+            <figcaption>
+              <strong>Plate B — Reconciled audit trail</strong>
+              <span>.ptal/decisions.jsonl</span>
+            </figcaption>
+          </figure>
         </div>
       </section>
 
       <section class="section">
-        <h2>Install</h2>
-        <p class="lede">Node.js ≥ 22. Paste the repo to your agent to install, then restart your harness.</p>
-        <pre><code>npm i -D github:yarolegovich/ptal
-npx ptal skills install
-npx ptal init</code></pre>
-      </section>
-
-      <section class="section">
-        <h2>Topics</h2>
-        <p class="lede">Same structure as the README — short pages, no second product story.</p>
-        <div class="pair">
-          <a class="panel" href="qa.html" style="text-decoration:none;color:inherit">
-            <h3>QA flow</h3>
-            <p>Artifacts from app-model through report.html, isolated slots, and live fault/chaos injection.</p>
+        <div class="sec-head">
+          <h2>Explore the docs</h2>
+          <span class="sec-num">04 / Reference</span>
+        </div>
+        <div class="ruled-grid cols-2">
+          <a class="cell" href="qa.html">
+            <h3>QA &amp; review flows</h3>
+            <p>Phases, isolated multi-origin slots, live fault injection, and run artifacts.</p>
+            <span class="cell-arrow">Read QA flow →</span>
           </a>
-          <a class="panel" href="design.html" style="text-decoration:none;color:inherit">
-            <h3>Design review</h3>
-            <p>Live Playwright before/after captures, radical mockups, and interactive side-by-side HTML preview.</p>
+          <a class="cell" href="design.html">
+            <h3>Design review &amp; redesign</h3>
+            <p>Tactical before/after captures, radical mockups, and interactive compare previews.</p>
+            <span class="cell-arrow">Read Design →</span>
           </a>
-          <a class="panel" href="advocate.html" style="text-decoration:none;color:inherit">
+          <a class="cell" href="advocate.html">
             <h3>Solution advocate</h3>
-            <p>Pushback with checkable evidence, severity gates, and one-pass discipline.</p>
+            <p>Role isolation, evidence requirements, and severity gates that curb review noise.</p>
+            <span class="cell-arrow">Read Advocate →</span>
           </a>
-          <a class="panel" href="decisions.html" style="text-decoration:none;color:inherit">
+          <a class="cell" href="decisions.html">
             <h3>Decisions &amp; mind map</h3>
-            <p>Append-only ledger, reopen triggers, product map beside the verdicts.</p>
+            <p>Append-only ledger, human finality, reopen triggers, and the Product Book.</p>
+            <span class="cell-arrow">Read Decisions →</span>
           </a>
         </div>
-      </section>
-
-      <section class="section">
-        <h2>Sample report</h2>
-        <p class="lede">A made-up settings screen so you can see the shape before your first run.</p>
-        <div class="pair">
-          <figure class="panel" style="padding:0;overflow:hidden">
-            <img src="samples/report-findings.png" alt="Example report.html showing an accepted finding" width="960" height="540" />
-          </figure>
-          <figure class="panel" style="padding:0;overflow:hidden">
-            <img src="samples/report-decisions.png" alt="Example report.html audit trail of prior decisions" width="960" height="540" />
-          </figure>
-        </div>
-        <p style="margin-top:1rem"><a href="samples/report.html">Open the sample report.html</a></p>
       </section>
     </div>
   </main>
@@ -134,7 +281,11 @@ npx ptal init</code></pre>
   <footer class="site-footer">
     <div class="site-footer-inner">
       <span>PTAL — Please Take Agentic Look · MIT</span>
-      <span><a href="https://github.com/yarolegovich/ptal#readme">README</a> · <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a> · <a href="examples.html">Examples</a></span>
+      <span>
+        <a href="https://github.com/yarolegovich/ptal#readme">README</a> ·
+        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a> ·
+        <a href="examples.html">Examples</a>
+      </span>
     </div>
   </footer>
   <script src="assets/site.js"></script>

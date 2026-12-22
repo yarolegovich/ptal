@@ -4,74 +4,96 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Solution advocate — PTAL</title>
-  <meta name="description" content="How PTAL's solution advocate pushes back on findings with checkable evidence before a separate judge decides." />
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <meta name="description" content="How PTAL's fresh-context solution advocate argues for the current product with checkable evidence before a judge decides." />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
-      <nav class="nav" aria-label="Primary">
-        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
-        <a data-nav="qa.html" href="qa.html">QA flow</a>
-        <a data-nav="design.html" href="design.html">Design</a>
-        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
-        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
-        <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
-      </nav>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">PTAL<em>.</em></span>
+        <span class="brand-sub">Please Take Agentic Look</span>
+      </a>
+      <div class="header-right">
+        <nav class="nav" aria-label="Primary">
+          <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+          <a data-nav="qa.html" href="qa.html">QA flow</a>
+          <a data-nav="design.html" href="design.html">Design</a>
+          <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+          <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+          <a data-nav="examples.html" href="examples.html">Examples</a>
+          <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
+        </nav>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Dark</button>
+      </div>
     </div>
   </header>
 
   <header class="doc-hero">
     <div class="doc-hero-inner">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>04 / Solution Advocate</p>
       <h1>Solution advocate</h1>
-      <p>Pushback with checkable evidence — a separate subagent that argues for the current behavior, or concedes.</p>
+      <p>Reviewers bias toward change. A separate subagent defends the existing system with checkable evidence — or concedes.</p>
     </div>
   </header>
 
   <main class="wrap prose">
-    <h2>Why it exists</h2>
-    <p>Reviewers bias toward change. The advocate sees each remaining finding and
-      its evidence in a fresh context — not the reviewer's private notes — and
-      records exactly one evidence-backed position per finding (and at most one
-      rebuttal). One pass. It does not file new findings or append ledger lines.</p>
+    <h2>Strict role separation</h2>
+    <p>
+      The advocate runs in a fresh context with only the open findings and cited evidence — never the reviewer's
+      private scratchpad. It files no new findings and writes no ledger lines.
+    </p>
 
-    <h2>Who may not play this role</h2>
-    <ul>
-      <li>Testers who filed the finding</li>
-      <li>The design reviewer who proposed the change</li>
-      <li>The judge who will adjudicate</li>
-    </ul>
+    <div class="diagram" aria-label="Adversarial role separation">
+      <div class="diagram-label">Three isolated subagents · zero shared scratchpad</div>
+      <div class="arch-row">
+        <div class="arch-node">
+          <b>1. Reviewer / Tester</b>
+          <span>Finds bugs or proposes changes with evidence</span>
+        </div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-node is-signal">
+          <b>2. Solution Advocate</b>
+          <span>Argues status quo &amp; fix risks, or concedes (1 pass)</span>
+        </div>
+        <div class="arch-arrow">→</div>
+        <div class="arch-node">
+          <b>3. Judge</b>
+          <span>Weighs both sides; appends 1 ledger verdict</span>
+        </div>
+      </div>
+    </div>
 
-    <h2>When it runs</h2>
+    <h2>Gates &amp; discipline</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Gate</th><th>Default</th></tr></thead>
+        <thead><tr><th>Rule</th><th>Default</th></tr></thead>
         <tbody>
-          <tr><td>Severity</td><td>At least P2 (P0 is most severe)</td></tr>
-          <tr><td>Radical design findings</td><td>Any severity (always debated)</td></tr>
-          <tr><td>Per-run scope</td><td>All open findings on deep passes; P0/P1 &amp; contested on quick passes</td></tr>
+          <tr><td><strong>Severity floor</strong></td><td>P2 or higher (<code>P0</code> is most severe)</td></tr>
+          <tr><td><strong>Radical redesigns</strong></td><td>Every severity — always debated</td></tr>
+          <tr><td><strong>Pass budget</strong></td><td>One position per finding + at most one rebuttal</td></tr>
+          <tr><td><strong>Evidence standard</strong></td><td>Unverified claims are dropped; must cite code, git history, specs, or read-only checks</td></tr>
         </tbody>
       </table>
     </div>
-    <p>A case with no checkable evidence is rejected. Role instructions:
-      <code>skills/ptal-advocate/SKILL.md</code>.</p>
 
-    <h2>Plain-Markdown debate</h2>
-    <p>The orchestrator dispatches a fresh-context advocate subagent with the
-      open findings and their evidence (no reviewer private notes). The advocate
-      inspects the repo, git history, design-system specs, and optional read-only
-      verification checks (unit snippets, local URL probes, or Playwright), then
-      replies directly in plain Markdown with checkable pointers and concrete
-      fix risks — no strict JSONL pipeline required.</p>
+    <h2>Plain-Markdown protocol</h2>
+    <p>
+      The advocate inspects source code, git history, <code>.ptal/by-design.md</code>, and optional read-only probes
+      (unit snippets, local requests, or Playwright checks), then replies in concise Markdown with concrete pointers
+      and regression risks. Playbook: <code>skills/ptal-advocate/SKILL.md</code>.
+    </p>
   </main>
+
+  <nav class="page-nav" aria-label="Pagination">
+    <a href="design.html">← Design review</a>
+    <a href="decisions.html">Decisions &amp; mind map →</a>
+  </nav>
 
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>PTAL docs</span>
-      <span><a href="decisions.html">Decisions &amp; mind map →</a></span>
+      <span>PTAL — Please Take Agentic Look · MIT</span>
+      <span><a href="index.html">Home</a> · <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a></span>
     </div>
   </footer>
   <script src="assets/site.js"></script>

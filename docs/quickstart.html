@@ -4,59 +4,65 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Quickstart — PTAL</title>
-  <meta name="description" content="Install PTAL skills and point it at a Vite + API app or a deployed host." />
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <meta name="description" content="Install PTAL skills and configure local Vite + API proxy mode or direct deployed targets." />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
-      <nav class="nav" aria-label="Primary">
-        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
-        <a data-nav="qa.html" href="qa.html">QA flow</a>
-        <a data-nav="design.html" href="design.html">Design</a>
-        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
-        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
-        <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
-      </nav>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">PTAL<em>.</em></span>
+        <span class="brand-sub">Please Take Agentic Look</span>
+      </a>
+      <div class="header-right">
+        <nav class="nav" aria-label="Primary">
+          <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+          <a data-nav="qa.html" href="qa.html">QA flow</a>
+          <a data-nav="design.html" href="design.html">Design</a>
+          <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+          <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+          <a data-nav="examples.html" href="examples.html">Examples</a>
+          <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
+        </nav>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Dark</button>
+      </div>
     </div>
   </header>
 
   <header class="doc-hero">
     <div class="doc-hero-inner">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>01 / Quickstart</p>
       <h1>Quickstart</h1>
-      <p>Install the package and skills, scaffold config if needed, then start a round from your agent.</p>
+      <p>Install the package and skills, restart your coding agent, then run a round. Requires Node.js ≥ 22.</p>
     </div>
   </header>
 
   <main class="wrap prose">
-    <h2>Install</h2>
+    <h2>1. Install</h2>
     <pre><code>npm i -D github:yarolegovich/ptal
 npx ptal skills install
 npx ptal init          # optional: scaffold .ptal/ baseline &amp; ptal.config.mjs</code></pre>
-    <p>Requires Node.js ≥ 22. If the GitHub shorthand cannot authenticate, use
-      <code>npm i -D git+ssh://git@github.com/yarolegovich/ptal.git</code>.
-      For web apps, ensure Chromium is available via
-      <code>npx playwright install chromium</code>.</p>
+    <p>
+      SSH fallback: <code>npm i -D git+ssh://git@github.com/yarolegovich/ptal.git</code>.
+      For web targets, install Chromium once via <code>npx playwright install chromium</code>.
+      Full options in <a href="https://github.com/yarolegovich/ptal/blob/main/docs/install.md">install.md</a>.
+    </p>
 
-    <h2>Start a round</h2>
-    <pre><code>/ptal             # lean multi-angle review (default, zero config)
-/ptal-e2e         # live Playwright / API / CLI E2E + chaos QA
-/ptal-design      # tactical UX/DX review</code></pre>
-    <p><code>npx ptal init</code> writes <code>ptal.config.mjs</code> and
-      <code>.ptal/{journeys.md,by-design.md,brand-rubric.md,rejections.md,rounds.md}</code>.
-      Run <code>npx ptal ui</code> anytime in your project directory to open the
-      local hub (reports browser, Product Book, mind map, and <code>.ptal/</code> knowledge base).</p>
+    <h2>2. Run a round</h2>
+    <pre><code>/ptal             # multi-angle review (default, zero config)
+/ptal-e2e         # live Playwright, API, or CLI runtime QA
+/ptal-design      # tactical UX/DX review with before/after captures</code></pre>
+    <p>
+      Open the local workspace anytime with <code>npx ptal ui</code> to browse reports, the Product Book,
+      mind map, and <code>.ptal/</code> files.
+    </p>
 
-    <h2>Vite + API (proxy mode)</h2>
-    <p>Point <code>target.backend</code> and <code>target.frontend</code> at local
-      processes. The slot proxy forwards <code>apiPrefixes</code> to the API and
-      serves everything else from Vite. Call the API on the page origin with
-      <code>fetch(path, …)</code> so faults and isolation apply.
-      Full steps: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/vite-api.md">vite-api.md</a>.
-      Install details: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/install.md">install.md</a>.</p>
+    <h2>3. Vite + API (proxy mode)</h2>
+    <p>
+      Use proxy mode when PTAL should launch local servers and isolate multi-user slots.
+      Requests matching <code>apiPrefixes</code> route to the backend; everything else serves from Vite.
+      Call the API on the page origin (<code>fetch(path, …)</code>) so slot cookies and faults apply.
+    </p>
     <pre><code>export default {
   name: 'my-app',
   target: {
@@ -69,14 +75,17 @@ npx ptal init          # optional: scaffold .ptal/ baseline &amp; ptal.config.mj
     { id: 'chaos-network', port: 8199, role: 'user', faultInjected: true },
   ],
 };</code></pre>
-    <p>Bind Vite with <code>host: '127.0.0.1'</code>, <code>port: 5173</code>,
-      <code>strictPort: true</code>. Full config is in
-      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/vite-api.md">vite-api.md</a>.</p>
+    <p>
+      Bind Vite to <code>host: '127.0.0.1'</code>, <code>port: 5173</code>, <code>strictPort: true</code>.
+      Step-by-step guide: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/vite-api.md">vite-api.md</a>.
+    </p>
 
-    <h2 id="direct">Deployed host (direct mode)</h2>
-    <p>Set <code>target.url</code> alone. PTAL does not start a proxy or local
-      servers. Each slot is a separate Playwright context; auth comes from
-      <code>storageState</code>. Full guide: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/direct-mode.md">direct-mode.md</a>.</p>
+    <h2 id="direct">4. Deployed host (direct mode)</h2>
+    <p>
+      Set <code>target.url</code> alone to test a deployed environment without local servers or a proxy.
+      Each slot uses its own Playwright <code>storageState</code>.
+      Details: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/direct-mode.md">direct-mode.md</a>.
+    </p>
     <pre><code>export default {
   name: 'my-app',
   target: { url: 'https://staging.example.com' },
@@ -85,28 +94,46 @@ npx ptal init          # optional: scaffold .ptal/ baseline &amp; ptal.config.mj
     { id: 'user-b', storageState: './.ptal/auth/user-b.json', journey: 'Read-only browse as B.' },
   ],
 };</code></pre>
-    <p class="note"><strong>Do not run writes against production.</strong> Prefer
-      a staging URL and read-only journeys. Combining <code>target.url</code> with
-      <code>target.backend</code> or <code>target.frontend</code> is rejected.</p>
+    <p class="note">
+      <strong>Do not run writes against production.</strong> Prefer staging with read-only journeys.
+      Combining <code>target.url</code> with <code>target.backend</code> or <code>target.frontend</code> is rejected.
+    </p>
 
     <h2>Scope &amp; pacing</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Scope</th><th>Subagents</th><th>Evidence</th><th>Advocate &amp; judge</th></tr></thead>
+        <thead><tr><th>Mode</th><th>Subagents</th><th>Evidence</th><th>Debate scope</th></tr></thead>
         <tbody>
-          <tr><td><strong>Quick review (<code>/ptal</code>)</strong></td><td>3–4 parallel lenses</td><td>Verified <code>file:line</code> traces + optional read-only checks</td><td>All open findings + fix risks</td></tr>
-          <tr><td><strong>Runtime E2E (<code>/ptal-e2e</code>)</strong></td><td>3–6 persona + wildcard</td><td>Desktop + mobile + faults/chaos</td><td>All open findings &amp; radical proposals</td></tr>
+          <tr>
+            <td><strong><code>/ptal</code></strong></td>
+            <td>3–4 parallel lenses</td>
+            <td>Verified <code>file:line</code> traces + read-only checks</td>
+            <td>All open findings + fix risks</td>
+          </tr>
+          <tr>
+            <td><strong><code>/ptal-e2e</code></strong></td>
+            <td>3–6 personas + wildcard</td>
+            <td>Desktop + mobile PNGs, HTTP faults, process chaos</td>
+            <td>All open findings &amp; radical proposals</td>
+          </tr>
         </tbody>
       </table>
     </div>
-    <p>More on scoping: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/budget.md">budget.md</a>. Layout map:
-      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/layout.md">layout.md</a>.</p>
+    <p>
+      See <a href="https://github.com/yarolegovich/ptal/blob/main/docs/budget.md">budget.md</a> and
+      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/layout.md">layout.md</a>.
+    </p>
   </main>
+
+  <nav class="page-nav" aria-label="Pagination">
+    <a href="index.html">← Home</a>
+    <a href="qa.html">QA flow →</a>
+  </nav>
 
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>PTAL docs</span>
-      <span><a href="index.html">Home</a> · <a href="qa.html">QA flow</a></span>
+      <span>PTAL — Please Take Agentic Look · MIT</span>
+      <span><a href="index.html">Home</a> · <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a></span>
     </div>
   </footer>
   <script src="assets/site.js"></script>

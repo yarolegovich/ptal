@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PTAL — Monograph Kinetic</title>
+  <style>
+    :root {
+      --bg: #0b0b0c;
+      --paper: #ffffff;
+      --surface: #141417;
+      --border: #26262c;
+      --ink: #f4f4f5;
+      --muted: #9898a3;
+      --signal: #ef4444;
+      --ok: #22c55e;
+      --info: #3b82f6;
+      --amber: #f59e0b;
+      --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; width: 100%; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--ink);
+      font-family: var(--sans); -webkit-font-smoothing: antialiased;
+    }
+
+    /* Fixed 1080x608 reference stage scaled cleanly to any viewport */
+    .stage-fit {
+      position: relative; width: 100%; height: 100%; overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--bg);
+    }
+    .cinema {
+      position: relative; width: 1080px; height: 608px; flex: none; overflow: hidden;
+      background: var(--bg); transform-origin: center center;
+    }
+
+    .grid-bg {
+      position: absolute; inset: 0; pointer-events: none; opacity: 0.16;
+      background-image:
+        linear-gradient(to right, #3a3a44 1px, transparent 1px),
+        linear-gradient(to bottom, #3a3a44 1px, transparent 1px);
+      background-size: 96px 96px;
+    }
+
+    .hud {
+      position: absolute; inset: 22px 28px; pointer-events: none; z-index: 30;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .hud-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font: 500 10.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase;
+      color: var(--muted);
+    }
+    .hud-brand { color: var(--ink); font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .hud-dot { width: 7px; height: 7px; background: var(--signal); display: inline-block; }
+    .progress-track {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: #1e1e24; z-index: 40;
+    }
+    .progress-fill { height: 100%; width: 0%; background: var(--signal); }
+
+    .scene {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      padding: 64px 56px; opacity: 0; pointer-events: none;
+      will-change: opacity, transform;
+    }
+
+    /* ACT I: Kinetic Title + Fan-out */
+    .s1-grid { width: 100%; max-width: 920px; display: grid; gap: 26px; }
+    .cmd-banner {
+      display: inline-flex; align-items: center; gap: 14px; justify-self: start;
+      border-bottom: 2px solid var(--ink); padding-bottom: 10px;
+    }
+    .cmd-banner .slash {
+      font: 800 72px/0.95 var(--sans); letter-spacing: -0.05em;
+    }
+    .cmd-banner .slash em {
+      font-style: normal; color: var(--signal); margin-left: 0.08em;
+    }
+    .cursor-blink {
+      width: 13px; height: 58px; background: var(--signal); display: inline-block;
+    }
+    .s1-sub {
+      font: 500 12.5px/1.5 var(--mono); letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted);
+    }
+    .fan-svg { width: 100%; height: 152px; overflow: visible; }
+
+    /* ACT II: Parallel Multi-Expert Review */
+    .s2-wrap { width: 100%; max-width: 960px; display: grid; gap: 18px; }
+    .act-head {
+      display: flex; justify-content: space-between; align-items: baseline;
+      border-bottom: 1.5px solid var(--ink); padding-bottom: 10px;
+    }
+    .act-head h2 {
+      margin: 0; font: 700 26px/1 var(--sans); letter-spacing: -0.03em;
+    }
+    .act-head span { font: 500 11px/1 var(--mono); color: var(--signal); letter-spacing: 0.1em; text-transform: uppercase; }
+    .experts {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-top: 1px solid var(--border); border-left: 1px solid var(--border);
+    }
+    .expert {
+      border-right: 1px solid var(--border); border-bottom: 1px solid var(--border);
+      background: var(--surface); padding: 18px 16px; position: relative; overflow: hidden;
+      min-height: 230px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .expert-scan {
+      position: absolute; left: 0; right: 0; height: 2px; background: var(--signal);
+      box-shadow: 0 0 18px rgba(239, 68, 68, 0.75); top: 0; opacity: 0;
+    }
+    .expert-num { font: 600 10px/1 var(--mono); color: var(--muted); letter-spacing: 0.1em; }
+    .expert h3 { margin: 8px 0 6px; font: 700 15px/1.15 var(--sans); letter-spacing: -0.02em; }
+    .expert p { margin: 0; font: 400 11.5px/1.5 var(--mono); color: var(--muted); }
+    .expert-hit {
+      margin-top: 14px; padding: 7px 9px; border: 1px solid var(--border);
+      font: 600 10px/1.35 var(--mono); letter-spacing: 0.04em; opacity: 0; transform: translateY(8px);
+    }
+    .hit-p0 { border-color: rgba(239,68,68,0.5); background: rgba(239,68,68,0.12); color: #fca5a5; }
+    .hit-p1 { border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.12); color: #fcd34d; }
+    .hit-ok { border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.10); color: #86efac; }
+
+    /* ACT III: Adversarial Debate Split Screen */
+    .s3-wrap { width: 100%; max-width: 960px; display: grid; gap: 18px; }
+    .clash {
+      display: grid; grid-template-columns: 1fr 1px 1fr;
+      border: 1px solid var(--border); background: var(--surface);
+    }
+    .clash-col { padding: 26px; display: grid; gap: 10px; align-content: start; min-height: 220px; }
+    .clash-divider { background: var(--border); }
+    .role-tag {
+      font: 600 10px/1 var(--mono); letter-spacing: 0.11em; text-transform: uppercase;
+      padding: 4px 8px; border: 1px solid var(--border); justify-self: start;
+    }
+    .role-rev { color: #93c5fd; border-color: rgba(59,130,246,0.4); background: rgba(59,130,246,0.1); }
+    .role-adv { color: #fca5a5; border-color: rgba(239,68,68,0.45); background: rgba(239,68,68,0.12); }
+    .clash-col h3 { margin: 4px 0 0; font: 700 18px/1.2 var(--sans); letter-spacing: -0.025em; }
+    .clash-col p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.55; }
+    .clash-code { font: 500 11px/1.4 var(--mono); color: var(--ink); background: #0b0b0c; padding: 8px 10px; border: 1px solid var(--border); }
+    .judge-bar {
+      border: 1px solid var(--border); border-left: 3px solid var(--ok);
+      background: #0f1311; padding: 14px 20px;
+      display: flex; justify-content: space-between; align-items: center; gap: 16px;
+      opacity: 0; transform: translateY(14px);
+    }
+    .judge-bar b { font: 700 12.5px/1.2 var(--mono); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ok); }
+    .judge-bar span { font-size: 13px; color: var(--ink); }
+    .stamp {
+      font: 700 11px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase;
+      padding: 6px 10px; border: 1.5px solid var(--ok); color: var(--ok); white-space: nowrap;
+    }
+
+    /* ACT IV: Crisp Paper-Cut Monograph Report + Resolution */
+    .s4-paper {
+      position: absolute; inset: 0; background: #ffffff; color: #0b0b0b;
+      display: flex; align-items: center; justify-content: center; padding: 54px 56px;
+      clip-path: inset(0 100% 0 0);
+    }
+    .report-sheet { width: 100%; max-width: 920px; }
+    .r-head {
+      display: flex; justify-content: space-between; align-items: flex-end;
+      border-bottom: 2px solid #0b0b0b; padding-bottom: 12px; margin-bottom: 16px;
+    }
+    .r-head small { display: block; font: 600 10px/1 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: #dc2626; margin-bottom: 5px; }
+    .r-head h2 { margin: 0; font: 800 26px/1 var(--sans); letter-spacing: -0.04em; color: #0b0b0b; }
+    .r-stats { display: flex; gap: 18px; font: 600 11px/1 var(--mono); color: #52525b; }
+    .r-stats b { color: #0b0b0b; font-size: 15px; margin-right: 4px; }
+
+    .r-row {
+      display: grid; grid-template-columns: 62px 1fr 220px; align-items: center; gap: 16px;
+      padding: 15px 0; border-bottom: 1px solid #e4e4e7; position: relative;
+      transition: opacity 0.2s ease;
+    }
+    .r-sev {
+      font: 700 10.5px/1 var(--mono); text-align: center; padding: 5px 0;
+      border: 1px solid #fecaca; background: #fef2f2; color: #dc2626;
+    }
+    .r-sev.s-p1 { border-color: #fed7aa; background: #fff7ed; color: #c2410c; }
+    .r-sev.s-p2 { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
+    .r-title { font: 700 14.5px/1.25 var(--sans); color: #0b0b0b; }
+    .r-sub { font: 400 11.5px/1.4 var(--mono); color: #71717a; margin-top: 3px; }
+    .r-actions { display: flex; gap: 6px; justify-content: flex-end; }
+    .r-btn {
+      font: 600 10.5px/1 var(--mono); letter-spacing: 0.06em; text-transform: uppercase;
+      padding: 7px 11px; border: 1px solid #d4d4d8; background: #ffffff; color: #52525b;
+    }
+    .r-btn.active-fix { background: #0b0b0b; color: #ffffff; border-color: #0b0b0b; }
+    .r-btn.active-rej { background: #fef2f2; color: #dc2626; border-color: #dc2626; }
+    .r-row.resolved { opacity: 0.5; }
+    .r-row.resolved .r-title { text-decoration: line-through; }
+
+    .r-toast {
+      margin-top: 16px; padding: 10px 14px; background: #0b0b0b; color: #ffffff;
+      font: 500 11.5px/1 var(--mono); display: flex; justify-content: space-between;
+      opacity: 0; transform: translateY(8px);
+    }
+    .r-toast em { font-style: normal; color: #4ade80; }
+
+    .pointer {
+      position: absolute; width: 18px; height: 18px; z-index: 50; pointer-events: none;
+      opacity: 0; transform: translate(-25%, -20%);
+    }
+  </style>
+</head>
+<body>
+  <div class="stage-fit" id="fit">
+    <div class="cinema" id="cinema">
+      <div class="grid-bg"></div>
+
+      <div class="hud" id="hud">
+        <div class="hud-row">
+          <span class="hud-brand"><span class="hud-dot"></span>PTAL · HOW A ROUND WORKS</span>
+          <span id="act-label">ACT I // AGENT FAN-OUT</span>
+        </div>
+        <div class="hud-row">
+          <span id="hud-left">4 PARALLEL SESSIONS · ISOLATED CONTEXTS</span>
+          <span id="hud-tc">00:00.0</span>
+        </div>
+      </div>
+
+      <!-- ACT I -->
+      <section class="scene" id="s1">
+        <div class="s1-grid">
+          <div class="cmd-banner">
+            <span class="slash">/ptal<em>.</em></span>
+            <span class="cursor-blink" id="blink"></span>
+          </div>
+          <div class="s1-sub">Spawning fresh-context experts · zero shared bias</div>
+          <svg class="fan-svg" viewBox="0 0 900 150">
+            <path id="p1" d="M 40 20 C 260 20, 260 12, 540 12 L 860 12" fill="none" stroke="#f4f4f5" stroke-width="1.5" stroke-dasharray="900" stroke-dashoffset="900"/>
+            <path id="p2" d="M 40 20 C 260 20, 260 54, 540 54 L 860 54" fill="none" stroke="#ef4444" stroke-width="1.5" stroke-dasharray="900" stroke-dashoffset="900"/>
+            <path id="p3" d="M 40 20 C 260 20, 260 96, 540 96 L 860 96" fill="none" stroke="#3b82f6" stroke-width="1.5" stroke-dasharray="900" stroke-dashoffset="900"/>
+            <path id="p4" d="M 40 20 C 260 20, 260 138, 540 138 L 860 138" fill="none" stroke="#22c55e" stroke-width="1.5" stroke-dasharray="900" stroke-dashoffset="900"/>
+            <circle cx="40" cy="20" r="5" fill="#ef4444"/>
+            <g font-family="SF Mono, ui-monospace, monospace" font-size="11" fill="#a1a1aa">
+              <text id="t1" x="556" y="8" opacity="0">01 INVARIANTS &amp; STATE</text>
+              <text id="t2" x="556" y="50" opacity="0" fill="#fca5a5">02 CHAOS &amp; FAULT PROXY (:8199)</text>
+              <text id="t3" x="556" y="92" opacity="0" fill="#93c5fd">03 SECURITY &amp; AUTH ISOLATION</text>
+              <text id="t4" x="556" y="134" opacity="0" fill="#86efac">04 DESIGN &amp; 375px PLAYWRIGHT</text>
+            </g>
+          </svg>
+        </div>
+      </section>
+
+      <!-- ACT II -->
+      <section class="scene" id="s2">
+        <div class="s2-wrap">
+          <div class="act-head">
+            <h2>Parallel multi-expert inspection</h2>
+            <span>4 LIVE SESSIONS · VERIFIED EVIDENCE</span>
+          </div>
+          <div class="experts">
+            <div class="expert">
+              <div class="expert-scan" id="sc1"></div>
+              <div>
+                <div class="expert-num">EXPERT 01 // CODE</div>
+                <h3>Invariants</h3>
+                <p>Tracing lock order &amp; retry queues across src/sync.mjs</p>
+              </div>
+              <div class="expert-hit hit-p0" id="h1">P0 · F-004<br>Race drops queued write</div>
+            </div>
+            <div class="expert">
+              <div class="expert-scan" id="sc2"></div>
+              <div>
+                <div class="expert-num">EXPERT 02 // LIVE E2E</div>
+                <h3>Chaos Proxy</h3>
+                <p>Injecting write-500 + server-freeze on :8199</p>
+              </div>
+              <div class="expert-hit hit-p1" id="h2">P1 · F-009<br>Silent retry loses draft</div>
+            </div>
+            <div class="expert">
+              <div class="expert-scan" id="sc3"></div>
+              <div>
+                <div class="expert-num">EXPERT 03 // DESIGN</div>
+                <h3>Mobile UX</h3>
+                <p>Playwright 390×844 &amp; 375×667 capture pass</p>
+              </div>
+              <div class="expert-hit hit-p0" id="h3">P0 · F-014<br>Delete 8px from Save</div>
+            </div>
+            <div class="expert">
+              <div class="expert-scan" id="sc4"></div>
+              <div>
+                <div class="expert-num">EXPERT 04 // LAYOUT</div>
+                <h3>Header Density</h3>
+                <p>Testing compact title shift at 375px width</p>
+              </div>
+              <div class="expert-hit hit-ok" id="h4">P2 · F-011<br>Candidate flagged</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACT III -->
+      <section class="scene" id="s3">
+        <div class="s3-wrap">
+          <div class="act-head">
+            <h2>Adversarial debate before verdict</h2>
+            <span>FRESH CONTEXT · ZERO REVIEWER BIAS</span>
+          </div>
+          <div class="clash">
+            <div class="clash-col" id="col-rev">
+              <span class="role-tag role-rev">Reviewer Proposal</span>
+              <h3>F-011 · Compress header title</h3>
+              <p>Move page title 16px higher to reclaim vertical fold space on mobile viewports.</p>
+              <div class="clash-code">diff: header.title { margin-top: -16px }</div>
+            </div>
+            <div class="clash-divider"></div>
+            <div class="clash-col" id="col-adv">
+              <span class="role-tag role-adv">Solution Advocate · Pushback</span>
+              <h3>fix-regresses at 375px</h3>
+              <p>Verified in Playwright: negative margin overlaps primary action hit-target by 9px on iPhone SE.</p>
+              <div class="clash-code">proof: shots/advocate/375-overlap.png</div>
+            </div>
+          </div>
+          <div class="judge-bar" id="judge-bar">
+            <div>
+              <b>Judge Verdict · .ptal/decisions.jsonl</b><br />
+              <span><strong>F-011 rejected</strong> (regression proven) · <strong>F-014 &amp; F-004 accepted</strong></span>
+            </div>
+            <span class="stamp">D-014 ACCEPT · D-011 REJECT</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ACT IV: Paper-Cut Monograph Report -->
+      <section class="s4-paper" id="s4">
+        <div class="report-sheet">
+          <div class="r-head">
+            <div>
+              <small>PTAL · OFFLINE MONOGRAPH REPORT</small>
+              <h2>report.html</h2>
+            </div>
+            <div class="r-stats">
+              <span><b id="stat-open">2</b>OPEN</span>
+              <span><b id="stat-fix">0</b>FIX</span>
+              <span><b id="stat-rej">1</b>REJECTED</span>
+            </div>
+          </div>
+
+          <div class="r-row" id="row1">
+            <span class="r-sev">P0</span>
+            <div>
+              <div class="r-title">F-014 · Delete account sits 8px from Save</div>
+              <div class="r-sub">shots/user-primary/01-settings.png · Advocate conceded · D-014</div>
+            </div>
+            <div class="r-actions">
+              <span class="r-btn" id="btn-fix-1">Fix</span>
+              <span class="r-btn">Issue</span>
+              <span class="r-btn">Reject</span>
+            </div>
+          </div>
+
+          <div class="r-row" id="row2">
+            <span class="r-sev s-p1">P1</span>
+            <div>
+              <div class="r-title">F-004 · Concurrent retry drops queued write</div>
+              <div class="r-sub">src/sync.mjs:88 · Chaos write-500 repro · D-042</div>
+            </div>
+            <div class="r-actions">
+              <span class="r-btn" id="btn-fix-2">Fix</span>
+              <span class="r-btn">Issue</span>
+              <span class="r-btn">Reject</span>
+            </div>
+          </div>
+
+          <div class="r-row" id="row3">
+            <span class="r-sev s-p2">P2</span>
+            <div>
+              <div class="r-title">F-019 · Empty search state microcopy</div>
+              <div class="r-sub">Pure taste choice · defer-human · D-019</div>
+            </div>
+            <div class="r-actions">
+              <span class="r-btn">Fix</span>
+              <span class="r-btn">Issue</span>
+              <span class="r-btn" id="btn-rej-3">Reject</span>
+            </div>
+          </div>
+
+          <div class="r-toast" id="r-toast">
+            <span><em>✓</em> 2 fixes copied to agent · 1 human rejection synced to .ptal/decisions.jsonl</span>
+            <span>PTAL UI HUB</span>
+          </div>
+        </div>
+
+        <svg class="pointer" id="ptr" viewBox="0 0 24 24">
+          <path d="M4 2 L20 11 L12 13 L9 21 Z" fill="#0b0b0b" stroke="#ffffff" stroke-width="1.5"/>
+        </svg>
+      </section>
+
+      <div class="progress-track"><div class="progress-fill" id="prog"></div></div>
+    </div>
+  </div>
+
+  <script>
+    const DURATION = 13.6;
+    const ACT_STARTS = [0, 3.4, 7.0, 10.2];
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let curT = reduced ? 13.1 : 0;
+    let playing = !reduced;
+    let lastTs = null;
+    let lastAct = -1;
+
+    const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+    const prog = (t, a, b) => clamp((t - a) / (b - a));
+    const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+    const el = (id) => document.getElementById(id);
+
+    function fitStage() {
+      const s = Math.min(window.innerWidth / 1080, window.innerHeight / 608);
+      el('cinema').style.transform = `scale(${s})`;
+    }
+    window.addEventListener('resize', fitStage);
+    fitStage();
+
+    function render(t) {
+      curT = ((t % DURATION) + DURATION) % DURATION;
+      el('prog').style.width = `${(curT / DURATION) * 100}%`;
+      el('hud-tc').textContent = `00:${curT < 10 ? '0' : ''}${curT.toFixed(1)}`;
+      el('blink').style.opacity = Math.floor(curT * 3.4) % 2 === 0 ? '1' : '0.15';
+
+      // ACT I (0 -> 3.4) — snappy 0.22s cross-fades
+      const s1In = easeOut(prog(curT, 0, 0.22));
+      const s1Out = 1 - easeOut(prog(curT, 3.22, 3.46));
+      el('s1').style.opacity = String(s1In * s1Out);
+      el('s1').style.transform = `translateY(${(1 - s1In) * 12}px)`;
+
+      ['p1', 'p2', 'p3', 'p4'].forEach((id, i) => {
+        const p = easeOut(prog(curT, 0.4 + i * 0.16, 1.35 + i * 0.16));
+        el(id).style.strokeDashoffset = String(900 * (1 - p));
+        el(`t${i + 1}`).setAttribute('opacity', String(easeOut(prog(curT, 0.9 + i * 0.16, 1.45 + i * 0.16))));
+      });
+
+      // ACT II (3.4 -> 7.0) — snappy 0.24s transitions
+      const s2In = easeOut(prog(curT, 3.34, 3.58));
+      const s2Out = 1 - easeOut(prog(curT, 6.82, 7.06));
+      el('s2').style.opacity = String(s2In * s2Out);
+      el('s2').style.transform = `scale(${0.985 + 0.015 * s2In})`;
+
+      [1, 2, 3, 4].forEach((n, i) => {
+        const scanP = prog(curT, 3.6 + i * 0.22, 5.2 + i * 0.18);
+        const scanEl = el(`sc${n}`);
+        scanEl.style.opacity = scanP > 0 && scanP < 1 ? '1' : '0';
+        scanEl.style.top = `${scanP * 100}%`;
+
+        const hitP = easeOut(prog(curT, 4.55 + i * 0.24, 4.95 + i * 0.24));
+        const hitEl = el(`h${n}`);
+        hitEl.style.opacity = String(hitP);
+        hitEl.style.transform = `translateY(${(1 - hitP) * 8}px)`;
+      });
+
+      // ACT III (7.0 -> 10.2) — crisp 0.24s cut
+      const s3In = easeOut(prog(curT, 6.94, 7.18));
+      const s3Out = 1 - easeOut(prog(curT, 10.02, 10.24));
+      el('s3').style.opacity = String(s3In * s3Out);
+
+      const advP = easeOut(prog(curT, 7.6, 7.95));
+      el('col-adv').style.opacity = String(advP);
+      el('col-adv').style.transform = `translateX(${(1 - advP) * 16}px)`;
+
+      const jP = easeOut(prog(curT, 8.5, 8.85));
+      el('judge-bar').style.opacity = String(jP);
+      el('judge-bar').style.transform = `translateY(${(1 - jP) * 12}px)`;
+
+      // ACT IV (10.2 -> 13.6): Brisk 0.34s paper wipe reveal
+      const wipe = easeOut(prog(curT, 10.08, 10.42));
+      el('s4').style.clipPath = `inset(0 ${(1 - wipe) * 100}% 0 0)`;
+      el('hud').style.opacity = String(1 - wipe);
+
+      const fix1 = curT >= 11.0;
+      const fix2 = curT >= 11.7;
+      const rej3 = curT >= 12.35;
+
+      el('btn-fix-1').classList.toggle('active-fix', fix1);
+      el('row1').classList.toggle('resolved', fix1);
+      el('btn-fix-2').classList.toggle('active-fix', fix2);
+      el('row2').classList.toggle('resolved', fix2);
+      el('btn-rej-3').classList.toggle('active-rej', rej3);
+      el('row3').classList.toggle('resolved', rej3);
+
+      el('stat-open').textContent = String(2 - (fix1 ? 1 : 0) - (fix2 ? 1 : 0));
+      el('stat-fix').textContent = String((fix1 ? 1 : 0) + (fix2 ? 1 : 0));
+      el('stat-rej').textContent = String(1 + (rej3 ? 1 : 0));
+
+      const toastP = easeOut(prog(curT, 12.5, 12.82));
+      el('r-toast').style.opacity = String(toastP);
+      el('r-toast').style.transform = `translateY(${(1 - toastP) * 6}px)`;
+
+      // Pointer smoothly hitting Fix 1 -> Fix 2 -> Reject 3
+      const ptr = el('ptr');
+      if (curT >= 10.55 && curT < 13.3) {
+        ptr.style.opacity = '1';
+        let x = 76, y = 41;
+        if (curT < 11.0) {
+          const p = easeOut(prog(curT, 10.55, 10.95));
+          x = 60 + p * 16; y = 26 + p * 15;
+        } else if (curT < 11.7) {
+          const p = easeOut(prog(curT, 11.12, 11.65));
+          x = 76; y = 41 + p * 12.5;
+        } else {
+          const p = easeOut(prog(curT, 11.82, 12.3));
+          x = 76 + p * 12.5; y = 53.5 + p * 12.5;
+        }
+        ptr.style.left = `${x}%`;
+        ptr.style.top = `${y}%`;
+      } else {
+        ptr.style.opacity = '0';
+      }
+
+      let act = 0;
+      if (curT < 3.4) {
+        act = 0;
+        el('act-label').textContent = 'ACT I // AGENT FAN-OUT';
+        el('hud-left').textContent = '4 PARALLEL SESSIONS · ISOLATED CONTEXTS';
+      } else if (curT < 7.0) {
+        act = 1;
+        el('act-label').textContent = 'ACT II // MULTI-EXPERT REVIEW';
+        el('hud-left').textContent = 'INVARIANTS · CHAOS PROXY · PLAYWRIGHT DESIGN';
+      } else if (curT < 10.2) {
+        act = 2;
+        el('act-label').textContent = 'ACT III // ADVOCATE & JUDGE';
+        el('hud-left').textContent = 'EVIDENCE-BACKED PUSHBACK · APPEND-ONLY LEDGER';
+      } else {
+        act = 3;
+      }
+
+      if (act !== lastAct) {
+        lastAct = act;
+        try { parent.postMessage({ type: 'ptal-cinema-act', act }, '*'); } catch {}
+      }
+    }
+
+    function loop(ts) {
+      if (lastTs == null) lastTs = ts;
+      const dt = Math.min((ts - lastTs) / 1000, 0.08);
+      lastTs = ts;
+      if (playing) {
+        render(curT + dt);
+        try { parent.postMessage({ type: 'tick', t: curT, duration: DURATION }, '*'); } catch {}
+      }
+      requestAnimationFrame(loop);
+    }
+
+    window.__cinemaSeek = (t) => { playing = false; render(t); };
+    window.addEventListener('message', (ev) => {
+      if (!ev.data) return;
+      if (ev.data.type === 'play') { playing = true; lastTs = null; }
+      if (ev.data.type === 'pause') { playing = false; }
+      if (ev.data.type === 'seek') {
+        render(ev.data.t);
+        if (ev.data.play) { playing = true; lastTs = null; }
+      }
+      if (ev.data.type === 'act' && ACT_STARTS[ev.data.act] != null) {
+        render(ACT_STARTS[ev.data.act] + 0.12);
+        playing = true;
+        lastTs = null;
+      }
+    });
+
+    render(curT);
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>

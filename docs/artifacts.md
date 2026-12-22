@@ -1,14 +1,18 @@
 # Artifact walkthrough
 
-A pass writes run artifacts inside the run directory created by `npx ptal start` (symlinked at `<workDir>/current`) or a temporary run folder chosen by the agent. `/ptal`, `/ptal-e2e`, and `/ptal-design` manage this for you.
+Run artifacts live inside the directory created by `npx ptal start` (symlinked at `<workDir>/current`) or a temporary run folder managed by the skill. Persistent decisions and product knowledge live in `.ptal/` inside your repo.
 
-| Order | File | Mode | What it contains |
-|---|---|---|---|
-| 1 | `app-model.md` | qa, design, redesign | Optional notes on what the product is, who it is for, screens, entities, roles, and key states (written by the agent when exploring an unfamiliar repo) |
-| 2 | `scenarios.md` | qa | Optional planned journeys ranked by risk, value, and coverage, including multi-user sync when the app has shared state |
-| 3 | `findings.jsonl` / `report-input.json` | qa, design | Flexible JSON or JSONL finding records written by the agent (`cujs`, `rechecks`, and `items` with evidence pointers) |
-| 4 | `report.md` | qa, design | Optional Markdown summary written by the agent |
-| 5 | `report.html` | qa, design | Interactive HTML report rendered under `<tmpdir>/ptal-reports/` (or `--out <file>`) with screenshots, traces, transcripts, and live decisions |
+## Run outputs
+
+| Order | File | Modes | Contents |
+| :--- | :--- | :--- | :--- |
+| 1 | `app-model.md` | qa, design, redesign | Screens, entities, roles, permissions, and key states |
+| 2 | `scenarios.md` | qa | Ranked journeys and multi-actor sync points |
+| 3 | `findings.jsonl` / `report-input.json` | qa, design | Verified findings, CUJs, rechecks, and evidence pointers |
+| 4 | `report.md` | qa, design | Optional Markdown summary |
+| 5 | `report.html` | qa, design | Self-contained interactive HTML report under `<tmpdir>/ptal-reports/` |
+
+## Directory layout
 
 ```text
 <runDir>/
@@ -19,27 +23,28 @@ A pass writes run artifacts inside the run directory created by `npx ptal start`
   shots/<slot>/01-settings.png
   traces/<slot>/01-orders.trace.json
   transcripts/<slot>/01-help.transcript.json
-  faults.jsonl
-  chaos.jsonl
-  scenario.log
+  faults.jsonl · chaos.jsonl · scenario.log
   design-review-shots/design-findings.json
   design-review-shots/design-assessment.md
   proposals/<slug>.html
+
 <tmpdir>/ptal-reports/
-  <slug>-<timestamp>-<rand>.html   # served QA report.html or design-review.html
-.ptal/decisions.jsonl              # canonical append-only decision ledger
-.ptal/rejections.md                # synced human-readable rejections baseline
-.ptal/rounds.md                    # append-only round history table
-.ptal/product-book.json            # optional editorial Product Book spec
-.ptal/product-map.json
-.ptal/product-map.md
-.ptal/product-map.html
-.ptal/product-summary.md
+  <slug>-<timestamp>-<rand>.html   # served QA report or design-review preview
+
+.ptal/
+  decisions.jsonl                  # canonical append-only decision ledger
+  rejections.md                    # synced human-readable rejections baseline
+  rounds.md                        # append-only round history table
+  product-book.json                # optional Product Book source (on-demand)
+  product-map.{json,md,html}       # compiled by /ptal-mind-map only
+  product-summary.md               # concise map for advocate and judge
 ```
 
-`.ptal/decisions.jsonl` (the canonical append-only decision ledger) and `.ptal/rejections.md` (the synced human-readable rejections baseline) live in the repo outside the run directory and carry across rounds. `.ptal/product-map.json` (plus `product-map.md`, offline `product-map.html`, and `product-summary.md`) is built **on demand only** via `/ptal-mind-map` (`npx ptal mind-map`) — never refreshed automatically during `/ptal`, `/ptal-e2e`, `/ptal-design`, `/ptal-redesign`, or decision appends. For `/ptal-design` (tactical) and `/ptal-redesign` (radical), the agent drives Playwright directly (or captures CLI/API before/after diffs), writes `design-findings.json` and an optional `design-assessment.md`, runs fresh advocate/judge debate, and renders the interactive preview with `npx ptal report --design`.
+## Offline HTML reports
 
-`npx ptal report` renders an interactive HTML report from `report-input.json` or `findings.jsonl` without overwriting prior reports. The main table sorts and filters by severity, title, what happened, why it matters, fix, risks, and decision. Each row opens onto causal repro steps, embedded screenshots with a lightbox, traces/transcripts, the advocate's case, and the judge's rationale. Selecting **Reject** in a served report (or in `npx ptal ui`) records to both `.ptal/decisions.jsonl` and `.ptal/rejections.md`. The HTML embeds its assets inline with no external images or scripts, so saved reports open offline. The pictures below are an example of a rendered `report.html` (a made-up settings screen, so you can see the shape before your first run). The same page is [samples/report.html](samples/report.html).
+`npx ptal report` (and `--design` for before/after previews) renders a unique file with all assets embedded inline — no external images or scripts required. When served locally (or opened inside `npx ptal ui`), selecting **Reject** appends to both `.ptal/decisions.jsonl` and `.ptal/rejections.md`.
+
+Example output ([samples/report.html](samples/report.html)):
 
 ![Example report.html: an accepted finding and the screenshot it cites](samples/report-findings.png)
 

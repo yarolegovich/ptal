@@ -4,88 +4,119 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Examples — PTAL</title>
-  <meta name="description" content="Runnable PTAL examples: basic-web, catalog, buggy-shop, buggy-api, buggy-cli, deployed-web, and rn-splittab." />
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <meta name="description" content="Seven runnable PTAL examples covering web apps, APIs, CLIs, React Native Web, and deployed hosts." />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
-      <nav class="nav" aria-label="Primary">
-        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
-        <a data-nav="qa.html" href="qa.html">QA flow</a>
-        <a data-nav="design.html" href="design.html">Design</a>
-        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
-        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
-        <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
-      </nav>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">PTAL<em>.</em></span>
+        <span class="brand-sub">Please Take Agentic Look</span>
+      </a>
+      <div class="header-right">
+        <nav class="nav" aria-label="Primary">
+          <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+          <a data-nav="qa.html" href="qa.html">QA flow</a>
+          <a data-nav="design.html" href="design.html">Design</a>
+          <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+          <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+          <a data-nav="examples.html" href="examples.html">Examples</a>
+          <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
+        </nav>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Dark</button>
+      </div>
     </div>
   </header>
 
   <header class="doc-hero">
     <div class="doc-hero-inner">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>06 / Examples</p>
       <h1>Examples</h1>
-      <p>Seven sample apps under <code>examples/</code> — local proxy, multi-page catalog, planted web/API/CLI bugs, direct mode, and React Native Web.</p>
+      <p>Seven runnable targets under <code>examples/</code> — copy a config or run a planted-bug harness directly.</p>
     </div>
   </header>
 
-  <main class="wrap prose">
-    <div class="pair">
-      <article class="panel">
-        <h3>basic-web</h3>
-        <p>Minimal Vite + API style config for local proxy mode.
-          Start from <code>examples/basic-web/ptal.config.mjs</code>.</p>
-      </article>
-      <article class="panel">
-        <h3>catalog</h3>
-        <p>Multi-page sample app for modeling and design capture — login, items,
-          admin, settings. Good for app-model smoke checks.</p>
-      </article>
-      <article class="panel">
-        <h3>buggy-shop</h3>
-        <p>Planted layout and flow bugs. End-to-end CI runner:</p>
-        <pre style="margin-top:0.75rem;box-shadow:none"><code>node examples/buggy-shop/run-ci.mjs</code></pre>
-      </article>
-      <article class="panel">
-        <h3>buggy-api</h3>
-        <p>HTTP API target (<code>target.kind: 'api'</code>) with multi-user
-          slots and fault/chaos proxy support.</p>
-      </article>
-      <article class="panel">
-        <h3>buggy-cli</h3>
-        <p>CLI target (<code>target.kind: 'cli'</code>) exercised in isolated
-          temp-<code>HOME</code> sandboxes with concurrency and signal tests.</p>
-      </article>
-      <article class="panel">
-        <h3>rn-splittab</h3>
-        <p>Simple 3-tab React Native expense splitter (rendered via
-          <code>react-native-web</code> + Vite) with a shared Node API, multi-user
-          slots (<code>alice</code>, <code>bob</code>, <code>chaos</code>,
-          <code>iphone-se</code>), and realistic bugs + intentional rules for
-          test-reviewing PTAL.</p>
-      </article>
-      <article class="panel">
-        <h3>deployed-web</h3>
-        <p>Direct-mode config pointed at a public page. Auth via
-          <code>storageState</code>; no local proxy.</p>
-      </article>
-    </div>
+  <main class="wrap">
+    <section class="section">
+      <div class="ruled-grid cols-2">
+        <article class="cell">
+          <div class="cell-top">
+            <h3>basic-web</h3>
+            <span class="tag">WEB · PROXY</span>
+          </div>
+          <p>Minimal Vite + API local proxy starter. Begin from <code>examples/basic-web/ptal.config.mjs</code>.</p>
+        </article>
 
-    <h2>Sample report</h2>
-    <p>Static HTML report shown in the artifact walkthrough:</p>
-    <ul>
-      <li><a href="samples/report.html">samples/report.html</a></li>
-      <li><a href="samples/report-findings.png">report-findings.png</a></li>
-      <li><a href="samples/report-decisions.png">report-decisions.png</a></li>
-    </ul>
+        <article class="cell">
+          <div class="cell-top">
+            <h3>catalog</h3>
+            <span class="tag">WEB · MULTI-PAGE</span>
+          </div>
+          <p>Login, items, admin, and settings screens for app-model smoke checks and design captures.</p>
+        </article>
+
+        <article class="cell">
+          <div class="cell-top">
+            <h3>buggy-shop</h3>
+            <span class="tag tag-p0">WEB · CI HARNESS</span>
+          </div>
+          <p>Planted layout and flow bugs with an end-to-end runner: <code>node examples/buggy-shop/run-ci.mjs</code>.</p>
+        </article>
+
+        <article class="cell">
+          <div class="cell-top">
+            <h3>buggy-api</h3>
+            <span class="tag tag-info">API</span>
+          </div>
+          <p>HTTP API target (<code>target.kind: 'api'</code>) with multi-user slots and fault/chaos proxy.</p>
+        </article>
+
+        <article class="cell">
+          <div class="cell-top">
+            <h3>buggy-cli</h3>
+            <span class="tag">CLI</span>
+          </div>
+          <p>CLI target (<code>target.kind: 'cli'</code>) driven in isolated temp-<code>HOME</code> sandboxes with signal tests.</p>
+        </article>
+
+        <article class="cell">
+          <div class="cell-top">
+            <h3>rn-splittab</h3>
+            <span class="tag tag-p1">RN-WEB</span>
+          </div>
+          <p>3-tab React Native Web expense splitter with Node API, 4 slots (<code>alice</code>, <code>bob</code>, <code>chaos</code>, <code>iphone-se</code>), and realistic bugs + intentional rules.</p>
+        </article>
+
+        <article class="cell">
+          <div class="cell-top">
+            <h3>deployed-web</h3>
+            <span class="tag">DIRECT</span>
+          </div>
+          <p>Direct-mode config targeting a deployed URL via Playwright <code>storageState</code> — no local proxy.</p>
+        </article>
+
+        <a class="cell" href="samples/report.html">
+          <div class="cell-top">
+            <h3>Sample report.html</h3>
+            <span class="tag tag-ok">OFFLINE</span>
+          </div>
+          <p>Interactive Monograph report artifact with embedded screenshots and reconciled audit trail.</p>
+          <span class="cell-arrow">Open sample →</span>
+        </a>
+      </div>
+    </section>
   </main>
+
+  <nav class="page-nav" aria-label="Pagination">
+    <a href="decisions.html">← Decisions &amp; mind map</a>
+    <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI reference →</a>
+  </nav>
 
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>PTAL docs</span>
-      <span><a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI reference →</a></span>
+      <span>PTAL — Please Take Agentic Look · MIT</span>
+      <span><a href="index.html">Home</a> · <a href="https://github.com/yarolegovich/ptal#readme">README</a></span>
     </div>
   </footer>
   <script src="assets/site.js"></script>

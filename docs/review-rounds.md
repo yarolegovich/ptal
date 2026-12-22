@@ -1,19 +1,31 @@
 # Review rounds & decisions
 
-`/ptal`, `/ptal-e2e`, and `/ptal-design` are rounds. The run directory is temporary. The canonical append-only decision ledger lives in `.ptal/decisions.jsonl` and stays in the repo across rounds; `.ptal/rejections.md` is the synced human-readable rejections baseline.
+Every `/ptal`, `/ptal-e2e`, `/ptal-design`, and `/ptal-redesign` pass is a round. Run artifacts are temporary; `.ptal/decisions.jsonl` (canonical append-only ledger), `.ptal/rejections.md` (synced human rejections), and `.ptal/rounds.md` (round history) persist in the repo.
 
-Each round ends in the same three steps:
+## End-of-round sequence
 
-1. **Ledger match.** The orchestrator compares open candidates directly against `.ptal/decisions.jsonl`. Matching is fingerprint identity first, then a semantic pass on the same screen. A candidate a prior decision already covers is held back and listed as previously decided, unless a `reopen_if` trigger fires (`code_refs_changed`, new evidence kind, or severity escalation). Opposite-direction proposals against an accepted decision are flip-flops and auto-rejected without new evidence. An accepted item that reappears is raised as a regression of its original decision id. A missing ledger holds nothing back. A line whose `decided_by` starts with `human:` is never overturned.
-2. **Solution advocate.** A separate subagent with a fresh context sees each remaining finding and its evidence, not the reviewer's private notes. It argues for the current behavior with checkable evidence, or it concedes. It records exactly one evidence-backed position per finding and at most one rebuttal, so a later round does not flip that position. One pass. It does not file new findings or append ledger lines. Testers and the design reviewer do not take this role. By default it runs for findings at least as severe as P2 (P0 is the most severe), and every radical finding qualifies at any severity. The advocate and the judge read `.ptal/product-summary.md` when they need the product mind map (features, loops, mechanics, and ledger ids).
-3. **Adjudication.** A different subagent, the judge, also with a fresh context, appends one verdict line to `.ptal/decisions.jsonl`. The judge did not write the finding and did not write the advocate's case. Verdicts are `accept`, `accept-modified`, `reject`, `defer-human`, and `needs-evidence`. At most one reviewer rebuttal and one `needs-evidence` retest, then a final verdict other than `needs-evidence`.
+| Step | Actor | Action |
+| :--- | :--- | :--- |
+| 1. **Ledger match** | Orchestrator | Compares open candidates against `.ptal/decisions.jsonl` by fingerprint identity, then semantic match on the same screen. Holds back settled items unless a `reopen_if` trigger fires (`code_refs_changed`, new evidence kind, or severity escalation). Reappearing accepted items raise regressions; opposite-direction proposals against an accepted decision auto-reject as flip-flops. |
+| 2. **Solution advocate** | Separate subagent (`ptal-advocate`) | Sees only remaining findings and cited evidence in a fresh context (no reviewer private notes). Defends the current behavior with checkable evidence or concedes — one position per finding, at most one rebuttal, no new findings or ledger writes. Runs for `P2`+ and all `radical` design proposals. |
+| 3. **Adjudication** | Separate subagent (`ptal-adjudicate`) | Independent judge weighs both sides (reading `.ptal/product-summary.md` when needed) and issues one verdict per item. At most one reviewer rebuttal and one `needs-evidence` retest before a final verdict. |
 
-The advocate and judge run as separate fresh-context subagents (`ptal-advocate` and `ptal-adjudicate`) and reply in plain Markdown; the orchestrator appends new verdicts directly to `.ptal/decisions.jsonl` (never overturning `human:*` lines).
+The advocate and judge reply in plain Markdown; the orchestrator appends new verdicts to `.ptal/decisions.jsonl`. Testers and design reviewers never play advocate or judge.
 
-The `.ptal/decisions.jsonl` ledger is append-only. The next round adds a line and leaves earlier lines as they are. Each line carries a fingerprint (`kind`, `screen`, `component`, `lens`, `claim`) and `direction`, which records which way the change would move the product, so a later round can see an opposite proposal. Lines with `decided_by` starting with `human:` are final unless explicitly marked `action: "reopen"`. A design finding carries the same `direction`. Its `tier` is `tactical` (a local change) or `radical` (a flow or information-architecture change, with rationale and risk). Every radical item goes through the solution advocate. When the dispute is only about taste, `defaultVerdict` is `defer-human`. `reopen_if` records when that later round should look again (for example `code_refs_changed`). `commit` and `code_refs` name the code the verdict cited.
+## Verdicts
 
-`report.html` keeps accepted findings in the main table, with their screenshots, a decision column, and a contested badge. Each row drills into the advocate's case and the judge's rationale. Rejected, deferred, and previously decided items go in their own sections with the reason.
+| Verdict | Meaning |
+| :--- | :--- |
+| `accept` | Confirmed finding; stays in the main report table. |
+| `accept-modified` | Valid finding with a narrower or safer fix. |
+| `reject` | Disproved or fix regresses; held back in future rounds. |
+| `defer-human` | Taste or product tradeoff with no harm evidence (`defaultVerdict` for taste disputes). |
+| `needs-evidence` | Requires one targeted retest before a final verdict. |
 
-When a human selects `reject` in a served HTML report or in `ptal ui`, PTAL records a final `decided_by: "human:ui"` rejection in `.ptal/decisions.jsonl` and mirrors a concise bullet into `.ptal/rejections.md` so both the structured ledger (used by `ptal mind-map` and `ptal ui`) and the human-readable baseline stay in sync.
+## Ledger & baseline rules
 
-Each completed round appends one summary row to `.ptal/rounds.md`. Subsequent rounds read `.ptal/rounds.md` to rotate behavioral personas across slots and check recent `git log` commits for a wildcard pass. Open GitHub issues matching `"Found by PTAL"` can optionally be checked via `gh` and assigned to clean sessions before chaos begins.
+- **Append-only**: Later rounds append lines to `.ptal/decisions.jsonl`; earlier lines stay untouched.
+- **Fingerprint & direction**: Each record stores `fingerprint` (`kind`, `screen`, `component`, `lens`, `claim`), `direction`, `commit`, `code_refs`, and optional `reopen_if`. Design findings also carry `tier` (`tactical` or `radical`).
+- **Human finality**: Lines whose `decided_by` starts with `human:` are never overturned unless explicitly marked `action: "reopen"`.
+- **Live UI sync**: Clicking **Reject** in a served `report.html` or `npx ptal ui` writes `decided_by: "human:ui"` to `.ptal/decisions.jsonl` and mirrors a bullet into `.ptal/rejections.md`.
+- **Cross-round memory**: Each round appends a row to `.ptal/rounds.md`, which subsequent `/ptal-e2e` rounds use to rotate personas and pick wildcard targets from recent `git log` commits (plus optional `gh` open-issue rechecks for `"Found by PTAL"`).

@@ -4,87 +4,127 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>QA flow — PTAL</title>
-  <meta name="description" content="How a PTAL QA pass discovers the app, drives multi-user journeys, injects faults, and writes an offline report." />
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <meta name="description" content="How PTAL models an app, runs isolated multi-user sessions, injects live faults, and renders offline reports." />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
-      <nav class="nav" aria-label="Primary">
-        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
-        <a data-nav="qa.html" href="qa.html">QA flow</a>
-        <a data-nav="design.html" href="design.html">Design</a>
-        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
-        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
-        <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
-      </nav>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">PTAL<em>.</em></span>
+        <span class="brand-sub">Please Take Agentic Look</span>
+      </a>
+      <div class="header-right">
+        <nav class="nav" aria-label="Primary">
+          <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+          <a data-nav="qa.html" href="qa.html">QA flow</a>
+          <a data-nav="design.html" href="design.html">Design</a>
+          <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+          <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+          <a data-nav="examples.html" href="examples.html">Examples</a>
+          <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
+        </nav>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Dark</button>
+      </div>
     </div>
   </header>
 
   <header class="doc-hero">
     <div class="doc-hero-inner">
-      <h1>QA &amp; Review flows</h1>
-      <p>Use <code>/ptal</code> for a lean multi-angle repository review (correctness/invariants/state-lifecycle, security, performance) or <code>/ptal-e2e</code> for full live Playwright, API, and CLI sessions with fault injection and chaos.</p>
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>02 / QA &amp; Review</p>
+      <h1>QA &amp; review flows</h1>
+      <p>Run <code>/ptal</code> for lean static review or <code>/ptal-e2e</code> for live web, API, and CLI execution under real faults.</p>
     </div>
   </header>
 
-  <main class="wrap prose">
-    <h2>Phases</h2>
-    <div class="flow">
-      <article class="flow-step"><div>
-        <h3>Understand</h3>
-        <p>The agent reads the repo (README, router, API schema) and writes <code>app-model.md</code>.</p>
-      </div></article>
-      <article class="flow-step"><div>
-        <h3>Plan</h3>
-        <p>The agent ranks journeys in <code>scenarios.md</code>, including a multi-actor interaction with sync points.</p>
-      </div></article>
-      <article class="flow-step"><div>
-        <h3>Execute</h3>
-        <p><code>ptal start</code> exposes isolated localhost slot URLs (or use a running URL directly). Parallel testers drive Playwright, <code>fetch</code>/<code>curl</code>, or isolated temp-<code>HOME</code> shells.</p>
-      </div></article>
-      <article class="flow-step"><div>
-        <h3>Faults</h3>
-        <p><code>ptal faults</code> and <code>ptal chaos</code> inject live HTTP failures (tagged <code>X-PTAL-Fault</code>) and scoped process faults without restarting the run.</p>
-      </div></article>
-      <article class="flow-step"><div>
-        <h3>Report</h3>
-        <p>After fresh-context verification, advocate pushback, and judge verdicts, <code>ptal report</code> renders and serves an interactive HTML report.</p>
-      </div></article>
-    </div>
+  <main class="wrap">
+    <section class="section">
+      <div class="sec-head">
+        <h2>Phases</h2>
+        <span class="sec-num">01 → 05</span>
+      </div>
+      <div class="flow-strip steps-5">
+        <article class="flow-step">
+          <h3>Understand</h3>
+          <p>Read router, schema, and docs to map screens, roles, and invariants in <code>app-model.md</code>.</p>
+        </article>
+        <article class="flow-step">
+          <h3>Plan</h3>
+          <p>Rank journeys in <code>scenarios.md</code>, including multi-actor cases with sync points.</p>
+        </article>
+        <article class="flow-step">
+          <h3>Execute</h3>
+          <p>Drive isolated Playwright origins, <code>fetch</code>/<code>curl</code> clients, or temp-<code>HOME</code> CLI sandboxes.</p>
+        </article>
+        <article class="flow-step">
+          <h3>Faults</h3>
+          <p>Inject HTTP errors (<code>X-PTAL-Fault</code>) via <code>ptal faults</code> and process kills via <code>ptal chaos</code>.</p>
+        </article>
+        <article class="flow-step">
+          <h3>Report</h3>
+          <p>Verify evidence, debate via advocate and judge, and render interactive <code>report.html</code>.</p>
+        </article>
+      </div>
+    </section>
 
-    <h2>Artifacts</h2>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Order</th><th>File</th><th>Contents</th></tr></thead>
-        <tbody>
-          <tr><td>1</td><td><code>app-model.md</code></td><td>Screens, entities, roles, permissions, key states</td></tr>
-          <tr><td>2</td><td><code>scenarios.md</code></td><td>Ranked journeys + multi-user case</td></tr>
-          <tr><td>3</td><td><code>findings.jsonl</code> / <code>report-input.json</code></td><td>Verified findings, CUJs, rechecks, and evidence pointers</td></tr>
-          <tr><td>4</td><td><code>shots/</code>, <code>traces/</code>, <code>transcripts/</code></td><td>Screenshots, HTTP traces, CLI transcripts, and fault/chaos logs</td></tr>
-          <tr><td>5</td><td><code>report.md</code> / <code>report.html</code></td><td>Interactive HTML report with live Reject → ledger sync</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <p>Full walkthrough (tree, design-review shots, sample images):
-      <a href="https://github.com/yarolegovich/ptal/blob/main/docs/artifacts.md">artifacts.md</a>. The decisions ledger,
-      rejections baseline, rounds table, and on-demand Product Book sit under <code>.ptal/</code> and can be browsed together
-      via <code>npx ptal ui</code>.</p>
+    <div class="prose">
+      <h2>Multi-user isolation</h2>
+      <p>
+        Every slot binds its own localhost origin so cookies and <code>localStorage</code> never bleed across personas,
+        while sharing one live backend so cross-user flows (invite → accept, concurrent edits) stay real.
+      </p>
 
-    <h2>Multi-user isolation</h2>
-    <p>Each slot has its own origin (for example <code>http://127.0.0.1:8101</code>).
-      Cookies stay on that host. Slots share one backend so invite → accept and
-      similar cross-user effects are real. The chaos slot can take fault presets
-      without poisoning other users.</p>
+      <div class="diagram" aria-label="Multi-origin slot isolation diagram">
+        <div class="diagram-label">Local proxy topology · ptal start</div>
+        <div class="arch-row">
+          <div class="arch-node">
+            <b>:8101 · user-primary</b>
+            <span>Clean session · own cookies</span>
+          </div>
+          <div class="arch-arrow">→</div>
+          <div class="arch-node">
+            <b>Shared Backend + Sync</b>
+            <span><code>:8080</code> API + <code>:8100/_ptal/sync</code></span>
+          </div>
+          <div class="arch-arrow">←</div>
+          <div class="arch-node is-signal">
+            <b>:8199 · chaos-network</b>
+            <span>Fault-injected · <code>X-PTAL-Fault</code></span>
+          </div>
+        </div>
+      </div>
+
+      <h2>Run artifacts</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>File</th><th>Purpose</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td><code>app-model.md</code></td><td>Screens, entities, roles, permissions, and key states</td></tr>
+            <tr><td>2</td><td><code>scenarios.md</code></td><td>Ranked journeys and multi-actor sync points</td></tr>
+            <tr><td>3</td><td><code>findings.jsonl</code> / <code>report-input.json</code></td><td>Verified findings, CUJs, rechecks, and evidence pointers</td></tr>
+            <tr><td>4</td><td><code>shots/</code>, <code>traces/</code>, <code>transcripts/</code></td><td>Screenshots, HTTP traces, CLI logs, fault &amp; chaos logs</td></tr>
+            <tr><td>5</td><td><code>report.md</code> / <code>report.html</code></td><td>Self-contained report with live Reject → ledger sync</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>
+        Full tree and sample report walkthrough:
+        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/artifacts.md">artifacts.md</a>.
+        Non-visual API &amp; CLI targets:
+        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/non-visual.md">non-visual.md</a>.
+      </p>
+    </div>
   </main>
+
+  <nav class="page-nav" aria-label="Pagination">
+    <a href="quickstart.html">← Quickstart</a>
+    <a href="design.html">Design review →</a>
+  </nav>
 
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>PTAL docs</span>
-      <span><a href="design.html">Design review →</a></span>
+      <span>PTAL — Please Take Agentic Look · MIT</span>
+      <span><a href="index.html">Home</a> · <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a></span>
     </div>
   </footer>
   <script src="assets/site.js"></script>

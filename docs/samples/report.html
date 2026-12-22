@@ -1,162 +1,441 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <title>Example PTAL report</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PTAL — Example report.html</title>
   <style>
     :root {
-      color-scheme: light;
-      --paper: #f3efe6;
-      --ink: #1c1915;
-      --muted: #5c564c;
-      --line: #e2d9cc;
-      --card: #fffdf8;
-      --accept: #1f6b4a;
-      --accept-bg: #e5f4ec;
-      --reject: #9a3412;
-      --reject-bg: #fde8df;
-      --defer: #854d0e;
-      --defer-bg: #fbf3d5;
-      --prior: #44403c;
-      --prior-bg: #ece7df;
+      color-scheme: light dark;
+      --bg: #ffffff;
+      --surface: #fafafa;
+      --border: #e4e4e7;
+      --rule: #0b0b0b;
+      --ink: #0b0b0b;
+      --muted: #4a4a4a;
+      --faint: #6e6e73;
+      --signal: #dc2626;
+      --signal-bg: #fef2f2;
+      --signal-bd: #fecaca;
+      --ok: #15803d;
+      --ok-bg: #f0fdf4;
+      --ok-bd: #bbf7d0;
+      --p1: #c2410c;
+      --p1-bg: #fff7ed;
+      --p1-bd: #fed7aa;
+      --info: #1d4ed8;
+      --info-bg: #eff6ff;
+      --info-bd: #bfdbfe;
+      --sans: -apple-system, BlinkMacSystemFont, "Helvetica Neue", Helvetica, Arial, sans-serif;
+      --mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0b0b0c;
+        --surface: #121214;
+        --border: #27272c;
+        --rule: #f4f4f5;
+        --ink: #f4f4f5;
+        --muted: #b4b4bc;
+        --faint: #84848f;
+        --signal: #f87171;
+        --signal-bg: rgba(248, 113, 113, 0.10);
+        --signal-bd: rgba(248, 113, 113, 0.34);
+        --ok: #4ade80;
+        --ok-bg: rgba(74, 222, 128, 0.10);
+        --ok-bd: rgba(74, 222, 128, 0.30);
+        --p1: #fb923c;
+        --p1-bg: rgba(251, 146, 60, 0.12);
+        --p1-bd: rgba(251, 146, 60, 0.36);
+        --info: #60a5fa;
+        --info-bg: rgba(96, 165, 250, 0.10);
+        --info-bd: rgba(96, 165, 250, 0.32);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0b0b0c;
+      --surface: #121214;
+      --border: #27272c;
+      --rule: #f4f4f5;
+      --ink: #f4f4f5;
+      --muted: #b4b4bc;
+      --faint: #84848f;
+      --signal: #f87171;
+      --signal-bg: rgba(248, 113, 113, 0.10);
+      --signal-bd: rgba(248, 113, 113, 0.34);
+      --ok: #4ade80;
+      --ok-bg: rgba(74, 222, 128, 0.10);
+      --ok-bd: rgba(74, 222, 128, 0.30);
+      --p1: #fb923c;
+      --p1-bg: rgba(251, 146, 60, 0.12);
+      --p1-bd: rgba(251, 146, 60, 0.36);
+      --info: #60a5fa;
+      --info-bg: rgba(96, 165, 250, 0.10);
+      --info-bd: rgba(96, 165, 250, 0.32);
+    }
+
     * { box-sizing: border-box; }
-    html, body { margin: 0; background: var(--paper); color: var(--ink); }
-    body {
-      font: 15px/1.45 "Segoe UI", Helvetica, Arial, sans-serif;
-      padding: 28px 32px 40px;
+    html, body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 14px/1.55 var(--sans);
+      -webkit-font-smoothing: antialiased;
     }
-    header { display: flex; justify-content: space-between; gap: 24px; align-items: flex-start; }
+    .page {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 26px 36px 28px;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 20px;
+      padding-bottom: 18px;
+      border-bottom: 1.5px solid var(--rule);
+    }
     .eyebrow {
-      margin: 0 0 4px;
-      font-size: 12px;
-      letter-spacing: 0.08em;
+      margin: 0 0 6px;
+      font: 500 10.5px/1 var(--mono);
+      letter-spacing: 0.11em;
+      text-transform: uppercase;
+      color: var(--faint);
+    }
+    .eyebrow b { color: var(--signal); font-weight: 600; }
+    h1 {
+      margin: 0;
+      font: 700 28px/1.06 var(--sans);
+      letter-spacing: -0.035em;
+    }
+    .meta {
+      margin: 6px 0 0;
+      font: 400 11.5px/1.4 var(--mono);
+      color: var(--faint);
+    }
+    .offline-pill {
+      font: 500 10.5px/1 var(--mono);
+      letter-spacing: 0.06em;
       text-transform: uppercase;
       color: var(--muted);
-    }
-    h1 { margin: 0; font-size: 28px; letter-spacing: -0.03em; }
-    h2 { margin: 0 0 12px; font-size: 18px; }
-    .example {
-      border: 1px solid #c4b8a4;
-      background: #fff;
-      border-radius: 999px;
-      padding: 6px 12px;
-      font-size: 12px;
-      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
       white-space: nowrap;
     }
-    .meta { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
-    .counts { display: flex; gap: 8px; margin: 20px 0 22px; flex-wrap: wrap; }
+
+    .counts {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 26px;
+    }
     .count {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 10px;
-      padding: 8px 12px;
-      min-width: 132px;
+      padding: 14px 16px 14px 0;
+      border-right: 1px solid var(--border);
+      padding-left: 16px;
     }
-    .count b { display: block; font-size: 20px; letter-spacing: -0.03em; }
-    .count span { color: var(--muted); font-size: 12px; }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--line);
-      border-radius: 14px;
-      padding: 18px;
+    .count:first-child { padding-left: 0; }
+    .count:last-child { border-right: 0; }
+    .count b {
+      display: block;
+      font: 700 22px/1 var(--sans);
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 4px;
     }
-    .finding { display: grid; grid-template-columns: 1fr 230px; gap: 18px; align-items: center; }
-    .tag {
+    .count span {
+      font: 500 10.5px/1 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--faint);
+    }
+    .count.c-acc b { color: var(--ok); }
+    .count.c-rej b { color: var(--signal); }
+    .count.c-def b { color: var(--info); }
+
+    .sec-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--rule);
+      margin-bottom: 18px;
+    }
+    .sec-head h2 {
+      margin: 0;
+      font: 600 13px/1 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+    }
+    .sec-head span {
+      font: 400 11px/1 var(--mono);
+      color: var(--faint);
+    }
+
+    .finding {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 216px;
+      gap: 28px;
+      align-items: start;
+      padding: 4px 0 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .badge {
+      font: 600 10px/1 var(--mono);
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border: 1px solid var(--border);
+    }
+    .b-p0 { color: var(--signal); background: var(--signal-bg); border-color: var(--signal-bd); }
+    .b-acc { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-bd); }
+    .b-id { color: var(--faint); background: var(--surface); }
+
+    .finding h3 {
+      margin: 0 0 8px;
+      font: 600 19px/1.2 var(--sans);
+      letter-spacing: -0.025em;
+    }
+    .finding p {
+      margin: 0 0 12px;
+      color: var(--muted);
+      font-size: 13.5px;
+      line-height: 1.58;
+    }
+    .finding code, td code, footer code {
+      font: 500 11.5px/1.3 var(--mono);
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 1px 5px;
+      white-space: nowrap;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 18px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+    }
+    .meta-cell dt {
+      font: 500 10px/1 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--faint);
+      margin-bottom: 4px;
+    }
+    .meta-cell dd {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink);
+    }
+
+    .shot-frame {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      padding: 10px;
+    }
+    .shot-cap {
+      margin-top: 6px;
+      font: 400 10px/1.3 var(--mono);
+      color: var(--faint);
+      text-align: center;
+    }
+
+    #audit { margin-top: 32px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      text-align: left;
+      padding: 8px 12px 8px 0;
+      border-bottom: 1px solid var(--rule);
+      font: 600 10px/1 var(--mono);
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--faint);
+    }
+    td {
+      padding: 13px 12px 13px 0;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+      color: var(--muted);
+    }
+    td strong {
+      display: block;
+      color: var(--ink);
+      font-weight: 600;
+      margin-bottom: 3px;
+    }
+    .v-tag {
       display: inline-block;
-      border-radius: 999px;
-      padding: 2px 8px;
-      font-size: 12px;
-      font-weight: 650;
-      background: var(--accept-bg);
-      color: var(--accept);
+      font: 600 10px/1 var(--mono);
+      letter-spacing: 0.07em;
+      text-transform: uppercase;
+      padding: 3px 7px;
+      border: 1px solid var(--border);
+      white-space: nowrap;
     }
-    .finding h2 { margin: 8px 0; }
-    .kv { margin: 0; color: var(--muted); font-size: 13px; }
-    .kv code, .row code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
-    #audit { margin-top: 22px; }
-    table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-    th, td { text-align: left; padding: 12px 14px; vertical-align: top; border-bottom: 1px solid var(--line); }
-    th { font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 650; }
-    tr:last-child td { border-bottom: 0; }
-    .pill { border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 650; white-space: nowrap; }
-    .pill.prior { background: var(--prior-bg); color: var(--prior); }
-    .pill.reject { background: var(--reject-bg); color: var(--reject); }
-    .pill.defer { background: var(--defer-bg); color: var(--defer); }
-    footer { margin-top: 16px; color: var(--muted); font-size: 12px; }
+    .v-prior { color: var(--muted); background: var(--surface); }
+    .v-rej { color: var(--signal); background: var(--signal-bg); border-color: var(--signal-bd); }
+    .v-def { color: var(--info); background: var(--info-bg); border-color: var(--info-bd); }
+
+    footer {
+      margin-top: 18px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font: 400 11.5px/1.5 var(--mono);
+      color: var(--faint);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 720px) {
+      .page { padding: 20px; }
+      .counts { grid-template-columns: repeat(2, 1fr); }
+      .finding { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <header>
-    <div>
-      <p class="eyebrow">PTAL · qa round</p>
-      <h1>report.html</h1>
-      <p class="meta">run-2026-12-17T00-00-00-000Z · example artifact, not a captured run</p>
-    </div>
-    <div class="example">Opens offline · screenshots included</div>
-  </header>
-
-  <div class="counts">
-    <div class="count"><b>1</b><span>Accepted</span></div>
-    <div class="count"><b>1</b><span>Rejected</span></div>
-    <div class="count"><b>1</b><span>Deferred</span></div>
-    <div class="count"><b>1</b><span>Previously decided</span></div>
-  </div>
-
-  <section id="findings">
-    <article class="card finding">
+  <div class="page">
+    <header class="topbar">
       <div>
-        <span class="tag">Accepted · D-014</span>
-        <h2>F-014 Delete sits on Save</h2>
-        <p>On <code>/settings</code>, Delete account and Save share one row and are 8px apart. A miss-tap starts account deletion.</p>
-        <p class="kv">Slot <code>user-primary</code> · evidence <code>shots/user-primary/01-settings.png</code></p>
-        <p class="kv">Advocate conceded. Judge verdict <code>accept</code>.</p>
+        <p class="eyebrow"><b>PTAL</b> · QA ROUND · OFFLINE REPORT</p>
+        <h1>report.html</h1>
+        <p class="meta">run-2026-12-17T00-00-00Z · example artifact · ledger .ptal/decisions.jsonl</p>
       </div>
-      <svg viewBox="0 0 220 360" width="220" height="360" role="img" aria-label="Screenshot of Settings with Save and Delete 8 pixels apart">
-        <rect x="8" y="8" width="204" height="344" rx="28" fill="#111"/>
-        <rect x="18" y="18" width="184" height="324" rx="20" fill="#f7f4ee"/>
-        <text x="32" y="52" font-family="Georgia, serif" font-size="18" fill="#1c1915">Settings</text>
-        <text x="32" y="78" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#6b6560">Account</text>
-        <rect x="32" y="92" width="156" height="36" rx="8" fill="#fff" stroke="#e4ddd2"/>
-        <text x="44" y="114" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#1c1915">Ada Lovelace</text>
-        <text x="32" y="156" font-family="Helvetica, Arial, sans-serif" font-size="11" fill="#6b6560">Profile</text>
-        <rect x="32" y="248" width="74" height="36" rx="8" fill="#1f6b4a"/>
-        <text x="52" y="271" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#fff">Save</text>
-        <rect x="114" y="248" width="74" height="36" rx="8" fill="#9a3412"/>
-        <text x="124" y="271" font-family="Helvetica, Arial, sans-serif" font-size="12" fill="#fff">Delete</text>
-        <path d="M106 266 H114" stroke="#9a3412" stroke-width="2"/>
-        <rect x="78" y="292" width="64" height="18" rx="9" fill="#fde8df"/>
-        <text x="96" y="305" font-family="Helvetica, Arial, sans-serif" font-size="10" fill="#9a3412">8px</text>
-      </svg>
-    </article>
-  </section>
+      <div class="offline-pill">Self-contained · inline assets</div>
+    </header>
 
-  <section id="audit">
-    <h2>Audit trail</h2>
-    <table>
-      <thead>
-        <tr><th>Outcome</th><th>Item</th><th>Reason</th></tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td><span class="pill prior">Previously decided</span></td>
-          <td>F-003 Offline banner copy<br><code>D-0007</code> · <code>human:ada</code></td>
-          <td>Held back. The ledger already rejected this, and the candidate stated no reopen condition.</td>
-        </tr>
-        <tr>
-          <td><span class="pill reject">Rejected</span></td>
-          <td>F-011 Move the title up<br><code>D-0011</code> · judge</td>
-          <td>Advocate position <code>fix-regresses</code>. The move hides the primary action at 375px wide.</td>
-        </tr>
-        <tr>
-          <td><span class="pill defer">Deferred</span></td>
-          <td>F-019 Empty search copy<br><code>D-0019</code> · <code>defer-human</code></td>
-          <td>Needs a product decision. No code change was accepted this round.</td>
-        </tr>
-      </tbody>
-    </table>
-  </section>
-  <footer>Example of the file the report phase writes to <code>&lt;runDir&gt;/report.html</code>. Accepted findings stay in the main list. The ledger file is <code>.ptal/decisions.jsonl</code> in the repo.</footer>
+    <div class="counts">
+      <div class="count c-acc"><b>1</b><span>Accepted</span></div>
+      <div class="count c-rej"><b>1</b><span>Rejected</span></div>
+      <div class="count c-def"><b>1</b><span>Deferred</span></div>
+      <div class="count"><b>1</b><span>Previously decided</span></div>
+    </div>
+
+    <section id="findings">
+      <div class="sec-head">
+        <h2>Accepted findings</h2>
+        <span>1 open · verdict reconciled</span>
+      </div>
+      <article class="finding">
+        <div>
+          <div class="badges">
+            <span class="badge b-p0">P0 · Destructive UX</span>
+            <span class="badge b-acc">Accepted · D-014</span>
+            <span class="badge b-id">F-014</span>
+          </div>
+          <h3>Delete account sits 8px from Save</h3>
+          <p>
+            On <code>/settings</code>, the primary <strong>Save</strong> action and destructive
+            <strong>Delete</strong> action share a single button row with an 8px gap. A miss-tap on
+            mobile triggers account deletion immediately without separation.
+          </p>
+          <p>
+            <strong>Suggested fix:</strong> Move Delete into a separate danger-zone section below a
+            hairline rule with a typed confirmation step.
+          </p>
+          <dl class="meta-grid">
+            <div class="meta-cell">
+              <dt>Evidence</dt>
+              <dd><code>user-primary</code> · <code>01-settings.png</code></dd>
+            </div>
+            <div class="meta-cell">
+              <dt>Debate &amp; Verdict</dt>
+              <dd>Advocate conceded · Judge <code>accept</code></dd>
+            </div>
+          </dl>
+        </div>
+
+        <figure class="shot-frame" style="margin:0">
+          <svg viewBox="0 0 200 264" width="194" height="256" role="img" aria-label="Settings mobile screen showing Save and Delete buttons 8px apart">
+            <rect x="2" y="2" width="196" height="260" rx="16" fill="#0b0b0b"/>
+            <rect x="9" y="9" width="182" height="246" rx="11" fill="#ffffff"/>
+            <text x="22" y="36" font-family="-apple-system, Helvetica Neue, sans-serif" font-size="14" font-weight="700" fill="#0b0b0b">Settings</text>
+            <line x1="22" y1="45" x2="178" y2="45" stroke="#0b0b0b" stroke-width="1"/>
+            <text x="22" y="66" font-family="ui-monospace, Menlo, monospace" font-size="8.5" fill="#6e6e73">ACCOUNT NAME</text>
+            <rect x="22" y="73" width="156" height="26" fill="#fafafa" stroke="#e4e4e7"/>
+            <text x="30" y="90" font-family="-apple-system, Helvetica Neue, sans-serif" font-size="11" fill="#0b0b0b">Ada Lovelace</text>
+            <text x="22" y="121" font-family="ui-monospace, Menlo, monospace" font-size="8.5" fill="#6e6e73">EMAIL</text>
+            <rect x="22" y="128" width="156" height="26" fill="#fafafa" stroke="#e4e4e7"/>
+            <text x="30" y="145" font-family="-apple-system, Helvetica Neue, sans-serif" font-size="11" fill="#0b0b0b">ada@example.test</text>
+            <rect x="22" y="186" width="74" height="30" fill="#0b0b0b"/>
+            <text x="45" y="205" font-family="-apple-system, Helvetica Neue, sans-serif" font-size="11" font-weight="600" fill="#ffffff">Save</text>
+            <rect x="104" y="186" width="74" height="30" fill="#dc2626"/>
+            <text x="122" y="205" font-family="-apple-system, Helvetica Neue, sans-serif" font-size="11" font-weight="600" fill="#ffffff">Delete</text>
+            <line x1="96" y1="201" x2="104" y2="201" stroke="#dc2626" stroke-width="2"/>
+            <rect x="76" y="224" width="48" height="17" fill="#fef2f2" stroke="#fecaca"/>
+            <text x="89" y="236" font-family="ui-monospace, Menlo, monospace" font-size="9" font-weight="600" fill="#dc2626">8px</text>
+          </svg>
+          <figcaption class="shot-cap">01-settings.png · 390×844</figcaption>
+        </figure>
+      </article>
+    </section>
+
+    <section id="audit">
+      <div class="sec-head">
+        <h2>Audit trail</h2>
+        <span>3 non-accepted · synced with .ptal/decisions.jsonl</span>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:168px">Outcome</th>
+            <th style="width:240px">Item &amp; Ledger ID</th>
+            <th>Judge &amp; Advocate Rationale</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="v-tag v-prior">Previously decided</span></td>
+            <td>
+              <strong>F-003 Offline banner copy</strong>
+              <code>D-0007</code> · <code>human:ada</code>
+            </td>
+            <td>Held back. Human decision already rejected this finding and no <code>reopen_if</code> trigger fired.</td>
+          </tr>
+          <tr>
+            <td><span class="v-tag v-rej">Rejected</span></td>
+            <td>
+              <strong>F-011 Move page title up</strong>
+              <code>D-0011</code> · <code>judge</code>
+            </td>
+            <td>Advocate proved <code>fix-regresses</code>: moving the title clips the primary action at <code>375px</code> width.</td>
+          </tr>
+          <tr>
+            <td><span class="v-tag v-def">Deferred</span></td>
+            <td>
+              <strong>F-019 Empty search copy</strong>
+              <code>D-0019</code> · <code>defer-human</code>
+            </td>
+            <td>Pure taste choice with no harm evidence. Deferred to human; no code change accepted this round.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>PTAL report sample · opens offline without a server</span>
+      <span>Ledger: <code>.ptal/decisions.jsonl</code> · Rejections: <code>.ptal/rejections.md</code></span>
+    </footer>
+  </div>
 </body>
 </html>

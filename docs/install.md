@@ -1,6 +1,6 @@
 # Install
 
-Requires **Node.js >= 22**. Paste `github:yarolegovich/ptal` to your coding agent and ask it to install PTAL, then restart your agent session and run `/ptal` (multi-angle review), `/ptal-e2e` (runtime QA), `/ptal-design`, `/ptal-redesign`, or `/ptal-mind-map`. Under the hood, the agent runs:
+Requires **Node.js >= 22**. Paste `github:yarolegovich/ptal` into your coding agent to install, restart your session, then run `/ptal`, `/ptal-e2e`, `/ptal-design`, `/ptal-redesign`, or `/ptal-mind-map`.
 
 ```bash
 npm i -D github:yarolegovich/ptal
@@ -8,12 +8,16 @@ npx ptal skills install
 npx ptal init
 ```
 
-`npm i -D github:yarolegovich/ptal` installs the package directly from GitHub (or use `npm i -D git+ssh://git@github.com/yarolegovich/ptal.git`). To consume a build published to a private registry instead:
+## Registry & SSH alternatives
+
+- **SSH**: `npm i -D git+ssh://git@github.com/yarolegovich/ptal.git`
+- **Private registry**:
 
 ```bash
 npm i -D ptal --registry https://your-private-registry.example
 ```
 
-`npx ptal skills install` copies the `ptal`, `ptal-e2e`, `ptal-design`, `ptal-redesign`, `ptal-mind-map`, `ptal-cuj`, `ptal-verify`, `ptal-advocate`, and `ptal-adjudicate` skills into `.claude/skills` and `.agents/skills` of the current project (pass `--dir` for another root or `--target` to pick one). Re-running it refreshes those skills and leaves any other skills in place. The package root is also a Claude Code plugin (`.claude-plugin/plugin.json`).
+## Notes
 
-For web apps, your agent drives Playwright directly (run `npx playwright install chromium` if Chromium is not installed yet). For APIs and CLIs, Playwright is not needed.
+- `npx ptal skills install` copies all 9 bundled skills into `.claude/skills` and `.agents/skills` (use `--dir` or `--target` to narrow). Re-running refreshes PTAL skills without touching others. The package root also ships `.claude-plugin/plugin.json`.
+- For web targets, install Chromium once with `npx playwright install chromium`. API and CLI targets do not need Playwright.

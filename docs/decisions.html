@@ -4,86 +4,118 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Decisions &amp; mind map — PTAL</title>
-  <meta name="description" content="PTAL's append-only decisions ledger, reopen triggers, and the product mind map beside it." />
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <meta name="description" content="PTAL's append-only decisions ledger, reopen triggers, human finality, and on-demand Product Book." />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
-      <nav class="nav" aria-label="Primary">
-        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
-        <a data-nav="qa.html" href="qa.html">QA flow</a>
-        <a data-nav="design.html" href="design.html">Design</a>
-        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
-        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
-        <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
-      </nav>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">PTAL<em>.</em></span>
+        <span class="brand-sub">Please Take Agentic Look</span>
+      </a>
+      <div class="header-right">
+        <nav class="nav" aria-label="Primary">
+          <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+          <a data-nav="qa.html" href="qa.html">QA flow</a>
+          <a data-nav="design.html" href="design.html">Design</a>
+          <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+          <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+          <a data-nav="examples.html" href="examples.html">Examples</a>
+          <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
+        </nav>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Dark</button>
+      </div>
     </div>
   </header>
 
   <header class="doc-hero">
     <div class="doc-hero-inner">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>05 / Decisions &amp; Product Book</p>
       <h1>Decisions &amp; mind map</h1>
-      <p>An append-only ledger that survives rounds, plus a product mind map the advocate and judge can read. Full rules: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/review-rounds.md">review-rounds.md</a>.</p>
+      <p>An append-only ledger that stops agents from re-litigating settled calls, paired with an on-demand Product Book. Full spec: <a href="https://github.com/yarolegovich/ptal/blob/main/docs/review-rounds.md">review-rounds.md</a>.</p>
     </div>
   </header>
 
-  <main class="wrap prose">
-    <h2>End of round</h2>
-    <div class="flow">
-      <article class="flow-step"><div>
-        <h3>Ledger match</h3>
-        <p>The orchestrator reads <code>.ptal/decisions.jsonl</code> directly and compares open candidates
-          against prior verdicts — fingerprint identity first, then a
-          semantic pass on the same screen.</p>
-      </div></article>
-      <article class="flow-step"><div>
-        <h3>Solution advocate</h3>
-        <p>Fresh-context pushback on what remains. See <a href="advocate.html">advocate</a>.</p>
-      </div></article>
-      <article class="flow-step"><div>
-        <h3>Adjudication</h3>
-        <p>A different subagent appends one verdict:
-          <code>accept</code>, <code>accept-modified</code>, <code>reject</code>,
-          <code>defer-human</code>, or <code>needs-evidence</code>.</p>
-      </div></article>
+  <main class="wrap">
+    <section class="section">
+      <div class="sec-head">
+        <h2>End-of-round pipeline</h2>
+        <span class="sec-num">01 → 03</span>
+      </div>
+      <div class="flow-strip steps-3">
+        <article class="flow-step">
+          <h3>Ledger match</h3>
+          <p>Compare candidates against <code>.ptal/decisions.jsonl</code> by fingerprint identity, then semantic match on the same screen.</p>
+        </article>
+        <article class="flow-step">
+          <h3>Advocate</h3>
+          <p>Fresh-context pushback on surviving findings and fix risks. See <a href="advocate.html">Advocate</a>.</p>
+        </article>
+        <article class="flow-step">
+          <h3>Adjudicate</h3>
+          <p>An independent judge subagent appends exactly one verdict per item to the ledger.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="sec-head">
+        <h2>Verdicts</h2>
+        <span class="sec-num">05 / Outcomes</span>
+      </div>
+      <div class="verdict-grid">
+        <div class="verdict-cell">
+          <span class="tag tag-accept">accept</span>
+          <p>Confirmed issue; stays in the main report table.</p>
+        </div>
+        <div class="verdict-cell">
+          <span class="tag tag-accept">accept-modified</span>
+          <p>Valid finding with a narrower or safer fix.</p>
+        </div>
+        <div class="verdict-cell">
+          <span class="tag tag-reject">reject</span>
+          <p>Disproved or regresses; suppressed in future rounds.</p>
+        </div>
+        <div class="verdict-cell">
+          <span class="tag tag-defer">defer-human</span>
+          <p>Taste or product tradeoff; awaits human call.</p>
+        </div>
+        <div class="verdict-cell">
+          <span class="tag tag-p1">needs-evidence</span>
+          <p>At most one retest, then a final verdict.</p>
+        </div>
+      </div>
+    </section>
+
+    <div class="prose">
+      <h2>Ledger invariants</h2>
+      <ul>
+        <li><strong>Append-only</strong> — new rounds add lines to <code>.ptal/decisions.jsonl</code>; prior lines stay intact.</li>
+        <li><strong>Flip-flop guard</strong> — each entry stores a fingerprint (<code>kind</code>, <code>screen</code>, <code>component</code>, <code>lens</code>, <code>claim</code>) and <code>direction</code>; opposite-direction proposals auto-reject without new evidence.</li>
+        <li><strong>Reopen triggers</strong> — <code>reopen_if</code> (such as <code>code_refs_changed</code>) re-admits a settled item only when conditions change.</li>
+        <li><strong>Human finality</strong> — lines with <code>decided_by: "human:*"</code> are never overturned. Clicking <strong>Reject</strong> in a served report or <code>npx ptal ui</code> appends <code>human:ui</code> and mirrors a bullet to <code>.ptal/rejections.md</code>.</li>
+      </ul>
+
+      <h2>Product Book &amp; mind map</h2>
+      <p>
+        Run <code>/ptal-mind-map</code> (or <code>npx ptal mind-map</code>) on demand to compile
+        <code>.ptal/product-book.json</code> and <code>.ptal/decisions.jsonl</code> into
+        <code>product-map.{json,md,html}</code> and <code>product-summary.md</code>.
+        Features, loops, mechanics, and decision IDs live in one offline graph — browsable directly inside <code>npx ptal ui</code>.
+      </p>
     </div>
-
-    <h2>Ledger rules</h2>
-    <ul>
-      <li>Append-only — later rounds add lines; earlier lines stay.</li>
-      <li>Each line carries a fingerprint (<code>kind</code>, <code>screen</code>,
-        <code>component</code>, <code>lens</code>, <code>claim</code>) and
-        <code>direction</code>.</li>
-      <li>Opposite-direction proposals against an accepted decision are flip-flops
-        and auto-rejected without new evidence.</li>
-      <li><code>reopen_if</code> triggers (for example <code>code_refs_changed</code>)
-        can bring a covered item back.</li>
-      <li>A line whose <code>decided_by</code> starts with <code>human:</code> is
-        never overturned. Selecting <strong>Reject</strong> in a served HTML report
-        or in <code>npx ptal ui</code> appends a <code>human:ui</code> rejection to
-        <code>.ptal/decisions.jsonl</code> and mirrors it to
-        <code>.ptal/rejections.md</code>.</li>
-    </ul>
-
-    <h2>Product Book &amp; mind map</h2>
-    <p><code>ptal mind-map</code> (on-demand via <code>/ptal-mind-map</code>) writes <code>.ptal/product-map.json</code>,
-      <code>product-map.md</code>, offline <code>product-map.html</code> (zoom,
-      filter, select a node), and <code>product-summary.md</code> for a newcomer,
-      a reviewer, the advocate, and the judge.</p>
-    <p>It compiles <code>.ptal/product-book.json</code> and
-      <code>.ptal/decisions.jsonl</code> on demand — features, screens, loops,
-      cadence, mechanics, and decision ids stay in one place, and can be browsed
-      together via <code>npx ptal ui</code>.</p>
   </main>
+
+  <nav class="page-nav" aria-label="Pagination">
+    <a href="advocate.html">← Solution advocate</a>
+    <a href="examples.html">Examples →</a>
+  </nav>
 
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>PTAL docs</span>
-      <span><a href="examples.html">Examples →</a></span>
+      <span>PTAL — Please Take Agentic Look · MIT</span>
+      <span><a href="index.html">Home</a> · <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a></span>
     </div>
   </footer>
   <script src="assets/site.js"></script>

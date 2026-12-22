@@ -1,14 +1,16 @@
 # Integrate a Vite + API app
 
-These steps are enough to point PTAL at a Vite frontend and a separate API. Run them in the app repo.
+Point PTAL at a local Vite frontend and separate backend API with multi-origin slot isolation and fault injection.
 
-1. Scaffold `ptal.config.mjs` and `.ptal/` baseline files:
+## 1. Scaffold baseline files
 
 ```bash
 npx ptal init
 ```
 
-2. Replace the generated `ptal.config.mjs` with this. `cmd` is what `ptal start` launches. The URLs are what `ptal start` polls for readiness and proxies to. Change the script names if your `package.json` differs.
+Creates `ptal.config.mjs` and `.ptal/` (`journeys.md`, `by-design.md`, `brand-rubric.md`, `rejections.md`, `rounds.md`) without overwriting existing files.
+
+## 2. Configure `ptal.config.mjs`
 
 ```js
 export default {
@@ -28,17 +30,13 @@ export default {
     },
   },
   proxy: {
-    // Paths the slot proxy forwards to the API. Everything else is the Vite app.
     apiPrefixes: ['/api/'],
     healthPaths: ['/healthz'],
-    // Sign-in routes. The auth-401 preset leaves these alone; write-500 does not fail them.
     authPaths: ['/api/auth'],
     writeMethods: ['POST', 'PUT', 'PATCH', 'DELETE'],
-    // Make injected faults use your API's error JSON.
     errorEnvelope: (status, code, message) => ({ error: { code, message } }),
     bootstrapStorage: {
-      // Uncomment when the client reads its API origin from localStorage.
-      // Keys are written only when missing. {{slot.origin}} is http://127.0.0.1:<slot port>.
+      // Optional: written when missing. {{slot.origin}} resolves to http://127.0.0.1:<port>.
       // 'app.apiBaseUrl': '{{slot.origin}}',
     },
   },
@@ -55,7 +53,9 @@ export default {
 };
 ```
 
-3. Bind Vite to the URL in `frontend.url`:
+> Delete both `cmd` lines to attach to servers you already started manually.
+
+## 3. Pin Vite to `127.0.0.1:5173`
 
 ```js
 // vite.config.js
@@ -70,7 +70,9 @@ export default defineConfig({
 });
 ```
 
-4. Call the API on the page's own origin. The browser opens a slot such as `http://127.0.0.1:8101`, and that origin's proxy forwards `/api/` to `http://127.0.0.1:8080`.
+## 4. Call the API on the slot origin
+
+Use relative paths so browser traffic flows through the slot proxy (preserving cookie isolation and `faultInjected` rules):
 
 ```js
 export function api(path, options) {
@@ -80,27 +82,21 @@ export function api(path, options) {
 await api('/api/items');
 ```
 
-If the client today uses `VITE_API_URL`, leave that variable empty during a PTAL run so `fetch(\`${import.meta.env.VITE_API_URL}/api/items\`)` stays on the slot origin. A client that calls `http://127.0.0.1:8080` talks to the API directly, so slot isolation and fault injection do not apply to those requests.
+| Requirement | Detail |
+| :--- | :--- |
+| `VITE_API_URL` | Leave unset during PTAL runs so requests stay on the slot origin instead of bypassing the proxy to `:8080`. |
+| CORS / `Origin` | Allow configured slot origins (`http://127.0.0.1:8101`, `:8102`, `:8199`). |
+| Cookies | Omit `Domain` on session cookies so each slot host stays isolated. |
+| Health check | Backend returns 2xx from `/healthz` (keep frontend routes out of `healthPaths`). |
+| HMR | The proxy serves Vite over HTTP without WebSocket upgrades; reload the slot page after edits. |
 
-The proxy sets `Host` to the API host and forwards the browser's `Origin` (the slot). If the API checks `Origin`, allow the slot origins configured in `slots` (`http://127.0.0.1:8101`, `http://127.0.0.1:8102`, and `http://127.0.0.1:8199` in the scaffold). Store session cookies without a `Domain` attribute so they stick to the slot host. The proxy forwards the `Cookie` header.
+## 5. Verify and run
 
-5. Make the API listen on `127.0.0.1:8080` and return a 2xx from `/healthz` (or set `backend.health` to a path that does). `healthPaths` are extra paths the slot proxy sends to the API instead of Vite. Keep frontend routes out of that list.
-
-```json
-{
-  "scripts": {
-    "dev": "vite",
-    "dev:api": "node server.js"
-  }
-}
+```bash
+npx ptal start   # verifies backend, frontend, control (:8100), and slot origins
+npx ptal stop
 ```
 
-6. `npx ptal init` wrote `.ptal/journeys.md`, `.ptal/by-design.md`, `.ptal/brand-rubric.md`, `.ptal/rejections.md`, and `.ptal/rounds.md`. Existing files are left untouched. The scaffold slots are `user-primary` (`8101`), `user-peer` (`8102`), and `chaos-network` (`8199`, `faultInjected: true`). Fault presets land on `chaos-network` only. Edit `journeys.md` with the flows you care about, `by-design.md` with intentional behavior the review should leave alone, and `brand-rubric.md` with voice, palette, and type.
-
-7. Run `npx ptal start` to verify both servers boot and the proxy cluster comes up (then `npx ptal stop`), or go straight to `/ptal-e2e`.
-
-`start` prints a run directory, `manifest.json`, the control URL `http://127.0.0.1:8100/_ptal/status`, and the isolated slot URLs (`http://127.0.0.1:8101`, `:8102`, `:8199`) that your agent drives directly with Playwright. The slot pages load Vite over HTTP through the proxy. The proxy does not upgrade WebSocket connections, so reload the slot page to see source edits.
-
-To attach to servers you already started, delete both `cmd` lines and make sure `http://127.0.0.1:5173/` and `http://127.0.0.1:8080/healthz` are already running. A runnable local sample in this repo is [examples/basic-web/ptal.config.mjs](../examples/basic-web/ptal.config.mjs). [examples/catalog](../examples/catalog/) is a multi-page sample app.
+Then run `/ptal` or `/ptal-e2e` in your coding agent. Runnable samples: [examples/basic-web/ptal.config.mjs](../examples/basic-web/ptal.config.mjs) and [examples/catalog](../examples/catalog/).
 
 <a id="review-rounds"></a>

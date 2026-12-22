@@ -4,83 +4,92 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Design review — PTAL</title>
-  <meta name="description" content="PTAL design review: live Playwright before/after captures, radical mockups, advocate/judge debate, and an interactive preview." />
-  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400;500;700&amp;f[]=clash-display@600;700&amp;display=swap" />
+  <meta name="description" content="Tactical UX/DX polish with live before/after captures and radical flow mockups debated by advocate and judge." />
   <link rel="stylesheet" href="assets/site.css" />
 </head>
 <body>
   <header class="site-header">
     <div class="site-header-inner">
-      <a class="brand" href="index.html">PTAL <span>·</span> Please Take Agentic Look</a>
-      <nav class="nav" aria-label="Primary">
-        <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
-        <a data-nav="qa.html" href="qa.html">QA flow</a>
-        <a data-nav="design.html" href="design.html">Design</a>
-        <a data-nav="advocate.html" href="advocate.html">Advocate</a>
-        <a data-nav="decisions.html" href="decisions.html">Decisions</a>
-        <a data-nav="examples.html" href="examples.html">Examples</a>
-        <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
-      </nav>
+      <a class="brand" href="index.html">
+        <span class="brand-mark">PTAL<em>.</em></span>
+        <span class="brand-sub">Please Take Agentic Look</span>
+      </a>
+      <div class="header-right">
+        <nav class="nav" aria-label="Primary">
+          <a data-nav="quickstart.html" href="quickstart.html">Quickstart</a>
+          <a data-nav="qa.html" href="qa.html">QA flow</a>
+          <a data-nav="design.html" href="design.html">Design</a>
+          <a data-nav="advocate.html" href="advocate.html">Advocate</a>
+          <a data-nav="decisions.html" href="decisions.html">Decisions</a>
+          <a data-nav="examples.html" href="examples.html">Examples</a>
+          <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a>
+        </nav>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle color theme">Dark</button>
+      </div>
     </div>
   </header>
 
   <header class="doc-hero">
     <div class="doc-hero-inner">
+      <p class="eyebrow"><span class="dot" aria-hidden="true"></span>03 / Design &amp; Redesign</p>
       <h1>Design review</h1>
-      <p>Tactical UX/DX polish with live before/after captures, plus radical flow and IA mockups debated by fresh advocate and judge subagents.</p>
+      <p>Two tracks: live CSS/DOM tactical fixes with before/after proof, and standalone radical mockups debated before a line of product code changes.</p>
     </div>
   </header>
 
   <main class="wrap prose">
-    <h2>Live capture &amp; inspection</h2>
-    <p>During <code>/ptal-design</code> and <code>/ptal-redesign</code>, your agent
-      drives Playwright directly across desktop (<code>1440×900</code>) and mobile
-      (<code>390×844</code>, <code>375×667</code>) viewports — or captures real CLI
-      <code>--help</code> / API JSON outputs — saving assets under
-      <code>&lt;runDir&gt;/design-review-shots/</code> and inspecting every screenshot
-      with its own eyes.</p>
-
-    <h2>Findings</h2>
-    <p>Write <code>design-findings.json</code> and an optional
-      <code>design-assessment.md</code>, run fresh advocate and judge subagents,
-      then render with <code>npx ptal report --design</code>.</p>
+    <h2>Tactical vs. radical</h2>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Tier</th><th>Meaning</th><th>Evidence</th></tr></thead>
+        <thead><tr><th>Tier</th><th>Command</th><th>Scope</th><th>Required proof</th></tr></thead>
         <tbody>
           <tr>
-            <td><code>tactical</code></td>
-            <td>Local CSS/DOM, CLI copy, or API envelope fix (<code>/ptal-design</code>)</td>
-            <td>Live Playwright <code>addStyleTag</code> / DOM before/after PNGs + <code>375×667</code> regression check (or <code>beforeText</code>/<code>afterText</code> diffs)</td>
+            <td><span class="tag tag-ok">tactical</span></td>
+            <td><code>/ptal-design</code></td>
+            <td>Local CSS/DOM, CLI copy, or API envelope polish</td>
+            <td>Live Playwright <code>addStyleTag</code> / DOM before &amp; after PNGs + <code>375×667</code> check (or text diffs)</td>
           </tr>
           <tr>
-            <td><code>radical</code></td>
-            <td>Flow, IA, command-tree, or API redesign (<code>/ptal-redesign</code>)</td>
-            <td>Standalone HTML/CSS mockup under <code>proposals/</code> (or spec diff); always goes through the advocate and judge</td>
+            <td><span class="tag tag-p1">radical</span></td>
+            <td><code>/ptal-redesign</code></td>
+            <td>Flow, IA, command-tree, or API redesign</td>
+            <td>Standalone HTML/CSS mockup in <code>proposals/</code> (or spec diff); always debated by advocate &amp; judge</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <p>Each finding carries a <code>direction</code>. Pure taste disputes with no
-      harm evidence default to <code>defer-human</code>.</p>
+    <p>
+      Every finding carries a <code>direction</code> so later rounds detect flip-flops.
+      Pure taste disputes without harm evidence default to <code>defer-human</code>.
+    </p>
 
-    <h2>Before / after page</h2>
-    <p>After adjudication, <code>npx ptal report --design</code> writes a unique
-      interactive HTML preview under your OS temp directory and serves it locally:</p>
+    <h2>Viewport capture</h2>
+    <p>
+      Playwright captures desktop (<code>1440×900</code>) and mobile (<code>390×844</code>, <code>375×667</code>)
+      screens into <code>&lt;runDir&gt;/design-review-shots/</code>. The agent inspects every image directly before
+      filing <code>design-findings.json</code> and an optional <code>design-assessment.md</code>.
+    </p>
+
+    <h2>Interactive preview</h2>
+    <pre><code>npx ptal report --design</code></pre>
+    <p>Writes a self-contained preview under your OS temp directory and serves it locally with:</p>
     <ul>
-      <li>Assessment at the top</li>
-      <li>Per-screen findings with severity, rationale, and risk</li>
-      <li>Tactical fixes: draggable compare slider or side-by-side before/after</li>
-      <li>Radical redesigns: embedded standalone mockup preview</li>
-      <li>Advocate counter-case screenshots and judge rationale inline</li>
-      <li>Filters for tier, dimension, and verdict, plus live Reject → ledger sync</li>
+      <li><strong>Compare modes</strong> — draggable before/after slider and side-by-side layout for tactical fixes.</li>
+      <li><strong>Embedded mockups</strong> — live iframe previews for radical proposals under <code>proposals/</code>.</li>
+      <li><strong>Debate inline</strong> — advocate counter-case screenshots and judge rationale attached to each finding.</li>
+      <li><strong>Live triage</strong> — filters by tier, dimension, and verdict, comments, Copy feedback, and Reject → ledger sync.</li>
     </ul>
   </main>
 
+  <nav class="page-nav" aria-label="Pagination">
+    <a href="qa.html">← QA flow</a>
+    <a href="advocate.html">Solution advocate →</a>
+  </nav>
+
   <footer class="site-footer">
     <div class="site-footer-inner">
-      <span>PTAL docs</span>
-      <span><a href="advocate.html">Solution advocate →</a></span>
+      <span>PTAL — Please Take Agentic Look · MIT</span>
+      <span><a href="index.html">Home</a> · <a href="https://github.com/yarolegovich/ptal/blob/main/docs/cli.md">CLI</a></span>
     </div>
   </footer>
   <script src="assets/site.js"></script>
