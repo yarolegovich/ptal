@@ -2,17 +2,15 @@
 
 Skill-driven code review, live multi-user QA, design critique, and Product Book toolkit for web apps, HTTP APIs, and CLIs. Skills teach your coding agent to test directly with Playwright, `curl`/`fetch`, isolated shells, and fresh-context adversarial debate; PTAL ships the local `ptal ui` hub, self-contained HTML reports, and an optional multi-origin fault/chaos proxy.
 
-![PTAL round walkthrough: fan-out, multi-expert review, advocate debate, and Monograph report](docs/assets/ptal-demo.gif)
-
 ## Quickstart
 
-Install PTAL directly as an [Agent Plugin](https://agent-plugins.org/) from `https://github.com/yarolegovich/ptal` (root `plugin.json` + 5 self-contained workflow skills), or ask your coding agent to install it. Then run:
+Install as an [Agent Plugin](https://agent-plugins.org/) from `https://github.com/yarolegovich/ptal`, or via the Claude Code marketplace:
 
 ```text
-/ptal
+/plugin install ptal --marketplace yarolegovich/ptal
 ```
 
-Or install per-project via npm (Node.js ≥ 22):
+Then run `/ptal` in any repo — or install per-project (Node.js ≥ 22):
 
 ```bash
 npm i -D github:yarolegovich/ptal
@@ -20,7 +18,9 @@ npx ptal skills install
 npx ptal init          # optional: scaffold .ptal/ baseline & ptal.config.mjs
 ```
 
-Run `npx ptal ui` in your project directory to browse saved reports, the Product Book, the mind map, and `.ptal/` knowledge on localhost.
+Run `npx ptal ui` to browse saved reports, the Product Book, the mind map, and `.ptal/` knowledge on localhost.
+
+![PTAL round walkthrough: fan-out, multi-expert review, advocate debate, and Monograph report](docs/assets/ptal-demo.gif)
 
 ## Workflows
 
