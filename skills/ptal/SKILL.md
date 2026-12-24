@@ -35,10 +35,10 @@ Adapt scope and lens count to the target and user request — skip ceremony that
 
 1. **Read baseline & determine scope (no setup prompt or server boot).**
    - Read `.ptal/by-design.md`, **`.ptal/decisions.jsonl`** (canonical append-only decision ledger; `human:*` lines are final), **`.ptal/rejections.md`** (synced rejections baseline), `.ptal/rounds.md`, and optional `.ptal/product-summary.md` if they exist. Do **not** require `ptal.config.mjs`, `ptal init`, or a first-time setup confirmation.
-   - Resolve scope from the user request:
-     - **Targeted paths / modules** when named by the user.
-     - **Diff-scoped** (`git diff` or `git diff <base>...HEAD`) when reviewing uncommitted changes, a branch, or a PR.
-     - **Whole repository** by default, prioritizing entrypoints, core state/I/O/concurrency/auth modules, and recent `git log -n 10 --oneline`.
+   - Resolve scope from the user request and git state (explicit user scope always wins):
+     - **Targeted paths / modules** when named by the user, or **whole repository** if the user explicitly asks for a full audit.
+     - **Diff-scoped (default on feature branches or dirty trees):** When on a non-default branch (anything other than the repo's default branch, e.g. `main`/`master`) or when uncommitted changes exist, automatically audit the diff (`git diff <base>...HEAD` plus any staged/unstaged/untracked changes) and include the **Diff Regression & Contract Drift** lens.
+     - **Whole repository (default on a clean default branch or non-git dir):** Audit the whole repository, prioritizing entrypoints, core state/I/O/concurrency/auth modules, and recent `git log -n 10 --oneline`.
    - Build a brief in-memory architecture/scope map (key modules, entrypoints, state boundaries) so parallel reviewers start oriented instead of repeating repo discovery.
 
 2. **Fan out parallel multi-angle reviewer subagents.**
@@ -46,7 +46,7 @@ Adapt scope and lens count to the target and user request — skip ceremony that
      - **Correctness, Invariants & State Lifecycle** — logic bugs, broken invariants across module boundaries, local state cleanup, resource/timer/handle/listener leaks, partial-failure rollback, idempotency, concurrency/races, error/signal/restart robustness, silent data corruption.
      - **Security & Trust Boundaries** — injection, path/symlink traversal, authz/authn gaps, CSRF/origin checks, secret/token leaks, untrusted input parsing, sandbox escapes.
      - **Performance & Resource Bounds** — unbounded memory/cache/queue growth, `O(n²)` hot paths, blocking I/O on hot paths, N+1 calls/queries, redundant work, missing backpressure/limits.
-     - *(Optional on branch/diff reviews)* **Diff Regression & Contract Drift** — behavioral regressions, broken callers/exports, or config/doc drift introduced by the diff.
+     - *(Included on branch/diff reviews)* **Diff Regression & Contract Drift** — behavioral regressions, broken callers/exports, or config/doc drift introduced by the diff.
    - Pass each reviewer the scope/module map plus `.ptal/by-design.md` and `.ptal/rejections.md` (if present) so they skip already-settled behavior.
    - **Hard evidence bar (every candidate must include):**
      - Verified `file:line` citations read directly from disk.
