@@ -1,10 +1,13 @@
 ---
 name: ptal-mind-map
 description: >-
-  On-demand editorial Product Book & mind-map builder (`/ptal-mind-map`).
+  On-demand editorial Product Book & mind-map builder (`/ptal-mind-map`). Use
+  only when explicitly asked to build or refresh the Product Book or mind map.
   Authors `.ptal/product-book.json` and generates `.ptal/product-map.{json,md,html}`
   and `.ptal/product-summary.md`. Never run automatically during /ptal,
   /ptal-e2e, /ptal-design, or /ptal-redesign.
+license: MIT
+compatibility: Requires Node.js >= 22 for the bundled compiler (scripts/ptal.mjs).
 ---
 
 # PTAL Product Book & Mind Map (`/ptal-mind-map`)
@@ -39,12 +42,12 @@ during `/ptal`, `/ptal-e2e`, `/ptal-design`, or `/ptal-redesign`.
    - `loops`: core & retention loops (`{ name, tier, when, steps: [string | { t, gap: true }], note }`) — explicitly call out broken or missing steps with `gap: true` and `"Gap: ..."` in `note`.
    - `cadence`: horizontal return-trigger timeline (`[{ when, chips: [{ text, tier, gap }] }]`, e.g. `Day 0`, `Daily`, `Weekly`, `Monthly`, `Seasonal / Event`).
    - `mechanics`: `{ plans: { tiers, rows, footnote }, pipeline: { title, stages, footnote }, invariants: { title, items }, limits: [{ value, label }], neverDoes: { title, items } }`.
-3. **Compile the Product Book & mind map:**
+3. **Compile the Product Book & mind map** using the bundled CLI runner ([scripts/ptal.mjs](./scripts/ptal.mjs); `npx ptal mind-map` also works when installed in `devDependencies`):
    ```bash
-   npx ptal mind-map [--run-dir <runDir>]
+   node <skill-dir>/scripts/ptal.mjs mind-map [--run-dir <runDir>]
    ```
    Decision nodes reference ledger ids (`D-0001`), not line numbers.
 4. **Verify & share.** Confirm `.ptal/product-map.html` and
    `.ptal/product-summary.md` generated cleanly, review the summary for clarity,
-   and report the generated file paths to the user (mention `npx ptal ui` to
+   and report the generated file paths to the user (mention `node <skill-dir>/scripts/ptal.mjs ui` or `npx ptal ui` to
    browse the Product Book, Mind Map, and all reports together on localhost).

@@ -1,11 +1,4 @@
----
-name: ptal-adjudicate
-description: >-
-  Adjudicator (judge) role for PTAL. Run as a separate fresh-context subagent
-  during /ptal, /ptal-e2e, /ptal-design, or /ptal-redesign to weigh each open
-  finding against the advocate's case using the ordered rubric. Responds in
-  plain Markdown — no strict schema required.
----
+<!-- Synced from scripts/skill-sources/adjudicate.md via npm run plugin:sync. Edit the source file instead. -->
 
 # PTAL Adjudicator (Judge)
 

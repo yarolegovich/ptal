@@ -61,11 +61,18 @@ jobs:
           import fs from 'node:fs';
 
           const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-          const plugin = JSON.parse(fs.readFileSync('.claude-plugin/plugin.json', 'utf8'));
+          const plugin = JSON.parse(fs.readFileSync('plugin.json', 'utf8'));
+          const claudePlugin = JSON.parse(fs.readFileSync('.claude-plugin/plugin.json', 'utf8'));
 
           if (!pkg.version) throw new Error('package.json is missing version');
+          if (plugin.$schema !== 'https://agent-plugins.org/schemas/1.1.0/plugin.schema.json') {
+            throw new Error(`unexpected plugin.json $schema: ${plugin.$schema}`);
+          }
           if (plugin.version !== pkg.version) {
-            throw new Error(`version mismatch: package.json=${pkg.version} vs .claude-plugin/plugin.json=${plugin.version}`);
+            throw new Error(`version mismatch: package.json=${pkg.version} vs plugin.json=${plugin.version}`);
+          }
+          if (claudePlugin.version !== pkg.version) {
+            throw new Error(`version mismatch: package.json=${pkg.version} vs .claude-plugin/plugin.json=${claudePlugin.version}`);
           }
 
           if (process.env.EVENT_NAME === 'push') {

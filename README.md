@@ -6,13 +6,13 @@ Skill-driven code review, live multi-user QA, design critique, and Product Book 
 
 ## Quickstart
 
-Give your coding agent this repository (`https://github.com/yarolegovich/ptal`) and ask it to install PTAL. Restart your session to load the skills, then run:
+Install PTAL directly as an [Agent Plugin](https://agent-plugins.org/) from `https://github.com/yarolegovich/ptal` (root `plugin.json` + 5 self-contained workflow skills), or ask your coding agent to install it. Then run:
 
 ```text
 /ptal
 ```
 
-Under the hood (Node.js ≥ 22):
+Or install per-project via npm (Node.js ≥ 22):
 
 ```bash
 npm i -D github:yarolegovich/ptal

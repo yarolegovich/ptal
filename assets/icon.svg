@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="PTAL icon">
+  <rect x="24" y="24" width="464" height="464" rx="96" fill="#0b0b0c"/>
+  <rect x="28" y="28" width="456" height="456" rx="92" fill="none" stroke="#27272c" stroke-width="8"/>
+  <path fill="#f4f4f5" fill-rule="evenodd" d="M132 116h126c62 0 106 38 106 96s-44 96-106 96h-62v88h-64V116zm64 56v80h58c28 0 46-16 46-40s-18-40-46-40h-58z"/>
+  <circle cx="358" cy="364" r="36" fill="#dc2626"/>
+</svg>

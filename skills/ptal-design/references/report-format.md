@@ -1,8 +1,11 @@
+<!-- Synced from scripts/skill-sources/design-report-format.md via npm run plugin:sync. Edit the source file instead. -->
+
 # Design Review Input Format
 
-`npx ptal report --design` reads `<runDir>/design-review-shots/design-findings.json`
-(or `--input <file>`). It accepts a JSON array or `{ title, findings }` — no
-strict ID or schema enforcement.
+`scripts/ptal.mjs report --design` (or `npx ptal report --design`) reads
+`<runDir>/design-review-shots/design-findings.json` (or `--input <file>`). It
+accepts a JSON array or `{ title, findings }` — no strict ID or schema
+enforcement.
 
 ## Suggested fields per change
 

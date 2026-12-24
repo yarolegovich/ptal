@@ -8,7 +8,7 @@ Reference for the `ptal` binary (Node.js ≥ 22). Run `npx ptal ui` directly in 
 | :--- | :--- |
 | `ptal ui [--dir <path>] [--port <n>] [--open] [--stop]` | Start the local project hub (default port `4820`) for reports, Product Book, mind map, `.ptal/` knowledge base, and live `/api/reject`. |
 | `ptal init [--kind web\|api\|cli] [--dir <path>] [--force]` | Scaffold `ptal.config.mjs` and `.ptal/` baseline files (`by-design.md`, `journeys.md`, `rejections.md`, `rounds.md`, `brand-rubric.md`). |
-| `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Install or refresh all 9 bundled skills into `.claude/skills` and `.agents/skills`. |
+| `ptal skills install [--target .claude/skills\|.agents/skills] [--dir <path>]` | Install or refresh all 5 self-contained workflow skills into `.claude/skills` and `.agents/skills`. |
 | `ptal report [--design] [--input <file>] [--run-dir <dir>] [--title <text>] [--out <file>] [--rejections <path>] [--no-serve\|--stop]` | Render a unique offline HTML report under `<tmpdir>/ptal-reports/` and serve it locally. Pass `--design` for compare-slider / mockup previews. |
 | `ptal mind-map [build\|summary] [--dir <path>] [--run-dir <dir>]` | On-demand compiler from `.ptal/product-book.json` + `.ptal/decisions.jsonl` into `.ptal/product-map.{json,md,html}` and `product-summary.md`. |
 | `ptal start [--config <path>] [--url <url>] [--kind web\|api\|cli] [--fault-preset <p>] [--fault-seed <n>]` | Boot configured servers and multi-origin fault proxy slots (`:8101`, `:8102`, `:8199`). **Do not run writes against production.** |

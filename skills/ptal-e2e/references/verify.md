@@ -1,17 +1,8 @@
----
-name: ptal-verify
-description: >-
-  Evidence verifier role for `/ptal-e2e` (runtime QA). Run as a fresh subagent after
-  execution to inspect captured PNGs (web), HTTP .trace.json + server logs
-  (api), or CLI .transcript.json + exit codes + diffs (cli) against expected
-  behavior and report verified candidate findings.
----
-
 # PTAL Evidence Verifier
 
-This skill is the **verify** phase of [ptal-e2e](../ptal-e2e/SKILL.md) (`/ptal-e2e`).
-Inspect captured artifacts directly with your own eyes and report **candidate**
-findings back to the orchestrator in plain Markdown. Do not advocate or adjudicate.
+This playbook is the **verify** phase of `/ptal-e2e`. Inspect captured artifacts
+directly with your own eyes and report **candidate** findings back to the
+orchestrator in plain Markdown. Do not advocate or adjudicate.
 
 ## What to check
 

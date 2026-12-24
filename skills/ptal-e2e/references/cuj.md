@@ -1,16 +1,11 @@
----
-name: ptal-cuj
-description: >-
-  Execute phase for `/ptal-e2e` (runtime QA). Guides parallel tester subagents driving web
-  apps with Playwright, HTTP APIs with fetch/curl, and CLIs in isolated temp
-  HOME sandboxes, plus live HTTP faults and seeded process chaos.
----
-
 # PTAL Journey & Chaos Execution
 
-This skill is the **execute** phase of [ptal-e2e](../ptal-e2e/SKILL.md) (`/ptal-e2e`).
-Testers report verified findings and artifact paths back to the orchestrator in
-plain Markdown. Testers do **not** advocate or adjudicate.
+This playbook is the **execute** phase of `/ptal-e2e`. Testers report verified
+findings and artifact paths back to the orchestrator in plain Markdown. Testers
+do **not** advocate or adjudicate.
+
+Use `node <skill-dir>/scripts/ptal.mjs` (or `npx ptal` when installed in
+`devDependencies`) for the `faults`, `chaos`, and `logs` commands below.
 
 ## How to Drive Each Target Directly
 
@@ -54,18 +49,18 @@ Adopt your assigned behavioral persona throughout your session:
 
 - **HTTP faults (on `faultInjected` proxy slots):**
   ```bash
-  npx ptal faults write-500            # or flaky, html-502, rate-limit-429, auth-401, offline, slow, off
-  npx ptal faults fail-next POST /api/items 503
+  node <skill-dir>/scripts/ptal.mjs faults write-500            # or flaky, html-502, rate-limit-429, auth-401, offline, slow, off
+  node <skill-dir>/scripts/ptal.mjs faults fail-next POST /api/items 503
   ```
 - **Process chaos (local managed backends):**
   Run clean rechecks first, then inject seeded chaos:
   ```bash
-  npx ptal chaos start --seed 4242 --interval 60:180 --hold 5:20 --minutes 15
+  node <skill-dir>/scripts/ptal.mjs chaos start --seed 4242 --interval 60:180 --hold 5:20 --minutes 15
   # Or one deterministic fault:
-  npx ptal chaos once server-kill --hold 3
+  node <skill-dir>/scripts/ptal.mjs chaos once server-kill --hold 3
   ```
-- Check `<runDir>/faults.jsonl`, `<runDir>/chaos.jsonl`, and `npx ptal logs --errors` before filing: an injected fault itself is expected — the bug is **poor handling** (stuck UI, silent data loss, corrupted state, leaked secrets, unhelpful error, or failed recovery).
+- Check `<runDir>/faults.jsonl`, `<runDir>/chaos.jsonl`, and `node <skill-dir>/scripts/ptal.mjs logs --errors` before filing: an injected fault itself is expected — the bug is **poor handling** (stuck UI, silent data loss, corrupted state, leaked secrets, unhelpful error, or failed recovery).
 
 ## Reporting Back
 
-Return concise Markdown listing each confirmed bug (severity `P0`/`P1`/`P2`, slot/persona, observed vs. expected, repro steps, and exact evidence pointers: PNG path, `.trace.json`, `.transcript.json`, `file:line`, and `faults.jsonl`/`chaos.jsonl` lines).
+See [triage-rubric.md](./triage-rubric.md) for severity definitions and filtering criteria. Return concise Markdown listing each confirmed bug (severity `P0`/`P1`/`P2`, slot/persona, observed vs. expected, repro steps, and exact evidence pointers: PNG path, `.trace.json`, `.transcript.json`, `file:line`, and `faults.jsonl`/`chaos.jsonl` lines).

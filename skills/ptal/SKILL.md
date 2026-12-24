@@ -1,12 +1,14 @@
 ---
 name: ptal
 description: >-
-  Run a lean, multi-angle PTAL repository review (default) focusing on
+  Run a lean, multi-angle repository code review (`/ptal`) focusing on
   correctness, invariants, local state lifecycle & robustness, security, and
-  performance. Fans out parallel read-only reviewer subagents, deduplicates and
-  filters out nitpicks and super-edge-cases, runs fresh-context advocate and
-  judge subagents to defend behaviors and surface fix risks, records
+  performance. Use when asked to review a codebase, branch, PR, or diff with
+  PTAL. Fans out parallel read-only reviewer subagents, deduplicates and filters
+  out nitpicks, runs fresh-context advocate and judge subagents, records
   .ptal/rounds.md, renders an interactive HTML report, and prints a summary table.
+license: MIT
+compatibility: Requires Node.js >= 22 for the bundled report renderer (scripts/ptal.mjs).
 ---
 
 # PTAL — Multi-Angle Review Workflow (`/ptal`)
@@ -22,10 +24,10 @@ For other workflows, invoke them directly:
 - `/ptal-redesign` — radical flow, IA, command-tree, or API exploration (standalone HTML/terminal/spec mockups)
 - `/ptal-mind-map` — on-demand editorial Product Book & mind map (never auto-run)
 
-PTAL gives you **reusable utilities** you would otherwise waste tokens rewriting:
-- `npx ptal report` / `npx ptal report --design` — interactive HTML report templates with live Reject → `.ptal/decisions.jsonl` + `.ptal/rejections.md`
-- `npx ptal mind-map` — offline Product Book & mind-map compiler from `.ptal/product-book.json`
-- `npx ptal ui` — single local hub browsing all reports, Product Book, mind map, and `.ptal/` knowledge
+PTAL bundles **reusable utilities** via [scripts/ptal.mjs](./scripts/ptal.mjs) (run `node <skill-dir>/scripts/ptal.mjs <command>` from the project root; `npx ptal` also works when installed in `devDependencies`):
+- `report` / `report --design` — interactive HTML report templates with live Reject → `.ptal/decisions.jsonl` + `.ptal/rejections.md`
+- `mind-map` — offline Product Book & mind-map compiler from `.ptal/product-book.json`
+- `ui` — single local hub browsing all reports, Product Book, mind map, and `.ptal/` knowledge
 
 ## Workflow
 
@@ -59,12 +61,12 @@ Adapt scope and lens count to the target and user request — skip ceremony that
    - Drop anything already covered by `.ptal/by-design.md`, `human:*` in `.ptal/decisions.jsonl`, or `.ptal/rejections.md`, plus super-edge-cases, low-impact nitpicks, and unverified claims.
 
 4. **Advocate.**
-   - If open findings remain, dispatch fresh-context [ptal-advocate](../ptal-advocate/SKILL.md) subagent(s), passing only the open findings and cited evidence (not your private notes).
+   - If open findings remain, dispatch fresh-context advocate subagent(s) following [references/advocate.md](./references/advocate.md), passing only the open findings and cited evidence (not your private notes).
    - For larger finding sets (>6–8 findings), shard into parallel fresh-context advocate subagents (4–6 findings per batch, grouped by module or lens) so context stays sharp.
    - The advocate defends intentional or guarded-upstream behavior with checkable evidence **and** surfaces concrete **fix risks / blast radius** even when conceding.
 
 5. **Adjudicate.**
-   - Dispatch a separate fresh-context [ptal-adjudicate](../ptal-adjudicate/SKILL.md) judge subagent with the open findings, advocate reply(ies), `.ptal/by-design.md`, `.ptal/decisions.jsonl`, and `.ptal/rejections.md`.
+   - Dispatch a separate fresh-context judge subagent following [references/adjudicate.md](./references/adjudicate.md) with the open findings, advocate reply(ies), `.ptal/by-design.md`, `.ptal/decisions.jsonl`, and `.ptal/rejections.md`.
    - Map `accept`/`accept-modified` → `fix` (folding in advocate/judge fix adjustments and surfaced `risks`), `reject` → `reject`, and `defer-human` → `""` (undecided).
    - Allow at most one `needs-evidence` targeted verification check per finding (reading a caller/guard, running a quick read-only snippet/test, or poking an already-running local URL).
 
@@ -73,12 +75,12 @@ Adapt scope and lens count to the target and user request — skip ceremony that
      - Set `roundMeta: { kind: "review", commit, scope, lenses }`.
      - Populate `lenses` with one coverage entry per lens reviewed (`status: "issue"` or `"passed"`, with concise `notes`).
      - Populate `items` ordered highest to lowest impact, with `severity`, `title`, `what`, `why`, `fix`, `risks`, `steps`, `caveat`, `evidence` (`file:line`), `advocate`, `judge`, and `decision`.
-   - Render & serve:
+   - Render & serve using the bundled CLI runner:
      ```bash
-     npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> Review" --rejections .ptal/rejections.md
+     node <skill-dir>/scripts/ptal.mjs report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> Review" --rejections .ptal/rejections.md
      ```
    - **Always record the round:** Ensure `.ptal/rounds.md` exists (creating `.ptal/rounds.md` with the standard PTAL Rounds table header if absent) and append one summary row (`date`, `commit`, `review`, `scope`, `lenses`, `diff/novelty`, `finding counts`, `-`, `notes`).
-   - Share the clickable report URL and saved HTML path (mention `npx ptal ui` to browse all saved reports, Product Book, mind map, and `.ptal/` knowledge together), **and** include a concise Markdown summary table right in your reply:
+   - Share the clickable report URL and saved HTML path (mention `node <skill-dir>/scripts/ptal.mjs ui` or `npx ptal ui` to browse all saved reports, Product Book, mind map, and `.ptal/` knowledge together), **and** include a concise Markdown summary table right in your reply:
      ```markdown
      | Sev | What's broken | Fix proposal | Risks |
      | :--- | :--- | :--- | :--- |

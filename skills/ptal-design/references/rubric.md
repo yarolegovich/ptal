@@ -1,3 +1,5 @@
+<!-- Synced from scripts/skill-sources/design-rubric.md via npm run plugin:sync. Edit the source file instead. -->
+
 # Design Inspection Rubric
 
 ## Lenses

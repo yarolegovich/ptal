@@ -2,19 +2,22 @@
   "name": "ptal",
   "displayName": "PTAL",
   "version": "0.1.0",
-  "description": "Skill-driven PTAL plugin with workflow-level skills (/ptal, /ptal-design, /ptal-redesign, /ptal-mind-map) plus dedicated role skills (CUJ tester, verifier, advocate, adjudicator).",
+  "description": "Skill-driven code review (/ptal), live multi-actor QA (/ptal-e2e), tactical design review (/ptal-design), radical redesign (/ptal-redesign), and Product Book (/ptal-mind-map) workflows with fresh-context advocate/judge debate and interactive HTML reports.",
   "author": {
     "name": "ptal contributors",
     "url": "https://github.com/yarolegovich/ptal"
   },
-  "homepage": "https://github.com/yarolegovich/ptal#readme",
+  "homepage": "https://yarolegovich.github.io/ptal/",
   "repository": "https://github.com/yarolegovich/ptal",
   "license": "MIT",
   "keywords": [
+    "code-review",
     "qa",
+    "e2e",
     "cuj",
     "playwright",
     "design-review",
+    "agent-plugins",
     "skills"
   ]
 }

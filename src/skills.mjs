@@ -11,22 +11,24 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ALLOWED_SKILL_TARGETS = ['.claude/skills', '.agents/skills'];
+export const LEGACY_SKILL_NAMES = ['ptal-cuj', 'ptal-verify', 'ptal-advocate', 'ptal-adjudicate'];
 
 export const SKILLS_HELP = `ptal skills — install the bundled PTAL agent skills
 
 Usage:
   ptal skills install [--target .claude/skills|.agents/skills] [--dir <path>]
 
-Copies the bundled skills (ptal, ptal-e2e, ptal-design, ptal-redesign,
-ptal-mind-map, ptal-cuj, ptal-verify, ptal-advocate, and ptal-adjudicate) into
-the project so agents can see them.
+Copies the 5 self-contained workflow skills (ptal, ptal-e2e, ptal-design,
+ptal-redesign, and ptal-mind-map — each bundling its own references/ playbooks
+and scripts/ptal.mjs CLI launcher) into the project so agents can see them.
 
   --target <path>   .claude/skills (Claude Code) or .agents/skills (Agent Skills).
                     Repeat to select more than one. Default: both.
   --dir <path>      Project root. Default: the current directory.
 
-Re-running install refreshes those skills and leaves other skills in the
-target directory alone.
+Re-running install refreshes those skills, removes superseded PTAL role skills
+(ptal-cuj, ptal-verify, ptal-advocate, ptal-adjudicate), and leaves other skills
+in the target directory alone.
 `;
 
 export function packageRootFrom(importMetaUrl = import.meta.url) {
@@ -184,6 +186,25 @@ export function installSkills({
       }
       fs.cpSync(skill.path, dest, { recursive: true });
       copied.push(skill.name);
+    }
+
+    const activeNames = new Set(skills.map((s) => s.name));
+    for (const legacyName of LEGACY_SKILL_NAMES) {
+      if (activeNames.has(legacyName)) continue;
+      const legacyPath = path.join(realTargetDir, legacyName);
+      assertInside(realTargetDir, legacyPath);
+      let legacyLstat = null;
+      try {
+        legacyLstat = fs.lstatSync(legacyPath);
+      } catch {
+        legacyLstat = null;
+      }
+      if (!legacyLstat) continue;
+      if (legacyLstat.isSymbolicLink()) {
+        fs.unlinkSync(legacyPath);
+      } else {
+        fs.rmSync(legacyPath, { recursive: true, force: true });
+      }
     }
 
     installed.push({ target, dir: targetDir, skills: copied });

@@ -4,7 +4,7 @@
  * from reinventing HTML report templates, isolated multi-origin fault proxies,
  * and scoped process chaos on every run.
  *
- * Workflows run via `/ptal` (QA), `/ptal-design`, `/ptal-redesign`, or `/ptal-mind-map`.
+ * Workflows run via `/ptal`, `/ptal-e2e`, `/ptal-design`, `/ptal-redesign`, or `/ptal-mind-map`.
  */
 
 import fs from 'node:fs';
@@ -25,8 +25,8 @@ import { cmdUi } from '../src/ui-hub.mjs';
 
 const HELP = `ptal — local project UI hub, HTML report templates, and fault/chaos proxy for PTAL skills.
 Run "npx ptal ui" in your project dir to browse reports, the Product Book,
-the mind map, and .ptal/ knowledge. Workflows run via /ptal, /ptal-design,
-/ptal-redesign, or /ptal-mind-map.
+the mind map, and .ptal/ knowledge. Workflows run via /ptal, /ptal-e2e,
+/ptal-design, /ptal-redesign, or /ptal-mind-map.
 
 Usage:
   ptal <command> [options]

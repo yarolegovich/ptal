@@ -1,0 +1,24 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "ptal",
+  "displayName": "PTAL",
+  "version": "0.1.0",
+  "description": "Skill-driven code review (/ptal), live multi-actor QA (/ptal-e2e), tactical design review (/ptal-design), radical redesign (/ptal-redesign), and Product Book (/ptal-mind-map) workflows with fresh-context advocate/judge debate and interactive HTML reports.",
+  "author": {
+    "name": "ptal contributors",
+    "url": "https://github.com/yarolegovich/ptal"
+  },
+  "homepage": "https://yarolegovich.github.io/ptal/",
+  "repository": "https://github.com/yarolegovich/ptal",
+  "license": "MIT",
+  "keywords": [
+    "code-review",
+    "qa",
+    "e2e",
+    "cuj",
+    "playwright",
+    "design-review",
+    "agent-plugins",
+    "skills"
+  ]
+}

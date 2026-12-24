@@ -1,8 +1,10 @@
+<!-- Synced from scripts/skill-sources/qa-report-format.md via npm run plugin:sync. Edit the source file instead. -->
+
 # HTML Report Input Format
 
-`npx ptal report` accepts **any** JSON array, JSONL file, or `{ title, items }`
-object — there is **no** strict ID or schema validation. Missing fields are
-simply omitted, and extra fields are harmless.
+`scripts/ptal.mjs report` (or `npx ptal report`) accepts **any** JSON array,
+JSONL file, or `{ title, items }` object — there is **no** strict ID or schema
+validation. Missing fields are simply omitted, and extra fields are harmless.
 
 ## Suggested fields per finding
 
@@ -83,8 +85,10 @@ Optional `roundMeta` (`{ kind, commit, scope, lenses, personasSummary, faultSeed
 
 ## Invoking `ptal report`
 
+Run the skill's bundled CLI runner from the project root (falls back to local `node_modules/ptal` or global `ptal` when skills were copied standalone):
+
 ```bash
-npx ptal report \
+node <skill-dir>/scripts/ptal.mjs report \
   --input <runDir>/report-input.json \
   --run-dir <runDir> \
   --title "SplitTab QA" \

@@ -1,12 +1,15 @@
 ---
 name: ptal-e2e
 description: >-
-  Run a full end-to-end PTAL runtime QA pass for web apps, HTTP APIs, or CLIs.
-  Models the product from source, rotates behavioral personas, adds a git-diff
-  wildcard pass, optionally rechecks open PTAL issues, drives real sessions
-  directly with Playwright / fetch / isolated shell (using PTAL's fault proxy
-  and process chaos when helpful), verifies evidence, runs fresh advocate/judge
-  debate, records .ptal/rounds.md, and renders an interactive HTML report.
+  Run a full end-to-end runtime QA pass (`/ptal-e2e`) for web apps, HTTP APIs,
+  or CLIs. Use when asked to test live user journeys, multi-user isolation,
+  fault tolerance, or process resilience. Models the product from source,
+  rotates behavioral personas, adds a git-diff wildcard pass, drives real
+  sessions with Playwright / fetch / isolated shells plus PTAL's fault proxy and
+  process chaos, verifies evidence, runs fresh advocate/judge debate, records
+  .ptal/rounds.md, and renders an interactive HTML report.
+license: MIT
+compatibility: Requires Node.js >= 22 for the bundled CLI utilities (scripts/ptal.mjs); web targets also use Playwright Chromium.
 ---
 
 # PTAL — End-to-End Runtime QA Workflow (`/ptal-e2e`)
@@ -19,11 +22,11 @@ For other workflows, invoke them directly:
 - `/ptal-redesign` — radical flow, IA, command-tree, or API exploration (standalone HTML/terminal/spec mockups)
 - `/ptal-mind-map` — on-demand editorial Product Book & mind map (never auto-run)
 
-PTAL gives you **reusable utilities** you would otherwise waste tokens rewriting:
-- `npx ptal report` / `npx ptal report --design` — interactive HTML report templates with live Reject → `.ptal/decisions.jsonl` + `.ptal/rejections.md`
-- `npx ptal mind-map` — offline Product Book & mind-map compiler from `.ptal/product-book.json`
-- `npx ptal ui` — single local hub browsing all reports, Product Book, mind map, and `.ptal/` knowledge
-- `npx ptal start` / `faults` / `chaos` / `stop` — optional isolated multi-origin HTTP fault proxy & scoped process chaos
+PTAL bundles **reusable utilities** via [scripts/ptal.mjs](./scripts/ptal.mjs) (run `node <skill-dir>/scripts/ptal.mjs <command>` from the project root; `npx ptal` also works when installed in `devDependencies`):
+- `report` / `report --design` — interactive HTML report templates with live Reject → `.ptal/decisions.jsonl` + `.ptal/rejections.md`
+- `mind-map` — offline Product Book & mind-map compiler from `.ptal/product-book.json`
+- `ui` — single local hub browsing all reports, Product Book, mind map, and `.ptal/` knowledge
+- `start` / `faults` / `chaos` / `logs` / `stop` — optional isolated multi-origin HTTP fault proxy & scoped process chaos
 
 Everything else — inspecting the repo, booting the app, driving Playwright / `curl` / isolated shells, picking personas, and writing findings — **you do directly with standard tools and judgment**.
 
@@ -45,28 +48,28 @@ Adapt to the target and user request — skip ceremony that doesn't fit.
 
 3. **Boot the target & optional fault/chaos proxy.**
    - **Quick pass / already running URL:** Drive the URL directly with Playwright (`web`) or `curl`/Node `fetch` (`api`), or run the binary in isolated temp `HOME` sandboxes (`cli`). **Do not run writes against production.**
-   - **Multi-user isolation & live HTTP/process chaos:** Run `npx ptal start` (with `ptal.config.mjs`). It boots optional backend/frontend commands, starts isolated multi-origin localhost proxy slots (`http://127.0.0.1:8101`, `:8102`, `:8199`), and exposes `npx ptal faults` + `npx ptal chaos`.
+   - **Multi-user isolation & live HTTP/process chaos:** Run `node <skill-dir>/scripts/ptal.mjs start` (with `ptal.config.mjs`). It boots optional backend/frontend commands, starts isolated multi-origin localhost proxy slots (`http://127.0.0.1:8101`, `:8102`, `:8199`), and exposes `faults` + `chaos`.
 
-4. **Execute in parallel.** Follow [ptal-cuj](../ptal-cuj/SKILL.md).
+4. **Execute in parallel.** Follow [references/cuj.md](./references/cuj.md) and [references/triage-rubric.md](./references/triage-rubric.md).
    - Launch parallel tester subagents (one per journey/persona), saving screenshots (`<runDir>/shots/<slot>/*.png`), HTTP traces (`traces/<slot>/*.trace.json`), or CLI transcripts (`transcripts/<slot>/*.transcript.json`) as evidence. Prefer keeping `<runDir>` inside the workspace under gitignored `.ptal/runs/<run-id>/` (rather than `/tmp/`) so verifier, advocate, and judge subagents can inspect screenshots and traces without triggering per-file access prompts outside the workspace.
    - For **web apps**, drive **Playwright directly** (short Node scripts using `playwright` or browser tools) — separate `browser.newContext()` per user/slot, capturing console errors, failed network responses, and purposeful screenshots.
    - For **HTTP APIs**, drive directly with `curl` or Node `fetch` scripts (`Promise.all` for concurrent races, SSE streams, cross-user auth checks).
    - For **CLIs/daemons**, run in isolated `mktemp -d` `HOME`/`XDG_*`/`TMPDIR` sandboxes (never touch the user's real `$HOME`).
-   - Run HTTP fault presets (`npx ptal faults flaky|write-500|html-502|auth-401|offline|off`, `fail-next`) and/or seeded process chaos (`npx ptal chaos start --seed <n>` or `once server-kill`) after clean rechecks. Inspect `npx ptal logs --errors`.
+   - Run HTTP fault presets (`node <skill-dir>/scripts/ptal.mjs faults flaky|write-500|html-502|auth-401|offline|off`, `fail-next`) and/or seeded process chaos (`node <skill-dir>/scripts/ptal.mjs chaos start --seed <n>` or `once server-kill`) after clean rechecks. Inspect `node <skill-dir>/scripts/ptal.mjs logs --errors`.
 
-5. **Verify evidence.** Dispatch a **fresh-context** verifier subagent with [ptal-verify](../ptal-verify/SKILL.md) to visually inspect PNGs, traces, transcripts, and server logs and return verified candidate findings in plain Markdown.
+5. **Verify evidence.** Dispatch a **fresh-context** verifier subagent following [references/verify.md](./references/verify.md) to visually inspect PNGs, traces, transcripts, and server logs and return verified candidate findings in plain Markdown.
 
-6. **Triage.** Deduplicate candidates. Drop graceful fault/chaos handling, unverified claims, low-impact nitpicks, and anything already covered by `.ptal/by-design.md`, `.ptal/decisions.jsonl`, or `.ptal/rejections.md`.
+6. **Triage.** Deduplicate candidates using [references/triage-rubric.md](./references/triage-rubric.md). Drop graceful fault/chaos handling, unverified claims, low-impact nitpicks, and anything already covered by `.ptal/by-design.md`, `.ptal/decisions.jsonl`, or `.ptal/rejections.md`.
 
-7. **Advocate.** If open findings remain, dispatch a **fresh-context** advocate subagent with [ptal-advocate](../ptal-advocate/SKILL.md), passing only the open findings and evidence (not your private notes).
+7. **Advocate.** If open findings remain, dispatch a **fresh-context** advocate subagent following [references/advocate.md](./references/advocate.md), passing only the open findings and evidence (not your private notes).
 
-8. **Adjudicate.** Dispatch a **fresh-context** judge subagent (separate from testers and advocate) with [ptal-adjudicate](../ptal-adjudicate/SKILL.md), the open findings, the advocate's reply, `.ptal/by-design.md`, `.ptal/decisions.jsonl`, and `.ptal/rejections.md`. Map `accept`/`accept-modified` → `fix` (or `file issue`), `reject` → `reject`, and `defer-human` → `""` (undecided). Allow at most one `needs-evidence` retest per finding.
+8. **Adjudicate.** Dispatch a **fresh-context** judge subagent (separate from testers and advocate) following [references/adjudicate.md](./references/adjudicate.md) with the open findings, the advocate's reply, `.ptal/by-design.md`, `.ptal/decisions.jsonl`, and `.ptal/rejections.md`. Map `accept`/`accept-modified` → `fix` (or `file issue`), `reject` → `reject`, and `defer-human` → `""` (undecided). Allow at most one `needs-evidence` retest per finding.
 
 9. **Render the HTML report & record the round.**
-   - Write `<runDir>/report-input.json` (see [report-format.md](../ptal/references/report-format.md) — include `cujs`, optional `rechecks`, and `items` citing PNGs, `.trace.json`, `.transcript.json`, and `file:line`).
+   - Write `<runDir>/report-input.json` (see [references/report-format.md](./references/report-format.md) — include `cujs`, optional `rechecks`, and `items` citing PNGs, `.trace.json`, `.transcript.json`, and `file:line`).
    - Render & serve:
      ```bash
-     npx ptal report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> E2E QA" --rejections .ptal/rejections.md
+     node <skill-dir>/scripts/ptal.mjs report --input <runDir>/report-input.json --run-dir <runDir> --title "<app> E2E QA" --rejections .ptal/rejections.md
      ```
    - Append one summary row to `.ptal/rounds.md` (creating it with the standard header if absent: date, commit, kind, slots, personas, seeds/wildcard, finding counts, rechecks, notes).
-   - Stop any managed processes (`npx ptal stop`) and share the clickable report URL and saved HTML path (mention `npx ptal ui` to browse all saved reports, Product Book, mind map, and `.ptal/` knowledge together). Never auto-close GitHub issues without user confirmation.
+   - Stop any managed processes (`node <skill-dir>/scripts/ptal.mjs stop`) and share the clickable report URL and saved HTML path (mention `node <skill-dir>/scripts/ptal.mjs ui` or `npx ptal ui` to browse all saved reports, Product Book, mind map, and `.ptal/` knowledge together). Never auto-close GitHub issues without user confirmation.

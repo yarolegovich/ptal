@@ -7,8 +7,8 @@ Every `/ptal`, `/ptal-e2e`, `/ptal-design`, and `/ptal-redesign` pass is a round
 | Step | Actor | Action |
 | :--- | :--- | :--- |
 | 1. **Ledger match** | Orchestrator | Compares open candidates against `.ptal/decisions.jsonl` by fingerprint identity, then semantic match on the same screen. Holds back settled items unless a `reopen_if` trigger fires (`code_refs_changed`, new evidence kind, or severity escalation). Reappearing accepted items raise regressions; opposite-direction proposals against an accepted decision auto-reject as flip-flops. |
-| 2. **Solution advocate** | Separate subagent (`ptal-advocate`) | Sees only remaining findings and cited evidence in a fresh context (no reviewer private notes). Defends the current behavior with checkable evidence or concedes — one position per finding, at most one rebuttal, no new findings or ledger writes. Runs for `P2`+ and all `radical` design proposals. |
-| 3. **Adjudication** | Separate subagent (`ptal-adjudicate`) | Independent judge weighs both sides (reading `.ptal/product-summary.md` when needed) and issues one verdict per item. At most one reviewer rebuttal and one `needs-evidence` retest before a final verdict. |
+| 2. **Solution advocate** | Separate subagent (`references/advocate.md`) | Sees only remaining findings and cited evidence in a fresh context (no reviewer private notes). Defends the current behavior with checkable evidence or concedes — one position per finding, at most one rebuttal, no new findings or ledger writes. Runs for `P2`+ and all `radical` design proposals. |
+| 3. **Adjudication** | Separate subagent (`references/adjudicate.md`) | Independent judge weighs both sides (reading `.ptal/product-summary.md` when needed) and issues one verdict per item. At most one reviewer rebuttal and one `needs-evidence` retest before a final verdict. |
 
 The advocate and judge reply in plain Markdown; the orchestrator appends new verdicts to `.ptal/decisions.jsonl`. Testers and design reviewers never play advocate or judge.
 

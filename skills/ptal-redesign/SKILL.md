@@ -1,10 +1,13 @@
 ---
 name: ptal-redesign
 description: >-
-  Run a radical PTAL redesign review (`/ptal-redesign`). Explores structural
-  flow, IA, command-tree, or API improvements, builds standalone HTML/CSS or
-  terminal/spec mockups, debates every proposal through fresh advocate and judge
-  subagents, and serves an interactive side-by-side HTML report.
+  Run a radical redesign review (`/ptal-redesign`). Use when asked to explore
+  structural flow, information architecture, command-tree, or API redesigns.
+  Builds standalone HTML/CSS or terminal/spec mockups, debates every proposal
+  through fresh advocate and judge subagents, and serves an interactive
+  side-by-side HTML report.
+license: MIT
+compatibility: Requires Node.js >= 22 for the bundled report renderer (scripts/ptal.mjs); web targets also use Playwright Chromium.
 ---
 
 # PTAL — Radical Redesign Review (`/ptal-redesign`)
@@ -13,7 +16,7 @@ Focus on **radical, structural** improvements: multi-screen flows and IA (web),
 command hierarchies and workflow models (CLI), or resource/auth/streaming
 ergonomics (API). (For local pixel, copy, or envelope polish, use `/ptal-design`.)
 
-See [rubric.md](../ptal-design/references/rubric.md) for the inspection lenses.
+See [references/rubric.md](./references/rubric.md) for the inspection lenses.
 
 ## Workflow
 
@@ -28,17 +31,20 @@ See [rubric.md](../ptal-design/references/rubric.md) for the inspection lenses.
    - A standalone mockup: self-contained HTML/CSS under `<runDir>/proposals/<slug>.html` for web (or rendered PNG via Playwright), or `beforeText` + `mockupText` (proposed CLI session / API spec diff) for CLI/API.
    - Use Mermaid diagrams in your assessment when comparing current vs. proposed flows.
 4. **Advocate & adjudicate (required for every radical item).** Dispatch a
-   **fresh-context** [ptal-advocate](../ptal-advocate/SKILL.md) subagent (passing
-   only proposals and evidence — not private hunches) to check whether a
+   **fresh-context** advocate subagent following [references/advocate.md](./references/advocate.md)
+   (passing only proposals and evidence — not private hunches) to check whether a
    cheaper fix works or the redesign regresses an existing flow/invariant. Then
-   dispatch a separate **fresh-context** [ptal-adjudicate](../ptal-adjudicate/SKILL.md)
-   subagent. Pure taste/framing calls with no harm evidence default to `defer-human`.
+   dispatch a separate **fresh-context** judge subagent following
+   [references/adjudicate.md](./references/adjudicate.md). Pure taste/framing
+   calls with no harm evidence default to `defer-human`.
 5. **Render & serve the side-by-side preview.** Write
-   `<runDir>/design-review-shots/design-findings.json` (linking each proposal's
-   `mockup`, e.g. `proposals/<slug>.html` or a rendered PNG, plus `title`,
-   `tier: "radical"`, `proposal`, `rationale`, `risk`, and optional `before`)
-   and optional `design-assessment.md`, then run:
+   `<runDir>/design-review-shots/design-findings.json` (see
+   [references/report-format.md](./references/report-format.md) — linking each
+   proposal's `mockup`, e.g. `proposals/<slug>.html` or a rendered PNG, plus
+   `title`, `tier: "radical"`, `proposal`, `rationale`, `risk`, and optional
+   `before`) and optional `design-assessment.md`, then run the bundled CLI
+   runner ([scripts/ptal.mjs](./scripts/ptal.mjs)):
    ```bash
-   npx ptal report --design --run-dir <runDir> --title "<app> Redesign" --rejections .ptal/rejections.md
+   node <skill-dir>/scripts/ptal.mjs report --design --run-dir <runDir> --title "<app> Redesign" --rejections .ptal/rejections.md
    ```
-   Stop any managed servers (`npx ptal stop`) and share the clickable link, saved HTML path, and mockup paths.
+   Stop any managed servers (`node <skill-dir>/scripts/ptal.mjs stop`) and share the clickable link, saved HTML path, and mockup paths.
