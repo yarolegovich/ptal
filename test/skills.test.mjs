@@ -377,6 +377,17 @@ test('bundled skill runner executes plugin CLI from any working directory and fa
 
 test('package metadata installs the Agent Plugin manifest, icon, CLI, library, skills, and legacy adapter', () => {
   const pkg = readJson('package.json');
+  const lock = readJson('package-lock.json');
+  const lockRoot = lock.packages?.[''] || {};
+  assert.equal(lock.version, pkg.version, 'package-lock.json version must match package.json');
+  assert.equal(lockRoot.version, pkg.version, 'package-lock.json root entry version must match package.json');
+  for (const field of ['dependencies', 'optionalDependencies', 'devDependencies']) {
+    assert.deepEqual(
+      lockRoot[field] ?? {},
+      pkg[field] ?? {},
+      `package-lock.json ${field} must match package.json`,
+    );
+  }
   assert.equal(pkg.bin.ptal, './bin/ptal.mjs');
   assert.equal(pkg.type, 'module');
   assert.match(fs.readFileSync(binPath, 'utf8'), /^#!\/usr\/bin\/env node/);
