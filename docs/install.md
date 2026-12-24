@@ -28,5 +28,5 @@ npm i -D ptal --registry https://your-private-registry.example
 ## Notes
 
 - `npx ptal skills install` copies all 5 self-contained workflow skills (`ptal`, `ptal-e2e`, `ptal-design`, `ptal-redesign`, `ptal-mind-map`) into `.claude/skills` and `.agents/skills` (use `--dir` or `--target` to narrow). Re-running refreshes PTAL skills, cleans up superseded internal role skill directories, and leaves unrelated skills alone.
-- The package root ships `plugin.json` (Agent Plugins v1.1.0) plus a synced legacy `.claude-plugin/plugin.json` compatibility manifest.
+- The package root ships `plugin.json` (Agent Plugins v1.1.0) plus synced `.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json` compatibility manifests (Claude Code: `/plugin install ptal --marketplace yarolegovich/ptal`, or `claude plugin marketplace add yarolegovich/ptal && claude plugin install ptal@ptal`).
 - For web targets, install Chromium once with `npx playwright install chromium`. API and CLI targets do not need Playwright.

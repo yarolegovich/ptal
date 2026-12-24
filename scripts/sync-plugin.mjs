@@ -124,6 +124,37 @@ function buildClaudeManifest(rootManifest) {
   return JSON.stringify(copy, null, 2) + '\n';
 }
 
+function buildClaudeMarketplace(rootManifest) {
+  const entry = {
+    name: rootManifest.name,
+    source: './',
+    displayName: rootManifest.displayName,
+    description: rootManifest.description,
+    author: rootManifest.author,
+    homepage: rootManifest.homepage,
+    repository: rootManifest.repository,
+    license: rootManifest.license,
+    keywords: rootManifest.keywords,
+    category: 'development',
+  };
+  for (const key of Object.keys(entry)) {
+    if (entry[key] === undefined) delete entry[key];
+  }
+  const marketplace = {
+    $schema: 'https://json.schemastore.org/claude-code-marketplace.json',
+    name: rootManifest.name,
+    version: rootManifest.version,
+    description: rootManifest.description,
+    owner: {
+      name: rootManifest.author?.name || rootManifest.name,
+      ...(rootManifest.author?.email ? { email: rootManifest.author.email } : {}),
+      ...(rootManifest.author?.url ? { url: rootManifest.author.url } : {}),
+    },
+    plugins: [entry],
+  };
+  return JSON.stringify(marketplace, null, 2) + '\n';
+}
+
 export function syncPlugin({ root = repoRoot, check = false } = {}) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'plugin.json'), 'utf8'));
@@ -161,6 +192,7 @@ export function syncPlugin({ root = repoRoot, check = false } = {}) {
   };
 
   ensureFile('.claude-plugin/plugin.json', buildClaudeManifest(manifest));
+  ensureFile('.claude-plugin/marketplace.json', buildClaudeMarketplace(manifest));
 
   for (const group of SYNC_MAP) {
     const raw = fs.readFileSync(path.join(root, group.src), 'utf8');

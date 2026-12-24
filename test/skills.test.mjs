@@ -251,6 +251,16 @@ test('Agent Plugins v1.1.0 manifest, portable icon, legacy Claude adapter, and s
   assert.equal(claude.$schema, undefined);
   assert.equal(claude.skills, undefined);
 
+  const marketplace = readJson('.claude-plugin/marketplace.json');
+  assert.equal(marketplace.name, manifest.name);
+  assert.equal(marketplace.version, pkg.version);
+  assert.equal(marketplace.owner?.name?.length > 0, true);
+  assert.equal(Array.isArray(marketplace.plugins), true);
+  assert.equal(marketplace.plugins.length, 1);
+  assert.equal(marketplace.plugins[0].name, manifest.name);
+  assert.equal(marketplace.plugins[0].source, './');
+  assert.equal(marketplace.plugins[0].version, undefined);
+
   const { drifted } = syncPlugin({ root: repoRoot, check: true });
   assert.deepEqual(drifted, [], `run "npm run plugin:sync" — drifted files: ${drifted.join(', ')}`);
 
@@ -423,6 +433,7 @@ test('package metadata installs the Agent Plugin manifest, icon, CLI, library, s
     'skills/ptal-mind-map/SKILL.md',
     'skills/ptal-mind-map/scripts/ptal.mjs',
     '.claude-plugin/plugin.json',
+    '.claude-plugin/marketplace.json',
   ]) {
     assert.equal(files.includes(required), true, `tarball missing ${required}`);
   }

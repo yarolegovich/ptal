@@ -41,7 +41,7 @@
     "check": "node -e \"import('node:fs').then(async fs=>{const{execFileSync}=await import('node:child_process');const p=await import('node:path');for(const d of['bin','src','test','scripts','scripts/skill-sources']){for(const f of fs.readdirSync(d).filter(n=>n.endsWith('.mjs')).sort()){execFileSync(process.execPath,['--check',p.join(d,f)],{stdio:'inherit'});}}console.log('syntax check ok');})\" && npm run plugin:check",
     "test": "node --test test/*.test.mjs",
     "test:unit": "node --test test/chaos.test.mjs test/design-and-map-html.test.mjs test/design-review-html.test.mjs test/docs.test.mjs test/findings-report.test.mjs test/findings.test.mjs test/harness-stop.test.mjs test/product-map.test.mjs test/proxy.test.mjs test/skills.test.mjs test/sync.test.mjs test/ui-hub.test.mjs",
-    "version": "node -e \"import('node:fs').then(fs=>{const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;const f='plugin.json';const m=JSON.parse(fs.readFileSync(f,'utf8'));m.version=v;fs.writeFileSync(f,JSON.stringify(m,null,2)+'\\n');})\" && node scripts/sync-plugin.mjs && git add plugin.json .claude-plugin/plugin.json",
+    "version": "node -e \"import('node:fs').then(fs=>{const v=JSON.parse(fs.readFileSync('package.json','utf8')).version;const f='plugin.json';const m=JSON.parse(fs.readFileSync(f,'utf8'));m.version=v;fs.writeFileSync(f,JSON.stringify(m,null,2)+'\\n');})\" && node scripts/sync-plugin.mjs && git add plugin.json .claude-plugin/plugin.json .claude-plugin/marketplace.json",
     "prepublishOnly": "npm run check && npm test"
   },
   "publishConfig": {
